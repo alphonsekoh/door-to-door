@@ -3371,3 +3371,16 @@ false`) on that date.
 - **Source:** #275 verifier reports r0 and r2 (device passes on both engines); not
   re-run by the docs step. Real iPhone IndexedDB timing was not measured.
 - **Used by:** D-275-5, D-275-6, D-275-7
+
+### R-260 · HSTS `includeSubDomains` scope and header handling, and what a CSP cannot stop
+
+- **Finding:** RFC 6797 applies `includeSubDomains` to the host that sent the header and
+  its subdomains, not to its parent or siblings (so a header from `www.example.com`
+  does not reach `example.com`), and a browser processes only the first
+  `Strict-Transport-Security` header of a response (section 8.1). CSP has no
+  `navigate-to` in any shipped browser, so an injected script can still navigate the top
+  level or open a window; `form-action`, `connect-src` and `frame-ancestors` do not
+  cover that.
+- **Source:** RFC 6797 sections 6.1.2 and 8.1; the owner's 2026-12-01 ruling on #146
+  (Vercel domain redirect from the apex to `www`). Read from the spec, not re-measured.
+- **Used by:** D-146-2, D-146-4

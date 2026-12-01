@@ -582,8 +582,8 @@ request before the service worker can answer it, offline or routed (D-32-18, D-1
 and two in `sign-ins.spec` because it cannot hold or stop the worker's requests (R-138).
 The browser runs at UTC+14 and the server at UTC−12, so their dates always differ, and a
 spec fails on any hydration mismatch on a page it loads, attributes included (D-117-64).
-It fails on any Content Security Policy violation too: the policy only reports for now
-(#146), so nothing else would notice one.
+It fails on any Content Security Policy violation too: the policy is enforced (#146), but a
+blocked request can fail quietly, so nothing else would notice one.
 
 The suite is deliberately thin; Vitest owns coverage. It exists for what jsdom cannot
 see: layout, stacking order, client-side navigation and the production build.
@@ -792,12 +792,13 @@ docker run -p 3000:3000 \
   cookie is `Secure` (`__Secure-authjs.session-token`) whatever scheme the proxy forwards,
   as long as `auth.secureCookies` stays `true`, its default; keep it so in any deployment.
 - **The app sends its own security headers.** Every response carries a Content Security
-  Policy (Report-Only for now, #146), HSTS (`max-age=63072000`, no `includeSubDomains`),
+  Policy (enforced, #146), HSTS (`max-age=63072000; includeSubDomains`, no `preload`),
   `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy` and
   `X-Frame-Options: DENY`. API responses, `/sign-in` and every response that sets a
   cookie are `Cache-Control: no-store`. A proxy should not add a second CSP, since
   browsers enforce both and allow only what both allow, and an HSTS it adds should match
-  this one.
+  this one. `includeSubDomains` is safe only on a host with no http-only subdomains; if
+  you serve the app at a shared apex, drop it from `src/server/http/security-headers.ts`.
 - **The proxy must pass the public host:** forward the original `Host`, or set
   `X-Forwarded-Host` to it. A write from a browser that sends no `Sec-Fetch-Site` (Safari
   before 16.4, so iPhones on iOS 15 and 16.0 to 16.3) is checked by comparing its `Origin`
