@@ -37,27 +37,40 @@ export function PageHeader({
 }: PageHeaderProps) {
   /* A heading focused by script is not a control: no ring. */
   const focusable = titleRef === undefined ? {} : { ref: titleRef, tabIndex: -1 };
-  const heading = titleRef === undefined ? "" : " focus:outline-none";
+  const noRing = titleRef === undefined ? "" : " focus:outline-none";
   const lines = standIn ? "truncate" : "text-balance break-words";
   if (inline) {
     return (
-      /* The empty right column only centres the title: when the row is
+      /* A container, so the subtitle can move by how many reader-rems the
+         row is wide, which is the text size and the screen together.
+         The empty right column only centres the title: when the row is
          short of room it gives way first, so the title is never squeezed
          to nothing between two fixed columns. The way back keeps the room
          its chevron needs, or 44px, and no more: held at twice that at the
          largest text, it wrapped "Record a visit" onto a second line. */
-      <header className="mb-3 grid min-h-11 grid-cols-[minmax(max(44px,--spacing(7)),1fr)_minmax(0,auto)_minmax(0,1fr)] items-center gap-x-2">
-        {/* A container, so the back label gives way to the chevron alone
-            when large text leaves the title too little room. */}
-        <div className="@container min-w-0">
-          <WayBack back={back} />
-        </div>
-        <div className="min-w-0 text-center">
-          <h1 {...focusable} className={`text-title font-semibold ${lines}${heading}`}>
+      <header className="@container mb-3">
+        <div className="grid min-h-11 grid-cols-[minmax(max(44px,--spacing(7)),1fr)_minmax(0,auto)_minmax(0,1fr)] items-center gap-x-2">
+          {/* A container, so the back label gives way to the chevron alone
+              when large text leaves the title too little room. */}
+          <div className="@container row-span-2 min-w-0 self-center @max-[13rem]:row-span-1">
+            <WayBack back={back} />
+          </div>
+          <h1
+            {...focusable}
+            className={`col-start-2 row-start-1 min-w-0 text-center text-title font-semibold ${lines}${noRing}`}
+          >
             {title}
           </h1>
+          {/* One line however long the street, so the header is as tall
+              for the stand-in as for the street that replaces it: a
+              second line for one and not the other moved the form under a
+              press (#199). Under 13 reader-rems the column beside the
+              title cannot hold a street of 20 letters, so the street takes
+              the row under the title and the way back, in full width. */}
           {subtitle ? (
-            <p className="text-caption break-words text-foreground-muted">{subtitle}</p>
+            <p className="col-start-2 row-start-2 min-w-0 truncate text-center text-caption text-foreground-muted @max-[13rem]:col-span-3 @max-[13rem]:col-start-1">
+              {subtitle}
+            </p>
           ) : null}
         </div>
       </header>
@@ -69,7 +82,7 @@ export function PageHeader({
       {/* A session's title is whatever an admin typed, and a member's page
           is subtitled with their email: a long word breaks rather than push
           the screen sideways. */}
-      <h1 {...focusable} className={`text-heading font-semibold ${lines}${heading}`}>
+      <h1 {...focusable} className={`text-heading font-semibold ${lines}${noRing}`}>
         {title}
       </h1>
       {subtitle ? (

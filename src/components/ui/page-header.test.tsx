@@ -42,11 +42,6 @@ describe("PageHeader", () => {
     expect(screen.getByRole("heading", { level: 1 })).not.toHaveAttribute("tabindex");
   });
 
-  it("lets a long subtitle wrap rather than cut it short", () => {
-    render(<PageHeader title="Blk 1" subtitle="Ang Mo Kio Avenue 10" inline />);
-    expect(screen.getByText("Ang Mo Kio Avenue 10")).not.toHaveClass("truncate");
-  });
-
   it("omits the subtitle element entirely when not given", () => {
     const { container } = render(<PageHeader title="History" />);
     expect(container.querySelector("p")).toBeNull();
@@ -81,7 +76,7 @@ describe("PageHeader, inline", () => {
     const link = screen.getByRole("link", { name: "Back to Session" });
     expect(link).toHaveAttribute("href", "/");
     // Side by side in one grid row, not stacked as a large title is.
-    expect(heading.closest("header")).toHaveClass("grid");
+    expect(heading.parentElement).toHaveClass("grid");
     // The label gives way to the chevron alone where the row is too tight,
     // and the link is still named for where it goes.
     expect(screen.getByText("Session")).toHaveClass("@max-[6.5rem]:sr-only");

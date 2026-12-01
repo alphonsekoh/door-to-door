@@ -379,29 +379,63 @@ async function expectOnOneLine(word: Locator, what: string): Promise<void> {
 
 /*
  * A block's header and tabs at the narrowest screen, at both ends of the
- * text sizes: the street under the name wraps rather than being cut to a few
- * letters, and the tabs keep space between their edges and their words.
+ * text sizes: the street under the name reads whole, the tabs keep space
+ * between their edges and their words, and the form still opens with its unit field clear of the docked
+ * Save, which the taller tabs and a wrapping street once pushed under it.
  */
 async function expectBlockHeaderAndTabs(page: Page, screen: string): Promise<void> {
   const phone = page.viewportSize();
   await page.setViewportSize({ width: 320, height: 568 });
+  const tabs = page.getByRole("tab");
   for (const size of ["16px", CAP]) {
     await atSize(page, size);
     const what = `${screen} at 320px and ${size}`;
     await expectWhole(page.getByText("Ang Mo Kio Ave 3"), `the street on ${what}`);
-    for (const tab of await page.getByRole("tab").all()) {
-      /* Padding, not how the words happen to wrap: "All units (1)" sets on
-         one line as wide as its tab, and then only padding keeps it off
-         the edges. */
-      const gaps = await tab.evaluate((element) => {
-        const style = getComputedStyle(element);
-        return [parseFloat(style.paddingLeft), parseFloat(style.paddingRight)];
+    for (const tab of await tabs.all()) {
+      /* The words as drawn, not the padding: each line of the label sits
+         inside its tab with room at both edges, however it wraps, and wraps
+         no further than "All units" over its count. */
+      const lines = await tab.evaluate((element) => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        const box = element.getBoundingClientRect();
+        const drawn = [...range.getClientRects()].filter((line) => line.width > 0);
+        return {
+          rows: new Set(drawn.map((line) => Math.round(line.top))).size,
+          room: Math.min(
+            ...drawn.map((line) => Math.min(line.left - box.left, box.right - line.right)),
+          ),
+        };
       });
-      for (const gap of gaps) {
-        expect(gap, `the space at the edge of a tab on ${what}`).toBeGreaterThanOrEqual(8);
-      }
+      expect(lines.rows, `the lines of a tab's words on ${what}`).toBeLessThanOrEqual(2);
+      expect(lines.room, `the room between a tab's edge and its words on ${what}`).toBeGreaterThan(
+        4,
+      );
     }
+    /* Equal tabs, whatever their words. */
+    const widths = await Promise.all((await tabs.all()).map((tab) => tab.boundingBox()));
+    expect(
+      Math.abs((widths[0]?.width ?? 0) - (widths[1]?.width ?? 1)),
+      `the difference in the tabs' widths on ${what}`,
+    ).toBeLessThan(1);
+    /* At the base size no taller than the 44px target, as before the padding. */
+    if (size === "16px") {
+      expect((await tabs.first().boundingBox())?.height, `the tabs on ${what}`).toBeLessThanOrEqual(
+        44,
+      );
+    }
+    await expect.poll(() => screenFaults(page), { message: what }).toEqual([]);
   }
+  /* As the form opens, at the largest text: the unit field's top edge in
+     view and uncovered with no scroll (the field itself is taller than the
+     room that screen leaves), and the chrome leaving half the screen. */
+  expect(await page.evaluate(() => window.scrollY), `${screen}, opened scrolled`).toBe(0);
+  await expectInView(
+    page.getByLabel("Unit number"),
+    `the unit number on ${screen} at 320px`,
+    "top edge",
+  );
+  expect(await chromeShare(page), `the chrome on ${screen} at 320px`).toBeLessThanOrEqual(0.5);
   if (phone !== null) await page.setViewportSize(phone);
 }
 
@@ -449,8 +483,6 @@ test("a member's screens fit at the largest text", async ({ memberPage: page, ad
 
   await page.goto(`/blocks/${SEED_BLOCK}`);
   await atCap(page);
-  await expectBlockHeaderAndTabs(page, "the block screen");
-  await atCap(page);
   await page.getByRole("button", { name: "Add details" }).click();
   await expectFits(page, "recording a visit", page.getByLabel("Notes"));
   await page.getByRole("tab", { name: /^All units/ }).click();
@@ -459,6 +491,11 @@ test("a member's screens fit at the largest text", async ({ memberPage: page, ad
   await unit.click();
   await expectFits(page, "amending a visit", page.getByRole("dialog"));
   await page.keyboard.press("Escape");
+  /* After the press on Add details: waiting for the street is waiting for
+     the session, which is the race #181 still tracks (D-181-8). Opened
+     afresh, as a form is. */
+  await page.goto(`/blocks/${SEED_BLOCK}`);
+  await expectBlockHeaderAndTabs(page, "the block screen");
 
   await page.goto("/history");
   await atCap(page);
@@ -1193,6 +1230,75 @@ test.describe("as the session answers", () => {
       ).toEqual(boxes);
     } finally {
       await endActiveSession(adminApi);
+    }
+  });
+
+  /*
+   * The street under the block's name is held to one line, as the generic
+   * line it replaces is: let to wrap, "Bishan St 13" took one line where
+   * "One unit at a time." took two at 320px and the form rose 28px, and
+   * "Bukit Batok West Avenue 6" took two where it took one at 393px and the
+   * form fell 28px, under a press already on its way (#199).
+   */
+  test("the block's header is as tall for its street as for the line before it", async ({
+    memberPage: page,
+    adminApi,
+  }) => {
+    const header = page.locator("main header").first();
+    const heightOf = async (): Promise<number> => {
+      const box = await header.boundingBox();
+      if (box === null) throw new Error("No header to measure");
+      return Math.round(box.height * 10) / 10;
+    };
+    const unit = page.getByLabel("Unit number");
+    const shapes = [
+      { width: 320, height: 568 },
+      { width: 393, height: 727 },
+    ];
+    const originally = "Ang Mo Kio Ave 3";
+    try {
+      for (const street of ["Bishan St 13", originally, "Bukit Batok West Avenue 6"]) {
+        const renamed = await adminApi.patch(`/api/blocks/${SEED_BLOCK}`, { data: { street } });
+        expect(renamed.ok(), `renaming the block to ${street}`).toBe(true);
+        await page.unroute("**/api/sessions/active");
+        const held = Promise.withResolvers<undefined>();
+        await page.route("**/api/sessions/active", async (route) => {
+          await held.promise;
+          await route.continue();
+        });
+        await page.goto(`/blocks/${SEED_BLOCK}`);
+        await untilLive(page);
+        await expect(page.getByRole("heading", { level: 1, name: "Record a visit" })).toBeVisible();
+
+        const before = new Map<string, { header: number; unit: number }>();
+        for (const shape of shapes) {
+          await page.setViewportSize(shape);
+          for (const size of ["16px", CAP]) {
+            await atSize(page, size);
+            const top = (await unit.boundingBox())?.y ?? -1;
+            before.set(`${String(shape.width)} ${size}`, { header: await heightOf(), unit: top });
+          }
+        }
+        held.resolve(undefined);
+        await expect(page.getByRole("heading", { level: 1, name: "Blk 123" })).toBeVisible();
+        for (const shape of shapes) {
+          await page.setViewportSize(shape);
+          for (const size of ["16px", CAP]) {
+            await atSize(page, size);
+            const key = `${String(shape.width)} ${size}`;
+            const what = `${street} at ${key}`;
+            const was = before.get(key);
+            expect(await heightOf(), `the header's height for ${what}`).toBe(was?.header);
+            expect((await unit.boundingBox())?.y, `the unit field for ${what}`).toBe(was?.unit);
+            /* No taller than the 44px a header with a subtitle was before. */
+            if (size === "16px")
+              expect(was?.header, `the header at 16px, ${what}`).toBeLessThanOrEqual(44);
+          }
+        }
+      }
+    } finally {
+      await page.unroute("**/api/sessions/active");
+      await adminApi.patch(`/api/blocks/${SEED_BLOCK}`, { data: { street: originally } });
     }
   });
 });
