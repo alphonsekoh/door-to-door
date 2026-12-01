@@ -7,17 +7,17 @@
 export type ResponseHeader = { key: string; value: string };
 
 /*
- * Report-Only until a real-device pass on the deployed domain shows no
- * violations (#146). Enforcing it is this one name.
+ * Enforced (#146). Reverting to report-only is this one name:
+ * "Content-Security-Policy-Report-Only".
  */
-export const CSP_HEADER = "Content-Security-Policy-Report-Only";
+export const CSP_HEADER = "Content-Security-Policy";
 
 /*
  * 'unsafe-inline' because nonces need every page rendered per request, and the
  * prerendered /offline the worker precaches is not; Next's inline RSC scripts
  * and React's style attributes need it. data: is the noise texture in
- * globals.css. No upgrade-insecure-requests: it would break plain-http runs
- * once enforced, and HSTS covers it.
+ * globals.css. No upgrade-insecure-requests: it would break plain-http runs,
+ * and HSTS covers it.
  */
 function contentSecurityPolicy(development: boolean): string {
   /* next dev evaluates its hot-reload modules; a production build does not. */
@@ -39,12 +39,16 @@ function contentSecurityPolicy(development: boolean): string {
 export function securityHeaders({ development }: { development: boolean }): ResponseHeader[] {
   return [
     { key: CSP_HEADER, value: contentSecurityPolicy(development) },
-    /* No includeSubDomains until the domain is known to be this app's alone (#146). */
-    { key: "Strict-Transport-Security", value: "max-age=63072000" },
+    /*
+     * The app is served on a www host and the apex only redirects to it, so
+     * includeSubDomains from here covers hosts under www and reaches no
+     * sibling on the apex. No preload: that list is hard to leave (#146).
+     */
+    { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" },
     { key: "X-Content-Type-Options", value: "nosniff" },
     { key: "Referrer-Policy", value: "same-origin" },
     { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
-    /* frame-ancestors is not enforced while the policy only reports. */
+    /* Redundant with frame-ancestors; covers browsers that ignore it. */
     { key: "X-Frame-Options", value: "DENY" },
   ];
 }
