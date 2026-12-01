@@ -21,8 +21,8 @@ import { type UnitRow, overlayQueued } from "@/lib/sync/unit-overlay";
 /*
  * What the offline shell (#77) records with when a reload finds no signal:
  * the last signed-in member, their outing and its blocks, and the blocks
- * they opened, as the online screens received them. A cache, not a record: anything that
- * fails to read is thrown away, unlike a queued visit (D-33-8).
+ * they opened, as the online screens received them. A cache, not a record:
+ * anything that fails to read is thrown away, unlike a queued visit (D-33-8).
  */
 
 /* An evening's outing, and inside the 24 h a sent record is kept (D-33-9),
@@ -361,8 +361,9 @@ export function usableCopy(copy: LocalCopy | null, now: number): UsableCopy | nu
  * only laying unsent records over the server's rows. Records sent after
  * the copy was taken stay listed, and say so (D-77-13). Sent, not queued:
  * a record queued before a re-read but sent after it is not in that copy.
- * A block known only from the list was never read whole, so every record
- * this phone sent in this session stays laid over it.
+ * A block known only from the list, or from the session's answer, was never
+ * read whole, so every record this phone sent in this session stays laid
+ * over it.
  */
 export function offlineRows(
   block: ShellBlock,

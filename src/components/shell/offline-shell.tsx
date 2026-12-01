@@ -465,7 +465,15 @@ function Recording({
       </div>
 
       {revisits === null ? (
-        <SavedBlocks blocks={shellBlocks({ ...copy, revisits })} onOpen={openBlock} />
+        <SavedBlocks
+          blocks={shellBlocks({ ...copy, revisits })}
+          label={
+            copy.outing.kind === "follow_up"
+              ? "Blocks in this session"
+              : "Blocks saved on this phone"
+          }
+          onOpen={openBlock}
+        />
       ) : (
         <>
           <ShellRevisits
@@ -483,7 +491,7 @@ function Recording({
             </p>
             <SavedBlocks
               blocks={shellBlocks({ ...copy, revisits })}
-              label="Blocks in this session"
+              label={null}
               onOpen={openBlock}
             />
           </section>
@@ -499,11 +507,11 @@ function SavedBlocks({
   onOpen,
 }: {
   blocks: readonly ShellBlock[];
-  label?: string;
+  label?: string | null;
   onOpen: (block: ShellBlock, unit: string) => void;
 }) {
   return (
-    <ul className="space-y-2" aria-label={label}>
+    <ul className="space-y-2" aria-label={label ?? undefined}>
       {blocks.map((entry) => (
         <li key={entry.block.id}>
           <button

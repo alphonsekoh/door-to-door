@@ -1108,6 +1108,7 @@ describe("OfflineShell, a follow-up session's blocks", () => {
     ).toBeNull();
     expect(here()).toHaveTextContent("For recording a unit that is not on the list.");
     expect(within(here()).getByRole("button", { name: /Blk 123/ })).toBeInTheDocument();
+    expect(within(here()).getByRole("list")).not.toHaveAccessibleName();
 
     const u = user();
     await u.click(within(here()).getByRole("button", { name: /Blk 456/ }));
@@ -1157,7 +1158,7 @@ describe("OfflineShell, a follow-up session's blocks", () => {
     const opened = noteBlock(sessionOnly(null), ALICE, followUp, BLK_123, [household], NOW);
     mount({ copy: opened });
     await continueAsAlice();
-    const blocks = screen.getByRole("list", { name: "Blocks saved on this phone" });
+    const blocks = screen.getByRole("list", { name: "Blocks in this session" });
     expect(within(blocks).getAllByRole("button")).toHaveLength(2);
     await user().click(within(blocks).getByRole("button", { name: /Blk 456/ }));
     expect(screen.getByRole("button", { name: "All blocks" })).toBeInTheDocument();

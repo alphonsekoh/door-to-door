@@ -47,7 +47,8 @@ function savedCopyMember(page: Page): Promise<string | null> {
 }
 
 /* What the local copy holds for the shell: the list's length (null when
-   none was read) and how many blocks were opened. */
+   none was read), how many blocks were opened, how many threads it holds, and
+   the session's own blocks (null when none were saved). */
 type CopyShape = {
   revisits: number | null;
   blocks: number;

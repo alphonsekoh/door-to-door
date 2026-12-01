@@ -160,10 +160,10 @@ export function BlockScreen({
   }, [syncedVersion, load]);
 
   /*
-   * In a follow-up session, the households to revisit, kept in the offline
-   * copy so the shell can show them in a dead spot. The list no longer judges
-   * a unit (D-272-2); `recheck` serves Undo. Only the newest answer lands on
-   * screen.
+   * In a follow-up session, the households to revisit: the form uses them for
+   * chips, the off-list caption, threads and the Suggest offer. They no longer
+   * judge a unit (D-272-2); `recheck` serves Undo. Only the newest answer
+   * lands on screen.
    */
   const followUpSession = active?.session.kind === "follow_up" ? active : null;
   /* Undefined until the running session's list is first read, null if that
