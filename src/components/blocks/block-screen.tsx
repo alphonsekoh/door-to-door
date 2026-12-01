@@ -160,10 +160,10 @@ export function BlockScreen({
   }, [syncedVersion, load]);
 
   /*
-   * In a follow-up session, which units may be recorded, kept in the offline
-   * copy so the shell can tell a member the same thing in a dead spot. Only
-   * the newest answer lands on screen; the answer itself goes back to a save
-   * that asked, which judges the unit by it.
+   * In a follow-up session, the households to revisit, kept in the offline
+   * copy so the shell can show them in a dead spot. The list no longer judges
+   * a unit (D-272-2); `recheck` serves Undo. Only the newest answer lands on
+   * screen.
    */
   const followUpSession = active?.session.kind === "follow_up" ? active : null;
   /* Undefined until the running session's list is first read, null if that
@@ -217,8 +217,8 @@ export function BlockScreen({
   /*
    * Read with every answer about the session, and again whenever the list
    * may have moved under the screen: a record reached the server, the server
-   * held one as off the list (so a unit an admin removed stops being offered),
-   * or the member comes back to the app after an admin was asked to add one.
+   * held one as off the list (kept current for Households to revisit), or the
+   * member comes back to the app after an admin was asked to add one.
    */
   const heldOffList = heldOffListKey(records);
   useEffect(() => {

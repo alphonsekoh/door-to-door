@@ -4,7 +4,7 @@ import { normaliseUnitNumber } from "@/lib/units/unit-number";
 
 /*
  * A follow-up session's list of households, shaped for the session screen
- * and for the recording form's check of where a member may record.
+ * and for the recording form's chips and off-list caption.
  */
 
 export type BlockGroup<T = RevisitEntry> = { block: Block; entries: T[] };

@@ -14,6 +14,7 @@ import {
   LOCAL_COPY_TTL_MS,
   type LocalCopy,
   noteBlock,
+  noteOuting,
   noteRevisits,
   noteThreads,
 } from "@/lib/offline/local-copy";
@@ -164,7 +165,7 @@ async function continueAsAlice() {
 
 async function openBlock(name: string) {
   await continueAsAlice();
-  await user().click(screen.getByRole("button", { name: new RegExp(`Blk ${name}`) }));
+  await user().click(screen.getByRole("button", { name: new RegExp(`^Blk ${name}`) }));
 }
 
 const reconnectRow = () =>
@@ -759,8 +760,7 @@ describe("OfflineShell, in a follow-up session", () => {
   });
 
   it("reads the list again once the server answers, and stops offering a unit taken off it", async () => {
-    // The server answers once the block is open: with the list empty, the
-    // home would offer no block to open.
+    // The server answers once the block is open, with the list empty.
     let answer: RevisitEntry[] | null = null;
     mount({ copy: followUpCopy(true), readList: () => Promise.resolve(answer) });
     await openBlock("123");
@@ -1089,6 +1089,87 @@ describe("OfflineShell, from a follow-up session's list", () => {
     });
     expect(screen.getByRole("heading", { level: 1, name: "Blk 456" })).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "Low" })).toBeChecked();
+  });
+});
+
+/* #278: the session has Blk 123 and Blk 456; the list names only 123. */
+describe("OfflineShell, a follow-up session's blocks", () => {
+  const sessionOnly = (entries: RevisitEntry[] | null = [onTheList()]) =>
+    entries === null
+      ? noteOuting(null, ALICE, followUp, NOW)
+      : noteRevisits(null, ALICE, followUp, entries, NOW);
+  const here = () => screen.getByRole("region", { name: "Blocks in this session" });
+
+  it("offers a block with nothing listed, never opened, and queues a unit typed there", async () => {
+    const { queue } = mount({ copy: sessionOnly() });
+    await continueAsAlice();
+    expect(
+      within(screen.getByRole("region", { name: "Households to revisit" })).queryByText(/Blk 456/),
+    ).toBeNull();
+    expect(here()).toHaveTextContent("For recording a unit that is not on the list.");
+    expect(within(here()).getByRole("button", { name: /Blk 123/ })).toBeInTheDocument();
+
+    const u = user();
+    await u.click(within(here()).getByRole("button", { name: /Blk 456/ }));
+    expect(screen.getByRole("heading", { level: 1, name: "Blk 456" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Unit number")).toHaveValue("");
+    await u.type(screen.getByLabelText("Unit number"), "#11-02");
+    expect(screen.getByLabelText("Unit number")).toHaveAccessibleDescription(
+      "Not on this session's list. You can still record it.",
+    );
+    await u.click(screen.getByRole("radio", { name: "High" }));
+    await u.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText(pieced("Saved #11-02 on this phone."))).toBeInTheDocument();
+    expect(
+      (await queue.listAll()).map(({ item }) => ({
+        sessionId: item.sessionId,
+        blockId: item.blockId,
+        unitNumber: item.unitNumber,
+      })),
+    ).toEqual([{ sessionId: OUTING, blockId: BLK_456, unitNumber: "#11-02" }]);
+
+    await u.click(screen.getByRole("tab", { name: /All units/ }));
+    expect(
+      screen.getByText(
+        "This block was not opened with signal, so none of its units are saved on this phone.",
+      ),
+    ).toBeInTheDocument();
+    await u.click(screen.getByRole("button", { name: "The list" }));
+    expect(within(here()).getByRole("button", { name: /Blk 456/ })).toBeInTheDocument();
+  });
+
+  it("still offers every block when the list is empty", async () => {
+    mount({ copy: sessionOnly([]) });
+    await continueAsAlice();
+    expect(screen.getByText("No households are on this session's list right now.")).toBeVisible();
+    expect(within(here()).getByRole("button", { name: /Blk 123/ })).toBeInTheDocument();
+    expect(within(here()).getByRole("button", { name: /Blk 456/ })).toBeInTheDocument();
+  });
+
+  it("opens an unlisted, unopened block the address named, as the member continues", async () => {
+    location.pathname = `/blocks/${BLK_456}`;
+    mount({ copy: sessionOnly() });
+    await continueAsAlice();
+    expect(screen.getByRole("heading", { level: 1, name: "Blk 456" })).toBeInTheDocument();
+  });
+
+  it("lists every block, opened or not, when no list was saved, and goes back to All blocks", async () => {
+    const opened = noteBlock(sessionOnly(null), ALICE, followUp, BLK_123, [household], NOW);
+    mount({ copy: opened });
+    await continueAsAlice();
+    const blocks = screen.getByRole("list", { name: "Blocks saved on this phone" });
+    expect(within(blocks).getAllByRole("button")).toHaveLength(2);
+    await user().click(within(blocks).getByRole("button", { name: /Blk 456/ }));
+    expect(screen.getByRole("button", { name: "All blocks" })).toBeInTheDocument();
+  });
+
+  it("offers only the blocks opened in a door-to-door session", async () => {
+    const one = noteBlock(null, ALICE, active, BLK_123, [household], NOW);
+    mount({ copy: one });
+    await continueAsAlice();
+    const blocks = screen.getByRole("list", { name: "Blocks saved on this phone" });
+    expect(within(blocks).getAllByRole("button")).toHaveLength(1);
+    expect(screen.queryByText("Blocks in this session")).toBeNull();
   });
 });
 

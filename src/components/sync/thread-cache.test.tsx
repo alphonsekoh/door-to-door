@@ -23,7 +23,8 @@ const ALICE = "0190a000-0000-7000-8000-00000000000a";
 
 function copyWith(threads: LocalCopy["threads"], member = ALICE, outingId = OUTING_ID): LocalCopy {
   return {
-    v: 3,
+    v: 4,
+    outingBlocks: [],
     member: { id: member, name: "Alice" },
     savedAt: Date.now(),
     outing: {
