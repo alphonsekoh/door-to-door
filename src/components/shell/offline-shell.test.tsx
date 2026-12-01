@@ -915,6 +915,15 @@ describe("OfflineShell, from a follow-up session's list", () => {
     expect(screen.queryByRole("list", { name: "Blocks saved on this phone" })).toBeNull();
   });
 
+  it("opens a household's block at the top of the page", async () => {
+    const scrolled = vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+    mount({ copy: listOnly() });
+    await continueAsAlice();
+    scrolled.mockClear();
+    await user().click(within(list()).getByRole("button", { name: /^#11-90/ }));
+    expect(scrolled).toHaveBeenCalledWith({ top: 0, left: 0, behavior: "instant" });
+  });
+
   it("opens a household's block with its unit filled in, and says what is saved of it", async () => {
     const { queue } = mount({ copy: listOnly() });
     await continueAsAlice();
@@ -1132,11 +1141,36 @@ describe("OfflineShell, a follow-up session's blocks", () => {
     await u.click(screen.getByRole("tab", { name: /All units/ }));
     expect(
       screen.getByText(
-        "This block was not opened with signal, so none of its units are saved on this phone.",
+        "This block was not opened with signal, so its earlier units are not on this phone.",
       ),
     ).toBeInTheDocument();
+    // The unit just saved is listed, and the note stays true beside it.
+    expect(screen.getByText("Not sent")).toBeInTheDocument();
     await u.click(screen.getByRole("button", { name: "The list" }));
     expect(within(here()).getByRole("button", { name: /Blk 456/ })).toBeInTheDocument();
+  });
+
+  it("says a block never opened has none recorded on this phone, not none at all", async () => {
+    mount({ copy: sessionOnly() });
+    await continueAsAlice();
+    const u = user();
+    await u.click(within(here()).getByRole("button", { name: /Blk 456/ }));
+    await u.click(screen.getByRole("tab", { name: /All units/ }));
+    expect(screen.getByText("None recorded on this phone yet.")).toBeInTheDocument();
+    expect(screen.queryByText("No units recorded here yet.")).toBeNull();
+  });
+
+  it("opens a block at the top of the page, and goes back to the list there too", async () => {
+    const scrolled = vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+    mount({ copy: sessionOnly() });
+    await continueAsAlice();
+    scrolled.mockClear();
+    const u = user();
+    await u.click(within(here()).getByRole("button", { name: /Blk 456/ }));
+    expect(scrolled).toHaveBeenCalledTimes(1);
+    expect(scrolled).toHaveBeenLastCalledWith({ top: 0, left: 0, behavior: "instant" });
+    await u.click(screen.getByRole("button", { name: "The list" }));
+    expect(scrolled).toHaveBeenCalledTimes(2);
   });
 
   it("still offers every block when the list is empty", async () => {

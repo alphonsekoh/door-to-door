@@ -205,6 +205,18 @@ export function OfflineShell({
 
   const picked = phase.kind === "recording" ? open?.block : undefined;
 
+  /* Opening a block is in-page state, so nothing else scrolls back up as a
+     route change does online: a block opened from far down the home would
+     land on its Save button with nothing naming it. Instant, as a route
+     change is, so reduced motion is respected. */
+  const pickedId = picked?.block.id ?? null;
+  const shownId = useRef(pickedId);
+  useLayoutEffect(() => {
+    if (shownId.current === pickedId) return;
+    shownId.current = pickedId;
+    window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+  }, [pickedId]);
+
   return (
     <DockHost className="space-y-5">
       {/*
@@ -443,9 +455,10 @@ function Recording({
           block.savedAt !== null
             ? null
             : block.households.length === 0
-              ? "This block was not opened with signal, so none of its units are saved on this phone."
+              ? "This block was not opened with signal, so its earlier units are not on this phone."
               : "This block was not opened with signal, so only its households on the list are saved on this phone."
         }
+        {...(block.savedAt === null ? { emptyText: "None recorded on this phone yet." } : {})}
       />
     );
   }

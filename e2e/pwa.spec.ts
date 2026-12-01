@@ -423,6 +423,20 @@ test.describe("the worker in charge", () => {
         "Blk 123",
       );
 
+      // A block opened from far down the home opens at its top, naming itself (#278).
+      await page.setViewportSize({ width: 320, height: 400 });
+      await page.evaluate(() => {
+        window.scrollTo(0, document.body.scrollHeight);
+      });
+      expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+      await page
+        .getByRole("region", { name: "Blocks in this session" })
+        .getByRole("button", { name: /Blk 123/ })
+        .click();
+      await expect(page.getByRole("heading", { level: 1, name: "Blk 123" })).toBeInViewport();
+      await expect(page.getByLabel("Unit number")).toBeInViewport();
+      await page.getByRole("button", { name: "The list" }).click();
+
       await page.context().setOffline(false);
       // As in the test above: no `online` fires for a document loaded offline.
       await page.evaluate(() => window.dispatchEvent(new Event("online")));
