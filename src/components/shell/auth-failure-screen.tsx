@@ -85,7 +85,7 @@ export function AuthFailureScreen({ kind }: { kind: AccountFailure }) {
         role="alertdialog"
         aria-modal="true"
         aria-labelledby={headingId}
-        className="mx-auto flex min-h-full w-full max-w-screen-sm flex-col justify-center gap-4 px-6 focus:outline-none"
+        className="mx-auto flex min-h-full w-full max-w-column flex-col justify-center gap-4 px-6 focus:outline-none"
       >
         <h1 id={headingId} className="text-title font-semibold">
           {copy.heading}

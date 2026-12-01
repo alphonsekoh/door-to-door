@@ -242,4 +242,24 @@ describe("BottomNav on the offline shell (#77)", () => {
     rerender(<BottomNav />);
     expect(screen.getByRole("navigation", { name: "Primary" })).toBeInTheDocument();
   });
+
+  it("is the left rail from lg, with Account at its foot and the badge on Admin's tab", () => {
+    asRole(true);
+    useApprovalCount.mockReturnValue(2);
+    usePathname.mockReturnValue("/");
+    render(<BottomNav />);
+    const nav = screen.getByRole("navigation", { name: "Primary" });
+    // The one element, for the page to find while it is drawn (--rail-offset).
+    expect(nav).toHaveAttribute("data-primary-nav");
+    expect(nav.className).toContain("lg:inset-y-0");
+    expect(nav.className).toContain("lg:w-(--rail-width)");
+    const admin = screen.getByRole("link", { name: "Admin, 2 waiting for approval" });
+    expect(within(admin).getByText("2")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Account" }).closest("li")?.className).toContain(
+      "lg:mt-auto",
+    );
+    expect(screen.getByRole("link", { name: "History" }).closest("li")?.className).not.toContain(
+      "lg:mt-auto",
+    );
+  });
 });
