@@ -57,6 +57,10 @@
   /* The bottom nav's height. The offline shell, which has no nav, sets it to
      0 on <html>, so the Save bar sits on the bottom edge there. */
   --nav-height: calc(var(--chrome-rem) * 4);
+  /* How far the page and its fixed banners stand clear of the left rail: set
+     only from 1024px, and only while the nav is drawn (D-283-5). */
+  --rail-offset: 0px;
+  --rail-width: calc(var(--chrome-rem) * 5);
 
   /*
    * Large text on a phone. CSS has no condition on the screen's height
@@ -126,7 +130,31 @@
   }
 }
 
+/* From 1024px the nav is a left rail, so there is no bottom bar for the Save
+   bar to meet (D-283-6). */
+@media (width >= 64rem) {
+  :root {
+    --nav-height: 0px;
+  }
+  :root:has(nav[data-primary-nav]) {
+    --rail-offset: var(--rail-width);
+  }
+}
+
 @theme inline {
+  /* The bands (D-283-1): the roomier phone from sm, the website from lg.
+     use-wide-screen.test.ts ties WIDE_QUERY to --breakpoint-lg. */
+  --breakpoint-sm: 40rem;
+  --breakpoint-lg: 64rem;
+
+  /* Widths in reader-rems, so a column keeps its measure as the text grows
+     (D-283-3); `max-w-column` and the rest come from these. */
+  --container-column: calc(var(--reader-rem) * 48);
+  --container-page: calc(var(--reader-rem) * 80);
+  --container-sheet: calc(var(--reader-rem) * 40);
+  --container-dialog: calc(var(--reader-rem) * 28);
+  --container-panel: calc(var(--reader-rem) * 32);
+
   --color-background: var(--app-bg);
   --color-surface: var(--app-surface);
   --color-surface-muted: var(--app-surface-muted);

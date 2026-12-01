@@ -147,3 +147,55 @@ export function settleSpring(velocity: number): Spring {
 
 /* Reduced motion: a short cross-fade instead of travel. */
 export const FADE = { duration: 0.15, ease: "easeOut" } as const;
+
+export type Presentation = "sheet" | "panel";
+
+/*
+ * How a sheet comes and goes at each band (D-283-7). Under lg it rises from
+ * the foot, as it always has; from lg a dialog scales in and a panel slides in
+ * from the right. Reduced motion cross-fades at every band (D-111-18). `thrown`
+ * is a drag's dismissal, which only exists below lg.
+ */
+export function travelFor({
+  wide,
+  presentation,
+  reduce,
+  thrown,
+}: {
+  wide: boolean;
+  presentation: Presentation;
+  reduce: boolean;
+  thrown: { to: number; velocity: number } | null;
+}) {
+  if (reduce) {
+    return {
+      initial: { opacity: 0 },
+      animate: { opacity: 1 },
+      exit: { opacity: 0 },
+      transition: FADE,
+    };
+  }
+  if (wide && presentation === "panel") {
+    return {
+      initial: { x: "100%" },
+      animate: { x: 0 },
+      exit: { x: "100%" },
+      transition: SHEET_SPRING,
+    };
+  }
+  if (wide) {
+    return {
+      initial: { opacity: 0, scale: 0.96 },
+      animate: { opacity: 1, scale: 1 },
+      exit: { opacity: 0, scale: 0.96 },
+      transition: { ...SHEET_SPRING, opacity: FADE },
+    };
+  }
+  return {
+    initial: { y: "100%" },
+    animate: { y: 0 },
+    exit:
+      thrown === null ? { y: "100%" } : { y: thrown.to, transition: throwSpring(thrown.velocity) },
+    transition: SHEET_SPRING,
+  };
+}

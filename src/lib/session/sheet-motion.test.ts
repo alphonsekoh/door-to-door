@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   DECELERATION,
+  FADE,
   FLICK_VELOCITY,
   SHEET_SPRING,
   type Spring,
@@ -14,6 +15,7 @@ import {
   shouldDismiss,
   spring,
   throwSpring,
+  travelFor,
   unresist,
   unrubberband,
 } from "@/lib/session/sheet-motion";
@@ -241,5 +243,49 @@ describe("springs", () => {
     expect(settleSpring(200).velocity).toBe(200);
     expect(ratio(settleSpring(-FLICK_VELOCITY))).toBeLessThan(1);
     expect(settleSpring(-FLICK_VELOCITY).velocity).toBe(-500);
+  });
+});
+
+describe("travelFor", () => {
+  const thrown = { to: 400, velocity: 900 };
+  const base = { thrown: null };
+
+  it("rises from the foot below lg, and leaves at the speed it was thrown", () => {
+    const rise = travelFor({ ...base, wide: false, presentation: "sheet", reduce: false });
+    expect(rise.initial).toEqual({ y: "100%" });
+    expect(rise.exit).toEqual({ y: "100%" });
+    const out = travelFor({ wide: false, presentation: "sheet", reduce: false, thrown });
+    expect(out.exit).toMatchObject({ y: 400, transition: { velocity: 900 } });
+  });
+
+  it("scales a form sheet or confirmation in from lg", () => {
+    const dialog = travelFor({ ...base, wide: true, presentation: "sheet", reduce: false });
+    expect(dialog.initial).toEqual({ opacity: 0, scale: 0.96 });
+    expect(dialog.animate).toEqual({ opacity: 1, scale: 1 });
+    expect(dialog.exit).toEqual({ opacity: 0, scale: 0.96 });
+  });
+
+  it("slides a panel in from the right from lg", () => {
+    const panel = travelFor({ ...base, wide: true, presentation: "panel", reduce: false });
+    expect(panel.initial).toEqual({ x: "100%" });
+    expect(panel.exit).toEqual({ x: "100%" });
+  });
+
+  it("keeps a panel on the phone rising from the foot", () => {
+    const panel = travelFor({ ...base, wide: false, presentation: "panel", reduce: false });
+    expect(panel.initial).toEqual({ y: "100%" });
+  });
+
+  it.each([
+    [false, "sheet"],
+    [true, "sheet"],
+    [true, "panel"],
+  ] as const)("cross-fades when motion is reduced (wide %s, %s)", (wide, presentation) => {
+    const travel = travelFor({ ...base, wide, presentation, reduce: true });
+    expect(travel).toMatchObject({
+      initial: { opacity: 0 },
+      exit: { opacity: 0 },
+      transition: FADE,
+    });
   });
 });
