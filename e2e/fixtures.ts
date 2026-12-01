@@ -403,10 +403,11 @@ export function footTop(page: Page): Promise<number> {
     if (nav === null) throw new Error("the nav is not drawn");
     const banner = document.querySelector('section[aria-label="Install the app"]');
     const floats = banner !== null && getComputedStyle(banner).position === "fixed";
-    return Math.min(
-      nav.getBoundingClientRect().top,
-      floats ? banner.getBoundingClientRect().top : Infinity,
-    );
+    // From 1024px the nav is a rail down the side, not a bar at the foot: the
+    // foot is then the screen's edge, or a floating banner's top.
+    const rail = nav.getBoundingClientRect();
+    const barTop = rail.height >= window.innerHeight * 0.9 ? window.innerHeight : rail.top;
+    return Math.min(barTop, floats ? banner.getBoundingClientRect().top : Infinity);
   });
 }
 

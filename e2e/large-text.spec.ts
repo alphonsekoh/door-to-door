@@ -255,6 +255,8 @@ function chromeShare(page: Page): Promise<number> {
       if (element.closest('[aria-hidden="true"]') !== null) continue;
       const box = element.getBoundingClientRect();
       if (box.width < 2 || box.height < 2 || style.visibility === "hidden") continue;
+      // A rail down the side leaves the page its height; it covers none of it.
+      if (box.height >= height * 0.9 && box.width < window.innerWidth / 2) continue;
       if (style.position === "sticky") {
         const top = style.top === "auto" ? null : parseFloat(style.top);
         const bottom = style.bottom === "auto" ? null : parseFloat(style.bottom);
@@ -399,7 +401,7 @@ const LISTED_UNIT = "#05-123";
 /* #06-201 in the seed: never answered, and nothing asked for. */
 const QUIET_HOUSEHOLD = "00000000-0000-4000-8003-000000000003";
 
-test("a member's screens fit at the largest text", async ({ memberPage: page, adminApi }) => {
+test("a member's screens fit at the largest text @wide", async ({ memberPage: page, adminApi }) => {
   const running = await ensureActiveSession(adminApi);
   const recorded = await page.request.post("/api/visits", {
     data: {
@@ -480,7 +482,7 @@ test("a member's screens fit at the largest text", async ({ memberPage: page, ad
   await expectTappable(page.getByRole("button", { name: "Save name" }), "Save name");
 });
 
-test("an admin's screens fit at the largest text", async ({ adminPage: page, adminApi }) => {
+test("an admin's screens fit at the largest text @wide", async ({ adminPage: page, adminApi }) => {
   const id = await ensureActiveSession(adminApi);
   await page.goto("/admin/sessions");
   await atCap(page);
