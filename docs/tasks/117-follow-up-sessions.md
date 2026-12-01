@@ -144,7 +144,7 @@ well." (D-117-62 onwards).
   list, not deleted, and rewritten on the next online write. The offline shell reads the
   list again, with plain `fetch` and the send timeout, when signal returns, a record is
   sent or held as off the list, or the member comes back to the app; a failed read keeps
-  the copy's list. Refines D-77-3. _Why:_ a member offline when this deploys keeps the
+  the copy's list. Refines D-77-3. _Refined by D-278-4:_ `v: 4` adds the session's blocks. _Why:_ a member offline when this deploys keeps the
   shell; a refusal there must not raise the account message (D-85-1) over a half-typed
   visit. _Refined by D-117-48:_ the list alone makes the copy usable.
 - ~~**D-117-18 · Before refusing a unit, the recording form reads the list again**, within
@@ -366,12 +366,12 @@ well." (D-117-62 onwards).
 - **D-117-48 · Offline, a follow-up session's list alone is enough.** A copy holding the
   list and no opened block is usable; the shell's home is "Households to revisit", and a
   block never opened is built from the list with only its listed households, and says
-  so. With a list saved, only its blocks are offered. After Continue the shell opens the
-  block and unit the failed address named, in either kind. The copy's contents are
-  unchanged. Refines D-117-17, D-77-3, D-77-4, D-77-12. _Why:_ in the stairwell, a member
+  so. ~~With a list saved, only its blocks are offered.~~ _Superseded by D-278-1._ After
+  Continue the shell opens the block and unit the failed address named, in either kind.
+  ~~The copy's contents are unchanged.~~ _Superseded by D-278-1_ (`v: 4`, D-278-4). Refines D-117-17, D-77-3, D-77-4, D-77-12. _Why:_ in the stairwell, a member
   who read the list but opened no block had nothing to record with. _Kept by the owner,
   D-117-61:_ a row's interest chip may lag until sync.
-  _Kept by D-272-21:_ offline, only the list's blocks are offered.
+  ~~_Kept by D-272-21:_ offline, only the list's blocks are offered.~~ _Superseded by D-278-1._
 - **D-117-49 · Day-neutral words.** The block card reads "visited in this session" and
   unit rows are marked "this session". Refines D-111-7's "N visited tonight" and D-26-2's
   `tonight`. _Why:_ sessions run in the daytime too.
@@ -450,7 +450,7 @@ well." (D-117-62 onwards).
   _Refined by D-272-19:_ `min-h-offer-back` holds the line from Sending to Suggest.
 - **D-117-60 · The last-household rule counts every pick, on the list or not (owner, no
   change).** D-117-42 stands, so a running session can be left with nothing on members'
-  list. _Why:_ the owner: admins "can do that on the fly as they would remove and add
+  list. _Refined by D-278-5:_ offline, a block with nothing on the list is still offered. _Why:_ the owner: admins "can do that on the fly as they would remove and add
   another household anyways for flexibility purposes."
 - **D-117-61 · Offline, a visited row's interest chip may lag until sync (owner, no
   change).** In the shell's Households to revisit, a row reads Visited from what the

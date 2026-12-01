@@ -683,13 +683,15 @@ offline: SW fallback /offline ─► OfflineShell ─► loadLocalCopy, usableCo
            ─► BlockViews (in-page, not amendable, no history line) ─► queue as usual
 ```
 
-- The copy (`src/lib/offline/`, `v: 3`) holds the member, the session, each opened
+- The copy (`src/lib/offline/`, `v: 4`) holds the member, the session and its blocks (`outingBlocks`, D-278-3), each opened
   block's `HouseholdSummary[]`, a follow-up session's list and the threads of its
   households (`useThreadCache`, 12 h each, D-275-10 to D-275-12), validated with the
   generated Zod on read (D-77-3, D-117-17). The shell reads the list again once the
   server answers. A follow-up session's list alone makes the copy usable: the shell's
-  home is then the list, and a block never opened is built from it with only its listed
-  households (`shellList`, `shellBlocks`). After "Continue as" the shell opens the block
+  home is then the list, then "Blocks in this session". A follow-up session offers every
+  block it has (D-278-1): opened ones whole, a listed one never opened from the list,
+  any other empty (`shellList`, `shellBlocks`); a door-to-door session offers the blocks
+  opened. After "Continue as" the shell opens the block
   and unit the failed address named (`shell-target.ts`, D-117-48). The copy is cleared
   on sign-in, sign-out and by `LocalCopyKeeper` on a member mismatch; that clear never
   touches the queue (D-77-2, D-77-6). `loadLocalCopy` deletes a copy past its 12 h
