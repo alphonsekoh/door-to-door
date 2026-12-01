@@ -692,7 +692,7 @@ offline: SW fallback /offline ─► OfflineShell ─► loadLocalCopy, usableCo
   block it has (D-278-1): opened ones whole, a listed one never opened from the list,
   any other empty (`shellList`, `shellBlocks`); a door-to-door session offers the blocks
   opened. After "Continue as" the shell opens the block
-  and unit the failed address named (`shell-target.ts`, D-117-48). The copy is cleared
+  and unit the failed address named (`shell-target.ts`, D-117-48, D-278-2). The copy is cleared
   on sign-in, sign-out and by `LocalCopyKeeper` on a member mismatch; that clear never
   touches the queue (D-77-2, D-77-6). `loadLocalCopy` deletes a copy past its 12 h
   (D-129-8).
