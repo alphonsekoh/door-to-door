@@ -75,6 +75,7 @@ import { newerThread, queuedInThread, threadAt } from "@/lib/offline/threads";
 import { type VisitFields, buildVisitRequest } from "@/lib/sync/enqueue";
 import { isEntryField } from "@/lib/whole-control";
 import { type OutingAnswer, askOutingWithin } from "@/lib/sync/outing";
+import { isErased } from "@/lib/sync/record";
 import type { QueuedVisit } from "@/lib/sync/types";
 import {
   type UnitFault,
@@ -202,6 +203,8 @@ type Props = {
 function queuedStatus(unitNumber: string, record: QueuedVisit | undefined, sending: boolean) {
   const unit = <UnitNumber value={unitNumber} />;
   if (sending) return <>Sending {unit}…</>;
+  /* The server erased this unit before the record arrived (D-279-16). */
+  if (record !== undefined && isErased(record)) return <>Not kept {unit}.</>;
   /* One line at phone width, so the form below does not move when this
      changes; the bar above says what happens next. */
   if (record?.state === "held" || record?.state === "quarantined") {

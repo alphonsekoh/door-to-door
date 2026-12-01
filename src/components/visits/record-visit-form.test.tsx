@@ -2235,6 +2235,22 @@ describe("saving into the offline queue", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Saved #06-201 on this phone. Not sent.");
   });
 
+  it("says not kept, not saved, once the server refuses the record as erased", async () => {
+    const queue = withQueue();
+    const { view } = await fill();
+    await screen.findByRole("status");
+    queue.records = [
+      {
+        ...stored(draftFor("#06-201")),
+        state: "synced",
+        syncedAt: 1,
+        lastError: { code: "household_erased" },
+      },
+    ];
+    rerenderForm(view);
+    expect(screen.getByRole("status")).toHaveTextContent(/^Not kept #06-201\.$/);
+  });
+
   it("offers a follow-up once sent, anchored to the server's row", async () => {
     const queue = withQueue();
     const { user, view } = await fill();

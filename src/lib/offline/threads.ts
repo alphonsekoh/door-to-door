@@ -1,5 +1,6 @@
 import type { RevisitEntry, Visit } from "@/generated/types.gen";
 import type { LocalThread } from "@/lib/offline/local-copy";
+import { isErased } from "@/lib/sync/record";
 import type { QueuedVisit } from "@/lib/sync/types";
 import { normaliseUnitNumber } from "@/lib/units/unit-number";
 
@@ -59,7 +60,8 @@ export function newerThread(a: LocalThread | null, b: LocalThread | undefined): 
 
 /*
  * This phone's records for a unit that the thread shown does not hold yet:
- * not sent, or sent after the thread was read. Newest first.
+ * not sent, or sent after the thread was read. Newest first. Not an erased
+ * one's stub: it holds nothing of the visit, so there is nothing to list (#279).
  */
 export function queuedInThread(
   records: readonly QueuedVisit[],
@@ -75,6 +77,7 @@ export function queuedInThread(
         record.item.blockId === blockId &&
         normaliseUnitNumber(record.item.unitNumber) === unit &&
         !inThread.has(record.id) &&
+        !isErased(record) &&
         (record.state !== "synced" || (record.syncedAt ?? 0) > since),
     )
     .sort((a, b) => b.enqueuedAt - a.enqueuedAt);
