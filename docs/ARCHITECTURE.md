@@ -280,11 +280,11 @@ per 5 s burst. The sync catch uses the same helpers.
 ## Response headers
 
 - `next.config.ts` `headers()` applies one build-time list
-  (`src/server/http/security-headers.ts`) to `/(.*)`. It holds a Report-Only CSP, HSTS
-  `max-age=63072000` without `includeSubDomains`, `nosniff`,
+  (`src/server/http/security-headers.ts`) to `/(.*)`. It holds an enforced CSP, HSTS
+  `max-age=63072000; includeSubDomains`, `nosniff`,
   `Referrer-Policy: same-origin`, `Permissions-Policy` and `X-Frame-Options: DENY`.
-  `X-Powered-By` is off (D-122-1 to D-122-6). Enforcing the CSP means changing the
-  `CSP_HEADER` constant, which waits for the first deployment (D-122-14, #146). Client
+  `X-Powered-By` is off (D-122-1 to D-122-6). The CSP is enforced, in `next dev` too; reverting it is the
+  `CSP_HEADER` constant (D-146-1, D-146-2). Client
   zod runs jitless (`src/instrumentation-client.ts`), so its eval probe does not trip
   the policy (D-122-7).
 - API answers are `Cache-Control: no-store`, set in three places: `jsonResponse` in
@@ -296,7 +296,7 @@ per 5 s burst. The sync catch uses the same helpers.
 - The proxy marks `no-store` on every response that carries `Set-Cookie`, once Auth.js
   has added its cookies. It always marks `/sign-in` (D-150-1, D-150-2), which renders per
   request (D-14-10, superseding D-150-4). `/offline` is a prerender, sent with
-  `s-maxage=31536000`, and sets no cookie (#146).
+  `s-maxage=31536000`, and sets no cookie (D-146-5).
 
 ## Configuration
 
