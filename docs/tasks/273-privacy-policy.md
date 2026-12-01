@@ -25,7 +25,7 @@ Owner rulings of 2026-11-23:
   arrange a visit or to send an invitation, only after asking and getting agreement, which the
   person can withdraw at any time. _Why:_ invitations may be marketing messages under the Do
   Not Call provisions. **Compliance-review item:** whether consent to messages must be kept in
-  a form that can be evidenced. _Research:_ R-259.
+  a form that can be evidenced. _Research:_ R-263.
 - **D-273-3 · The PR is a draft, held for the erasure PR.** Both merge to `dev` together, then
   `dev` goes to `stage` and `main` as a whole. _Why:_ retention and erasure are promised in the
   text and enforced by nothing here.

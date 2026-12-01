@@ -3355,16 +3355,22 @@ false`) on that date.
   report.
 - **Used by:** D-252-1, D-250-6 (its reasoning)
 
-### R-259 · PDPA duties the policy quotes: Do Not Call, breach notification, response times (as cited in #273; not independently re-verified)
+### R-259 · What the #275 thread shifts at the largest text, on the normal and cold paths (measured)
 
-- **Finding:** Singapore's PDPA 2012 has a Do Not Call part (marketing messages to a
-  Singapore number need consent that can be evidenced, or a registry check); a notifiable
-  breach is assessed within 30 days and reported to the PDPC within 3 calendar days of
-  deciding it is notifiable. The policy's response times (30 days access and erasure, 10
-  business days to act on a withdrawal) are the owner's, not a statutory figure.
-- **Source:** issue #273's obligations list; the owner (2026-11-23). Not legal advice; the
-  owner is the compliance reviewer.
-- **Used by:** D-273-2, D-273-14
+- **Finding:** Verifier r0 and r2 on the standalone build, Pixel 5 (Chromium) and iPhone 13
+  (WebKit), emulated latencies: session 300ms, list 500ms, units 400ms, history 900ms.
+  Shift of Medium, document px, 320x568:
+  - Normal path, copy holding the list: thread on the first frame, +0 (8 of 8).
+  - Cold link: +522 at 16px, +579 at 17px, +2,318 at 32px, when the unit's read lands.
+  - Normal path before the fix, moving at the session answer: +588 / +649 / +2,544.
+  - First open of a session (copy had no list): iPhone late in 6 of 6, +579 / +2,318.
+  - A teammate's visit after the preload: +618 at 32px.
+  - The thread is 2,298px tall at 32px (member), 2,482 (admin); D-196-4 measured the old
+    panel at 1,494 to 1,582.
+  - With the list held 4s, the panel was drawn at the end at 151 to 200ms and moved at 4.2s.
+- **Source:** #275 verifier reports r0 and r2 (device passes on both engines); not
+  re-run by the docs step. Real iPhone IndexedDB timing was not measured.
+- **Used by:** D-275-5, D-275-6, D-275-7
 
 ### R-260 · Where the data is processed, and Neon's restore window (UNVERIFIED)
 
@@ -3386,3 +3392,27 @@ false`) on that date.
   lease row.
 - **Source:** the planner's reading of Vercel's Cron Jobs documentation, 2026-11-25.
 - **Used by:** D-279-13, D-279-14, D-279-15
+
+### R-262 · HSTS `includeSubDomains` scope and header handling, and what a CSP cannot stop
+
+- **Finding:** RFC 6797 applies `includeSubDomains` to the host that sent the header and
+  its subdomains, not to its parent or siblings (so a header from `www.example.com`
+  does not reach `example.com`), and a browser processes only the first
+  `Strict-Transport-Security` header of a response (section 8.1). CSP has no
+  `navigate-to` in any shipped browser, so an injected script can still navigate the top
+  level or open a window; `form-action`, `connect-src` and `frame-ancestors` do not
+  cover that.
+- **Source:** RFC 6797 sections 6.1.2 and 8.1; the owner's 2026-12-01 ruling on #146
+  (Vercel domain redirect from the apex to `www`). Read from the spec, not re-measured.
+- **Used by:** D-146-2, D-146-4
+
+### R-263 · PDPA duties the policy quotes: Do Not Call, breach notification, response times (as cited in #273; not independently re-verified)
+
+- **Finding:** Singapore's PDPA 2012 has a Do Not Call part (marketing messages to a
+  Singapore number need consent that can be evidenced, or a registry check); a notifiable
+  breach is assessed within 30 days and reported to the PDPC within 3 calendar days of
+  deciding it is notifiable. The policy's response times (30 days access and erasure, 10
+  business days to act on a withdrawal) are the owner's, not a statutory figure.
+- **Source:** issue #273's obligations list; the owner (2026-11-23). Not legal advice; the
+  owner is the compliance reviewer.
+- **Used by:** D-273-2, D-273-14

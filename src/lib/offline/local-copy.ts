@@ -2,20 +2,27 @@ import { z } from "zod";
 import type {
   ActiveSession,
   Block,
+  HouseholdHistory,
   HouseholdSummary,
   OutingSession,
   RevisitEntry,
 } from "@/generated/types.gen";
-import { zBlock, zHouseholdSummary, zOutingSession, zRevisitEntry } from "@/generated/zod.gen";
+import {
+  zBlock,
+  zHouseholdHistory,
+  zHouseholdSummary,
+  zOutingSession,
+  zRevisitEntry,
+} from "@/generated/zod.gen";
 import { groupByBlock } from "@/lib/follow-ups/revisits";
 import type { QueuedVisit } from "@/lib/sync/types";
 import { type UnitRow, overlayQueued } from "@/lib/sync/unit-overlay";
 
 /*
  * What the offline shell (#77) records with when a reload finds no signal:
- * the last signed-in member, their outing, and the blocks they opened, as
- * the online screens received them. A cache, not a record: anything that
- * fails to read is thrown away, unlike a queued visit (D-33-8).
+ * the last signed-in member, their outing and its blocks, and the blocks
+ * they opened, as the online screens received them. A cache, not a record:
+ * anything that fails to read is thrown away, unlike a queued visit (D-33-8).
  */
 
 /* An evening's outing, and inside the 24 h a sent record is kept (D-33-9),
@@ -26,43 +33,66 @@ export type LocalMember = { id: string; name: string };
 
 export type LocalBlock = { block: Block; households: HouseholdSummary[]; savedAt: number };
 
+/* A listed unit's history as last read with signal (#275). Each expires 12 h
+   after its own read, not the copy's last write: reading the list again
+   must not keep a stale thread, and a person's notes, alive. */
+export type LocalThread = { history: HouseholdHistory; savedAt: number };
+
 /*
- * v2 adds a follow-up session's list, so the shell can tell a member which
- * units they may record. A v1 copy is read as a v2 one with no list, so a
- * member offline when this ships can still open the session they saved.
+ * v2 adds a follow-up session's list, so the shell can show the households
+ * to revisit; v3 the histories of the households on it; v4 the blocks the
+ * session had (#278). An older copy is read as a v4 one with no list, no
+ * threads or no session blocks, so a member offline when this ships can
+ * still open the session they saved.
  */
 export type LocalCopy = {
-  v: 2;
+  v: 4;
   member: LocalMember;
   /* The last write, which is what the copy's age is measured from. */
   savedAt: number;
   outing: OutingSession | null;
   blocks: LocalBlock[];
+  /* The outing's blocks as its last answer named them, opened or not. */
+  outingBlocks: Block[];
   /* The outing's follow-up list as last read; null when none was read. */
   revisits: RevisitEntry[] | null;
+  /* Only for households on `revisits`. */
+  threads: LocalThread[];
 };
 
 export type UsableCopy = LocalCopy & { outing: OutingSession };
 
 const zLocalCopy = z.object({
-  v: z.literal(2),
+  v: z.literal(4),
   member: z.object({ id: z.string().min(1), name: z.string().min(1) }),
   savedAt: z.number(),
   outing: zOutingSession.nullable(),
   blocks: z.array(
     z.object({ block: zBlock, households: z.array(zHouseholdSummary), savedAt: z.number() }),
   ),
+  outingBlocks: z.array(zBlock),
   revisits: z.array(zRevisitEntry).nullable(),
+  threads: z.array(z.object({ history: zHouseholdHistory, savedAt: z.number() })),
 });
+
+/* As the build before the session's blocks wrote it. */
+const zLocalCopyV3 = zLocalCopy.omit({ outingBlocks: true }).extend({ v: z.literal(3) });
+
+type LocalCopyV3 = Omit<LocalCopy, "v" | "outingBlocks"> & { v: 3 };
+
+/* As the build before threads wrote it. */
+const zLocalCopyV2 = zLocalCopyV3.omit({ threads: true }).extend({ v: z.literal(2) });
+
+type LocalCopyV2 = Omit<LocalCopy, "v" | "threads" | "outingBlocks"> & { v: 2 };
 
 /* As the build before session kinds wrote it. Its outing has a kind only
    when the server it read was already newer than it. */
-const zLocalCopyV1 = zLocalCopy.omit({ v: true, revisits: true, outing: true }).extend({
+const zLocalCopyV1 = zLocalCopyV2.omit({ v: true, revisits: true, outing: true }).extend({
   v: z.literal(1),
   outing: zOutingSession.partial({ kind: true }).nullable(),
 });
 
-type LocalCopyV1 = Omit<LocalCopy, "v" | "revisits" | "outing"> & {
+type LocalCopyV1 = Omit<LocalCopy, "v" | "revisits" | "outing" | "threads" | "outingBlocks"> & {
   v: 1;
   outing: (Omit<OutingSession, "kind"> & Partial<Pick<OutingSession, "kind">>) | null;
 };
@@ -71,11 +101,45 @@ export function readCopy(raw: unknown): LocalCopy | null {
   /* The value as stored, not zod's copy, whose optional fields do not fit
      the contract's types under exactOptionalPropertyTypes. */
   if (zLocalCopy.safeParse(raw).success) return raw as LocalCopy;
+  if (zLocalCopyV3.safeParse(raw).success) {
+    return { ...(raw as LocalCopyV3), v: 4, outingBlocks: [] };
+  }
+  if (zLocalCopyV2.safeParse(raw).success) {
+    return { ...(raw as LocalCopyV2), v: 4, threads: [], outingBlocks: [] };
+  }
   if (!zLocalCopyV1.safeParse(raw).success) return null;
   const old = raw as LocalCopyV1;
   /* Every session before kinds existed was door-to-door. */
   const outing = old.outing === null ? null : { ...old.outing, kind: old.outing.kind ?? "regular" };
-  return { ...old, v: 2, outing, revisits: null };
+  return { ...old, v: 4, outing, outingBlocks: [], revisits: null, threads: [] };
+}
+
+/* Past its 12 hours from its own read; exactly 12 h is still kept (D-77-5). */
+export function liveThreads(threads: readonly LocalThread[], now: number): LocalThread[] {
+  return threads.filter((thread) => now - thread.savedAt <= LOCAL_COPY_TTL_MS);
+}
+
+/* Households no longer on the list have no thread to keep. */
+function threadsOnList(
+  threads: readonly LocalThread[],
+  revisits: readonly RevisitEntry[],
+  now: number,
+): LocalThread[] {
+  const listed = new Set(revisits.map((entry) => entry.household.id));
+  return liveThreads(threads, now).filter((thread) => listed.has(thread.history.household.id));
+}
+
+/* Histories as threads read at `now`, each replacing the older one for its household. */
+export function withThreads(
+  threads: readonly LocalThread[],
+  histories: readonly HouseholdHistory[],
+  now: number,
+): LocalThread[] {
+  const replaced = new Set(histories.map((history) => history.household.id));
+  return [
+    ...threads.filter((thread) => !replaced.has(thread.history.household.id)),
+    ...histories.map((history) => ({ history, savedAt: now })),
+  ];
 }
 
 /* Another member's copy is never built on: theirs is replaced, not merged. */
@@ -100,8 +164,17 @@ export function noteOuting(
   const blocks = same
     ? base.blocks.filter((b) => active.blocks.some((e) => e.block.id === b.block.id))
     : [];
-  /* Another outing's list says nothing about this one's. */
-  return { v: 2, member, savedAt: now, outing, blocks, revisits: same ? base.revisits : null };
+  /* Another outing's list, and the threads on it, say nothing about this one's. */
+  return {
+    v: 4,
+    member,
+    savedAt: now,
+    outing,
+    blocks,
+    outingBlocks: active === null ? [] : active.blocks.map((entry) => entry.block),
+    revisits: same ? base.revisits : null,
+    threads: same ? base.threads : [],
+  };
 }
 
 /* A follow-up session's list, as the session or block screen read it. */
@@ -112,7 +185,8 @@ export function noteRevisits(
   revisits: RevisitEntry[],
   now: number,
 ): LocalCopy {
-  return { ...noteOuting(copy, member, active, now), revisits };
+  const base = noteOuting(copy, member, active, now);
+  return { ...base, revisits, threads: threadsOnList(base.threads, revisits, now) };
 }
 
 /*
@@ -123,9 +197,50 @@ export function replaceRevisits(
   copy: LocalCopy | null,
   outingId: string,
   revisits: RevisitEntry[],
+  now: number,
 ): LocalCopy | null {
   if (copy?.outing?.id !== outingId) return copy;
-  return { ...copy, revisits };
+  return { ...copy, revisits, threads: threadsOnList(copy.threads, revisits, now) };
+}
+
+/*
+ * Whether the copy is this member's and holds this outing's list: the only
+ * copy a unit's thread may be written into.
+ */
+export function copyTakesThreads(
+  copy: LocalCopy | null,
+  memberId: string | undefined,
+  outingId: string,
+): copy is LocalCopy & { revisits: RevisitEntry[] } {
+  return (
+    copy !== null &&
+    memberId !== undefined &&
+    copy.member.id === memberId &&
+    copy.outing?.id === outingId &&
+    copy.revisits !== null
+  );
+}
+
+/*
+ * Units' histories read with signal. Only onto this member's copy of the
+ * outing they were read for, and only for households on its list: it never
+ * makes a copy, and never moves the copy's own age, which is the member's
+ * session, not the threads'. The same copy back when nothing changes, so
+ * nothing is written.
+ */
+export function noteThreads(
+  copy: LocalCopy | null,
+  memberId: string | undefined,
+  outingId: string,
+  histories: readonly HouseholdHistory[],
+  now: number,
+): LocalCopy | null {
+  if (!copyTakesThreads(copy, memberId, outingId)) return copy;
+  const listed = new Set(copy.revisits.map((entry) => entry.household.id));
+  const fresh = histories.filter((history) => listed.has(history.household.id));
+  const live = liveThreads(copy.threads, now);
+  if (fresh.length === 0 && live.length === copy.threads.length) return copy;
+  return { ...copy, threads: withThreads(live, fresh, now) };
 }
 
 /*
@@ -156,10 +271,10 @@ export function noteBlock(
 }
 
 /*
- * A block the shell can open: as a block screen saved it, or, for a block
- * on a follow-up session's list that was never opened with signal, only its
- * households on the list, taken from the list (`savedAt` null, as its units
- * were never read). Those are the only units a member may record there.
+ * A block the shell can open: as a block screen saved it, or, for one never
+ * opened with signal, only the households on the follow-up list taken from
+ * it (`savedAt` null, as its units were never read), none for a block the
+ * list does not name.
  */
 export type ShellBlock = { block: Block; households: HouseholdSummary[]; savedAt: number | null };
 
@@ -182,13 +297,37 @@ export function shellList(blocks: readonly LocalBlock[], revisits: RevisitEntry[
 }
 
 /*
- * The blocks the shell offers: those opened, or, with a follow-up session's
- * list saved, the list's alone, since a block saved but no longer on the
- * list would refuse every unit.
+ * The blocks the shell offers. A door-to-door session: those opened. A
+ * follow-up session: every block it had at the last online write, then the
+ * list's, then those opened, since the server takes a record at any unit in
+ * the session's blocks (D-272-2), listed or not. The kind decides, not the
+ * list: with none read, or an empty one, every block is still offered.
  */
-export function shellBlocks(copy: Pick<LocalCopy, "blocks" | "revisits">): ShellBlock[] {
-  if (copy.revisits === null) return copy.blocks;
-  return shellList(copy.blocks, copy.revisits).map((group) => group.block);
+export function shellBlocks(
+  copy: Pick<LocalCopy, "outing" | "outingBlocks" | "blocks" | "revisits">,
+): ShellBlock[] {
+  if (copy.outing?.kind !== "follow_up") return copy.blocks;
+  const listed = shellList(copy.blocks, copy.revisits ?? []).map((group) => group.block);
+  const ids = new Set<string>();
+  const offered: ShellBlock[] = [];
+  const blocks = [
+    ...copy.outingBlocks,
+    ...listed.map((entry) => entry.block),
+    ...copy.blocks.map((entry) => entry.block),
+  ];
+  for (const block of blocks) {
+    if (ids.has(block.id)) continue;
+    ids.add(block.id);
+    offered.push(
+      listed.find((entry) => entry.block.id === block.id) ??
+        copy.blocks.find((entry) => entry.block.id === block.id) ?? {
+          block,
+          households: [],
+          savedAt: null,
+        },
+    );
+  }
+  return offered;
 }
 
 /* A household on the list, shaped as a block's units are. The list has no
@@ -222,8 +361,9 @@ export function usableCopy(copy: LocalCopy | null, now: number): UsableCopy | nu
  * only laying unsent records over the server's rows. Records sent after
  * the copy was taken stay listed, and say so (D-77-13). Sent, not queued:
  * a record queued before a re-read but sent after it is not in that copy.
- * A block known only from the list was never read whole, so every record
- * this phone sent in this session stays laid over it.
+ * A block known only from the list, or from the session's answer, was never
+ * read whole, so every record this phone sent in this session stays laid
+ * over it.
  */
 export function offlineRows(
   block: ShellBlock,

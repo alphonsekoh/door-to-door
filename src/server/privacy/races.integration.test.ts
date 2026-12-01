@@ -86,7 +86,7 @@ describe("a write waiting behind an erasure", () => {
             name: "Mr Tan",
           },
         ],
-        { id: ALICE, role: "member" },
+        { id: ALICE },
         { now: new Date(), toleranceMs: 300_000 },
       );
       await settle();

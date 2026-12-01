@@ -8,6 +8,7 @@ import { useLocalCopyWriter } from "@/components/sync/local-copy-writer";
 import { PageHeader } from "@/components/ui/page-header";
 import { SaveNotReady } from "@/components/visits/record-visit-form";
 import { useSyncQueue } from "@/components/sync/sync-provider";
+import { useThreadCache } from "@/components/sync/thread-cache";
 import type {
   ActiveSession,
   HouseholdSummary,
@@ -36,9 +37,11 @@ export function BlockScreen({
   const { userId } = useRole();
   const { records, syncedVersion } = useSyncQueue();
   const { noteBlock, noteRevisits } = useLocalCopyWriter();
-  /* A follow-up session's list: undefined until first read, null if that
-     read failed. A later failed read keeps the list already shown. */
-  const [revisits, setRevisits] = useState<RevisitEntry[] | null | undefined>(undefined);
+  /* A follow-up session's list with the session it was read for, so after a
+     switch it is not handed on as the new session's. */
+  const [listRead, setListRead] = useState<
+    { sessionId: string; list: RevisitEntry[] | null } | undefined
+  >(undefined);
   /* The last read that got every page; null until one has, so the copy is
      never written with a list that was merely not loaded yet, or only in part. */
   const [known, setKnown] = useState<HouseholdSummary[] | null>(null);
@@ -157,12 +160,18 @@ export function BlockScreen({
   }, [syncedVersion, load]);
 
   /*
-   * In a follow-up session, which units may be recorded, kept in the offline
-   * copy so the shell can tell a member the same thing in a dead spot. Only
-   * the newest answer lands on screen; the answer itself goes back to a save
-   * that asked, which judges the unit by it.
+   * In a follow-up session, the households to revisit: the form uses them for
+   * chips, the off-list caption, threads and the Suggest offer. They no longer
+   * judge a unit (D-272-2); `recheck` serves Undo. Only the newest answer
+   * lands on screen.
    */
   const followUpSession = active?.session.kind === "follow_up" ? active : null;
+  /* Undefined until the running session's list is first read, null if that
+     read failed. A later failed read keeps the list already shown. */
+  const revisits =
+    listRead !== undefined && listRead.sessionId === followUpSession?.session.id
+      ? listRead.list
+      : undefined;
   const revisitsGeneration = useRef(0);
   const readRevisits = useCallback(async (): Promise<RevisitEntry[] | null> => {
     if (followUpSession === null) return null;
@@ -171,7 +180,7 @@ export function BlockScreen({
       const list = await apiFetch<RevisitList>(`/sessions/${followUpSession.session.id}/revisits`);
       if (mine === revisitsGeneration.current) {
         startTransition(() => {
-          setRevisits(list.data);
+          setListRead({ sessionId: followUpSession.session.id, list: list.data });
         });
         noteRevisits(followUpSession, list.data);
       }
@@ -179,18 +188,37 @@ export function BlockScreen({
     } catch {
       if (mine === revisitsGeneration.current) {
         startTransition(() => {
-          setRevisits((current) => current ?? null);
+          setListRead((current) =>
+            current?.sessionId === followUpSession.session.id
+              ? current
+              : { sessionId: followUpSession.session.id, list: null },
+          );
         });
       }
       return null;
     }
   }, [followUpSession, noteRevisits]);
 
+  /* The kind another screen learnt counts until this one's own answer. */
+  const heard = useKnownSessionKind();
+
+  /* The session's units' threads: kept for the form and for the offline
+     shell, read in the background as the list arrives. Told by the Session
+     screen that a follow-up session runs, the copy's threads are drawn with
+     the unit, not with this screen's own answer 300ms later, which pushed
+     the form down by a whole thread (#275). */
+  const { threads, noteRead } = useThreadCache({
+    outingId: followUpSession?.session.id ?? null,
+    revisits,
+    preload: true,
+    assumeCopyOuting: active === null && heard === "follow_up",
+  });
+
   /*
    * Read with every answer about the session, and again whenever the list
    * may have moved under the screen: a record reached the server, the server
-   * held one as off the list (so a unit an admin removed stops being offered),
-   * or the member comes back to the app after an admin was asked to add one.
+   * held one as off the list (kept current for Households to revisit), or the
+   * member comes back to the app after an admin was asked to add one.
    */
   const heldOffList = heldOffListKey(records);
   useEffect(() => {
@@ -256,7 +284,7 @@ export function BlockScreen({
   const here = active?.blocks.find((entry) => entry.block.id === blockId)?.block;
   /* Opened from a bookmark or a stale tab, a block the running session does
      not cover: nothing could be saved here, so no form is offered. */
-  const outside = active !== null && here === undefined ? active.session.kind : null;
+  const outside = active !== null && here === undefined;
 
   /*
    * Save promises a next unit only once the session is known to be
@@ -264,7 +292,6 @@ export function BlockScreen({
    * until its answer came back told a member in weak signal the wrong thing.
    * The kind another screen learnt counts until this one's own answer.
    */
-  const heard = useKnownSessionKind();
   const kind = active === null ? heard : active.session.kind;
   const guessNext = kind === "regular" || kind === null;
 
@@ -275,9 +302,7 @@ export function BlockScreen({
     <DockHost className="space-y-5" standIn={<SaveNotReady />}>
       <PageHeader
         title={here === undefined ? "Record a visit" : `Blk ${here.name}`}
-        subtitle={
-          here !== undefined ? here.street : outside === null ? "One unit at a time." : undefined
-        }
+        subtitle={here !== undefined ? here.street : !outside ? "One unit at a time." : undefined}
         back={{ href: "/", label: "Session" }}
         inline
         standIn={active === null}
@@ -292,7 +317,7 @@ export function BlockScreen({
         </p>
       )}
 
-      {outside === null ? (
+      {!outside ? (
         <BlockViews
           blockId={blockId}
           known={units}
@@ -305,6 +330,8 @@ export function BlockScreen({
           active={active}
           initialUnit={initialUnit}
           guessNext={guessNext}
+          threads={threads}
+          onThreadRead={noteRead}
           unitsNote={
             known === null && error !== null
               ? "Not every unit of this block could be loaded, so one not listed here may still have been visited."
@@ -315,9 +342,8 @@ export function BlockScreen({
         <div role="status" className="rounded-xl border border-border bg-surface-muted p-4">
           <p className="text-body font-medium">This block is not in the running session.</p>
           <p className="mt-1 text-body text-foreground-muted">
-            {outside === "follow_up"
-              ? "Visits can be recorded only at the households on the session's list. Pick one on the Session screen."
-              : "Visits can be recorded only in the session's blocks. Pick one on the Session screen."}
+            Visits can be recorded only in the session&apos;s blocks. Pick one on the Session
+            screen.
           </p>
           <Link
             href="/"

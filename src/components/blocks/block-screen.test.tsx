@@ -29,6 +29,12 @@ vi.mock("@/components/sync/local-copy-writer", () => ({
 const { useRole } = vi.hoisted(() => ({ useRole: vi.fn() }));
 vi.mock("@/lib/hooks/use-role", () => ({ useRole }));
 
+const { useThreadCache, noteRead } = vi.hoisted(() => ({
+  useThreadCache: vi.fn(),
+  noteRead: vi.fn(),
+}));
+vi.mock("@/components/sync/thread-cache", () => ({ useThreadCache }));
+
 /* Unavailable unless a test says otherwise, so a save goes straight to the
    server as it does where IndexedDB cannot be opened. */
 const { useSyncQueue } = vi.hoisted(() => ({ useSyncQueue: vi.fn() }));
@@ -128,6 +134,7 @@ async function openUnit(unitNumber: string): Promise<void> {
 beforeEach(() => {
   vi.clearAllMocks();
   useSyncQueue.mockReturnValue(NO_QUEUE);
+  useThreadCache.mockReturnValue({ threads: [], noteRead });
   useRole.mockReturnValue({
     userId: "u1",
     role: "member",
@@ -154,21 +161,19 @@ describe("BlockScreen", () => {
   });
 
   it.each([
-    ["door-to-door", "regular", "Visits can be recorded only in the session's blocks."],
-    [
-      "follow-up",
-      "follow_up",
-      "Visits can be recorded only at the households on the session's list.",
-    ],
+    ["door-to-door", "regular"],
+    ["follow-up", "follow_up"],
   ])(
     "says a block its %s session does not cover is not in it, and offers no form",
-    async (_, kind, rule) => {
+    async (_, kind) => {
       // Opened from a bookmark or a stale tab.
       serve(list(["#05-123"]), { ...active, session: { ...active.session, kind }, blocks: [] });
       render(<BlockScreen blockId="b1" />);
       const notice = await screen.findByRole("status");
       expect(notice).toHaveTextContent("This block is not in the running session.");
-      expect(notice).toHaveTextContent(`${rule} Pick one on the Session screen.`);
+      expect(notice).toHaveTextContent(
+        "Visits can be recorded only in the session's blocks. Pick one on the Session screen.",
+      );
       expect(within(notice).getByRole("link", { name: "Go to Session" })).toHaveAttribute(
         "href",
         "/",
@@ -1221,12 +1226,10 @@ describe("in a follow-up session", () => {
     });
   }
 
-  it("says only listed units can be recorded, and offers them", async () => {
+  it("says any unit can be recorded, and offers the listed ones", async () => {
     serveFollowUp();
     render(<BlockScreen blockId="b1" />);
-    expect(
-      await screen.findByText(/Only units on the list can be recorded\.$/),
-    ).toBeInTheDocument();
+    expect(await screen.findByText(/You can record any unit in this block/)).toBeInTheDocument();
     const chips = within(await screen.findByRole("list", { name: "On the list in this block" }));
     expect(chips.getByRole("button", { name: "#05-123" })).toBeInTheDocument();
   });
@@ -1237,14 +1240,14 @@ describe("in a follow-up session", () => {
     serveFollowUp();
     const user = userEvent.setup();
     render(<BlockScreen blockId="b1" />);
-    const notice = await screen.findByText(/Only units on the list can be recorded\.$/);
+    const notice = await screen.findByText(/You can record any unit in this block/);
     expect(screen.getByRole("tabpanel", { name: "Record" })).toContainElement(notice);
     expect(notice.compareDocumentPosition(screen.getByRole("tablist"))).toBe(
       Node.DOCUMENT_POSITION_PRECEDING,
     );
 
     await user.click(await screen.findByRole("tab", { name: /^All units/ }));
-    expect(screen.queryByText(/Only units on the list/)).toBeNull();
+    expect(screen.queryByText(/You can record any unit in this block/)).toBeNull();
   });
 
   it("keeps the list on the phone for the offline shell", async () => {
@@ -1255,22 +1258,13 @@ describe("in a follow-up session", () => {
     });
   });
 
-  it("tells an admin they can record any unit", async () => {
-    useRole.mockReturnValue({ userId: "a1", isAdmin: true });
-    serveFollowUp();
-    render(<BlockScreen blockId="b1" />);
-    expect(await screen.findByText(/As an admin you can record any unit\./)).toBeInTheDocument();
-  });
-
-  it("says it could not check the list when it cannot be read", async () => {
+  it("says nothing of the list when it cannot be read, and records the unit all the same", async () => {
     serveFollowUp(() => Promise.reject(new TypeError("offline")));
     const user = userEvent.setup();
     render(<BlockScreen blockId="b1" />);
-    await screen.findByText(/Only units on the list can be recorded/);
+    await screen.findByText(/You can record any unit in this block/);
     await user.type(screen.getByLabelText("Unit number"), "#05-124");
-    expect(screen.getByLabelText("Unit number")).toHaveAccessibleDescription(
-      /^Could not check this session's list\./,
-    );
+    expect(screen.getByLabelText("Unit number")).not.toHaveAccessibleDescription();
     expect(noteRevisits).not.toHaveBeenCalled();
   });
 
@@ -1313,12 +1307,108 @@ describe("in a follow-up session", () => {
     expect(field).toHaveValue("#09-999");
   });
 
+  it("keeps the session's threads for the form, and the history it reads as one", async () => {
+    const household = revisits.data[0]?.household;
+    if (household === undefined) throw new Error("expected a household");
+    const stored = {
+      history: {
+        household,
+        block: followUp.blocks[0]?.block,
+        visits: [],
+        answered: false,
+        pagination: { limit: 20, offset: 0, total: 0, hasMore: false },
+        followUps: [],
+      },
+      savedAt: Date.now(),
+    };
+    useThreadCache.mockReturnValue({ threads: [stored], noteRead });
+    const read = { ...stored.history, household: { ...household, name: "Mrs Tan" } };
+    apiFetch.mockImplementation((path: string) => {
+      if (path.startsWith("/sessions/active")) return Promise.resolve(followUp);
+      if (path === "/sessions/s1/teams") return Promise.resolve({ data: [] });
+      if (path === "/sessions/s1/revisits") return Promise.resolve(revisits);
+      if (path.startsWith("/households/h0")) return Promise.resolve(read);
+      return Promise.resolve(list(["#05-123"]));
+    });
+    render(<BlockScreen blockId="b1" initialUnit="#05-123" />);
+    const region = await screen.findByRole("region", { name: "What we know about this unit" });
+    expect(region.compareDocumentPosition(screen.getByText("Interest level"))).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    await waitFor(() => {
+      expect(noteRead).toHaveBeenCalledWith(read);
+    });
+    await waitFor(() => {
+      expect(useThreadCache).toHaveBeenLastCalledWith({
+        outingId: "s1",
+        revisits: revisits.data,
+        preload: true,
+        assumeCopyOuting: false,
+      });
+    });
+  });
+
+  it("draws the copy's thread with the unit while the session has not answered", () => {
+    const household = revisits.data[0]?.household;
+    if (household === undefined) throw new Error("expected a household");
+    const stored = {
+      history: {
+        household,
+        block: followUp.blocks[0]?.block,
+        visits: [],
+        answered: false,
+        pagination: { limit: 20, offset: 0, total: 0, hasMore: false },
+        followUps: [],
+      },
+      savedAt: Date.now(),
+    };
+    useThreadCache.mockReturnValue({ threads: [stored], noteRead });
+    knownSessionKind.note("follow_up");
+    onTestFinished(() => {
+      knownSessionKind.forget();
+    });
+    apiFetch.mockReturnValue(new Promise(() => undefined));
+    render(<BlockScreen blockId="b1" initialUnit="#05-123" />);
+    expect(useThreadCache).toHaveBeenLastCalledWith(
+      expect.objectContaining({ outingId: null, assumeCopyOuting: true }),
+    );
+    expect(
+      screen.getByRole("region", { name: "What we know about this unit" }),
+    ).toBeInTheDocument();
+  });
+
+  it("hands the thread cache no list of the session that ended, once another runs", async () => {
+    let answer: Promise<unknown> = Promise.resolve(followUp);
+    apiFetch.mockImplementation((path: string) => {
+      if (path.startsWith("/sessions/active")) return answer;
+      if (path.endsWith("/teams")) return Promise.resolve({ data: [] });
+      if (path === "/sessions/s1/revisits") return Promise.resolve(revisits);
+      if (path === "/sessions/s2/revisits") return new Promise(() => undefined);
+      return Promise.resolve(list(["#05-123"]));
+    });
+    const view = render(<BlockScreen blockId="b1" />);
+    await waitFor(() => {
+      expect(useThreadCache).toHaveBeenLastCalledWith(
+        expect.objectContaining({ outingId: "s1", revisits: revisits.data }),
+      );
+    });
+    answer = Promise.resolve({ ...followUp, session: { ...followUp.session, id: "s2" } });
+    /* The screen is reused for the next block, and asks who runs again. */
+    view.rerender(<BlockScreen blockId="b2" />);
+    await waitFor(() => {
+      expect(useThreadCache).toHaveBeenLastCalledWith(
+        expect.objectContaining({ outingId: "s2", revisits: undefined }),
+      );
+    });
+  });
+
   it("asks for no list in a door-to-door session", async () => {
     serve(list([]), { ...followUp, session: { ...followUp.session, kind: "regular" } });
     render(<BlockScreen blockId="b1" />);
     await screen.findByRole("heading", { level: 1, name: "Blk 123" });
     expect(apiFetch).not.toHaveBeenCalledWith("/sessions/s1/revisits");
-    expect(screen.queryByText(/Only units on the list/)).toBeNull();
+    expect(screen.queryByText(/You can record any unit in this block/)).toBeNull();
+    expect(useThreadCache).toHaveBeenLastCalledWith(expect.objectContaining({ outingId: null }));
   });
 
   it("lets only the newest list land when the session answers twice", async () => {
@@ -1425,7 +1515,9 @@ describe("in a follow-up session", () => {
         expect(chipNames()).toEqual(["#05-123"]);
       });
       await user.type(screen.getByLabelText("Unit number"), "#05-124");
-      expect(screen.getByText(/is not on this session's list/)).toBeVisible();
+      expect(screen.getByLabelText("Unit number")).toHaveAccessibleDescription(
+        "Not on this session's list. You can still record it.",
+      );
     });
 
     it("reads the list again when the member comes back to the app", async () => {
@@ -1473,8 +1565,9 @@ describe("in a follow-up session", () => {
         expect(reads()).toHaveLength(2);
       });
       await user.type(screen.getByLabelText("Unit number"), "#05-124");
-      expect(screen.getByText(/is not on this session's list/)).toBeVisible();
-      expect(screen.queryByText(/Could not check this session's list/)).toBeNull();
+      expect(screen.getByLabelText("Unit number")).toHaveAccessibleDescription(
+        "Not on this session's list. You can still record it.",
+      );
       expect(chipNames()).toEqual(["#05-123"]);
     });
 
@@ -1482,20 +1575,16 @@ describe("in a follow-up session", () => {
       // The usual way in: a household tapped on the list, on weak signal.
       serveLists(() => new Promise(() => undefined));
       render(<BlockScreen blockId="b1" initialUnit="#05-124" />);
-      await screen.findByText(/Only units on the list can be recorded/);
+      await screen.findByText(/You can record any unit in this block/);
       await waitFor(() => {
         expect(reads()).toHaveLength(1);
       });
       expect(screen.getByLabelText("Unit number")).toHaveValue("#05-124");
-      expect(screen.queryByText(/Could not check this session's list/)).toBeNull();
-      expect(screen.queryByText(/is not on this session's list/)).toBeNull();
+      expect(screen.getByLabelText("Unit number")).not.toHaveAccessibleDescription();
     });
 
-    it("saves a unit an admin added since the list was read, and shows it on the list", async () => {
-      serveLists(
-        () => Promise.resolve(listOf("#05-123")),
-        () => Promise.resolve(listOf("#05-123", "#05-124")),
-      );
+    it("saves a unit that is not on the list, and leaves the list as it was", async () => {
+      serveLists(() => Promise.resolve(listOf("#05-123")));
       const user = userEvent.setup();
       render(<BlockScreen blockId="b1" />);
       await waitFor(() => {
@@ -1511,11 +1600,7 @@ describe("in a follow-up session", () => {
           expect.objectContaining({ method: "POST" }),
         );
       });
-      // The save sends as soon as it has read the list again, which is drawn
-      // later, as a transition (#192).
-      await waitFor(() => {
-        expect(chipNames()).toEqual(["#05-123", "#05-124"]);
-      });
+      expect(chipNames()).toEqual(["#05-123"]);
       expect(screen.queryByText(/Not saved/)).toBeNull();
     });
   });

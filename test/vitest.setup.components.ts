@@ -14,6 +14,11 @@ Element.prototype.scrollIntoView = function scrollIntoView() {
   return undefined;
 };
 
+/* Nor does it implement window.scrollTo; it only prints "Not implemented". */
+window.scrollTo = function scrollTo() {
+  return undefined;
+};
+
 afterEach(() => {
   cleanup();
   /* What a screen heard of the session lives as long as the page, and each

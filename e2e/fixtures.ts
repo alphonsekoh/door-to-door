@@ -212,10 +212,10 @@ async function watchHydration(page: Page): Promise<() => Promise<void>> {
 const VIOLATIONS = "e2e:csp-violations";
 
 /*
- * Runs in the page. The policy only reports (#146), so a violation breaks
- * nothing and no test would notice one; but the browser fires this event for
- * a report-only policy as for an enforced one, and a suite that records none
- * on either engine is the evidence for enforcing it. Nothing is filtered: a
+ * Runs in the page. The policy is enforced (#146), so a violation blocks
+ * something, but a blocked request can fail quietly and no test would notice;
+ * the browser fires this event for each, and a suite that records none on
+ * either engine is the evidence the policy fits. Nothing is filtered: a
  * violation is either the app's to fix or the policy's.
  */
 function recordCspViolations(violations: string): void {

@@ -40,7 +40,8 @@ _Screenshots are of the seeded demo data at phone width (393 px); none of it is 
 - Suggest a household for a return visit; an admin adds it to the follow-up list or
   declines it, and the member is told which, and why.
 - In a follow-up session, work through the households on its list and mark each
-  follow-up done. Members record only at those households in such a session.
+  follow-up done. Any unit in the session's blocks can be recorded; one off the list is
+  a one-off visit that marks nothing.
 
 **Admins**
 
@@ -219,7 +220,8 @@ IndexedDB queue ── POST /visits/sync ─► src/db             Drizzle schem
   `draft → active → ended` and can be reopened. At most one is active app-wide, enforced
   by the database. A session is door-to-door or follow-up, fixed when it is created. A
   follow-up session goes back to households an admin picked from the follow-up list,
-  and its blocks follow them; members record only at households on its list.
+  and its blocks follow them; anyone records at any unit in those blocks, and only a
+  visit at a household on its list marks that household's follow-ups done.
 - **Auth** is Auth.js v5: Google, where a newcomer waits for an admin's approval, and
   email and password (argon2id) as the fallback, on JWT sessions. Each sign-in is a `sign_ins` row that
   every request checks, so a sign-out, an admin or a deactivation ends it. Every handler
@@ -253,16 +255,16 @@ The least obvious part of the system. In short (details in
    Each item's `status` is `applied`, `unchanged`, `stale` or `rejected`; a rejected item
    also carries an `error` whose `code` says why.
 
-   | Status, or code when `rejected`     | Meaning                                               | The phone                             |
-   | ----------------------------------- | ----------------------------------------------------- | ------------------------------------- |
-   | `applied`                           | Created, or a newer edit was written                  | Marks it sent                         |
-   | `unchanged`                         | Already stored: a replay of the same id (D-21-1)      | Marks it sent                         |
-   | `stale`                             | The server's copy has a newer `updatedAt` (D-21-2)    | Marks it sent; the server's wins      |
-   | `rejected`: `session_not_active`    | Its session has ended (D-21-4)                        | Holds it; a reopen lets it in         |
-   | `rejected`: `not_on_follow_up_list` | A new visit off a follow-up session's list (D-117-15) | Holds it; picking the unit lets it in |
-   | `rejected`: `clock_skew`            | Stamped in the future or before its session (D-76-4)  | Restamps and resends (D-33-3)         |
-   | `rejected`: `conflict`, `not_found` | Not this member's to change, or would move a visit    | Holds it for a tap (D-33-16)          |
-   | `rejected`: `internal_error`        | Something failed on the server                        | Retries with backoff (D-33-4)         |
+   | Status, or code when `rejected`     | Meaning                                                 | The phone                                                           |
+   | ----------------------------------- | ------------------------------------------------------- | ------------------------------------------------------------------- |
+   | `applied`                           | Created, or a newer edit was written                    | Marks it sent                                                       |
+   | `unchanged`                         | Already stored: a replay of the same id (D-21-1)        | Marks it sent                                                       |
+   | `stale`                             | The server's copy has a newer `updatedAt` (D-21-2)      | Marks it sent; the server's wins                                    |
+   | `rejected`: `session_not_active`    | Its session has ended (D-21-4)                          | Holds it; a reopen lets it in                                       |
+   | `rejected`: `not_on_follow_up_list` | Before #272, a new visit off a follow-up session's list | Held on phones before the deploy; lands on its next probe (D-272-2) |
+   | `rejected`: `clock_skew`            | Stamped in the future or before its session (D-76-4)    | Restamps and resends (D-33-3)                                       |
+   | `rejected`: `conflict`, `not_found` | Not this member's to change, or would move a visit      | Holds it for a tap (D-33-16)                                        |
+   | `rejected`: `internal_error`        | Something failed on the server                          | Retries with backoff (D-33-4)                                       |
 
 4. **Conflicts resolve last-write-wins on `updatedAt`**, within what a sync may change.
    Replaying is harmless because the id is the idempotency key. An update can change only
@@ -590,8 +592,8 @@ request before the service worker can answer it, offline or routed (D-32-18, D-1
 and two in `sign-ins.spec` because it cannot hold or stop the worker's requests (R-138).
 The browser runs at UTC+14 and the server at UTC−12, so their dates always differ, and a
 spec fails on any hydration mismatch on a page it loads, attributes included (D-117-64).
-It fails on any Content Security Policy violation too: the policy only reports for now
-(#146), so nothing else would notice one.
+It fails on any Content Security Policy violation too: the policy is enforced (#146), but a
+blocked request can fail quietly, so nothing else would notice one.
 
 The suite is deliberately thin; Vitest owns coverage. It exists for what jsdom cannot
 see: layout, stacking order, client-side navigation and the production build.
@@ -800,12 +802,13 @@ docker run -p 3000:3000 \
   cookie is `Secure` (`__Secure-authjs.session-token`) whatever scheme the proxy forwards,
   as long as `auth.secureCookies` stays `true`, its default; keep it so in any deployment.
 - **The app sends its own security headers.** Every response carries a Content Security
-  Policy (Report-Only for now, #146), HSTS (`max-age=63072000`, no `includeSubDomains`),
+  Policy (enforced, #146), HSTS (`max-age=63072000; includeSubDomains`, no `preload`),
   `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy` and
   `X-Frame-Options: DENY`. API responses, `/sign-in` and every response that sets a
   cookie are `Cache-Control: no-store`. A proxy should not add a second CSP, since
   browsers enforce both and allow only what both allow, and an HSTS it adds should match
-  this one.
+  this one. `includeSubDomains` is safe only on a host with no http-only subdomains; if
+  you serve the app at a shared apex, drop it from `src/server/http/security-headers.ts`.
 - **The proxy must pass the public host:** forward the original `Host`, or set
   `X-Forwarded-Host` to it. A write from a browser that sends no `Sec-Fetch-Site` (Safari
   before 16.4, so iPhones on iOS 15 and 16.0 to 16.3) is checked by comparing its `Origin`
@@ -1026,7 +1029,6 @@ work, since the check fetches pages and API responses but runs no JavaScript.
 | The E2E suite cannot reach its database                         | It needs PostgreSQL on `localhost:5433` (`docker compose up -d db-test`), or set `E2E_DATABASE_URL`.                                                                                                 |
 | `check constraint "..._not_blank" ... is violated by some row`  | `db:migrate` met a blank unit, note, block name or street stored before #119. Run `npm run db:check-blank` to list them.                                                                             |
 | Members see "No session is running"                             | An admin starts one: **Admin**, open the session, **Start session**. Only one runs at a time.                                                                                                        |
-| "This unit is not on this session's list"                       | Members record only the session's picks. An admin lists it, then **Add households** on the session's page, or records it.                                                                            |
 | "This page expired." every time, over http                      | Safari on `localhost` or a LAN phone dropped the `Secure` CSRF cookie (`MissingCSRF` logged), so reloading does not help. Set `auth.secureCookies: false`.                                           |
 | "That Google account can't sign in here."                       | Not on **Admin → Team**, outside `auth.google.domains` or spelled unlike Google's; unverified; a personal Google account on a Workspace domain; or deactivated. Add, fix or restore it.              |
 | "Could not sign out."                                           | No signal, or the server could not end the sign-in (`EventError` logged). The phone is still signed in; try again.                                                                                   |

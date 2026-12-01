@@ -486,16 +486,14 @@ describe("what a retention erasure refuses afterwards", () => {
     });
 
     it("refuses an offline knock saved before the run and synced after it", async () => {
-      const [outcome] = await syncVisits(db, [item], { id: ALICE, role: "member" }, clock);
+      const [outcome] = await syncVisits(db, [item], { id: ALICE }, clock);
       expect(outcome).toMatchObject({ status: "rejected", error: { code: "household_erased" } });
       expect(await count("visits", `household_id = '${H1}'`)).toBe(0);
     });
 
     it("refuses the same knock sent on its own", async () => {
       await expect(
-        createVisit(db, { ...item, memberId: ALICE, clientCreatedAt: SAVED.toISOString() }, clock, {
-          role: "member",
-        }),
+        createVisit(db, { ...item, memberId: ALICE, clientCreatedAt: SAVED.toISOString() }, clock),
       ).rejects.toMatchObject({ code: "household_erased" });
     });
   });
