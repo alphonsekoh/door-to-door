@@ -210,13 +210,18 @@ export function OfflineShell({
      land on its Save button with nothing naming it. Nothing here sets
      smooth scrolling, so this is instant, as a route change is. */
   const pickedId = picked?.block.id ?? null;
-  /* Nor does a route change announce the new screen: the title stays
-     "Offline". Focus on the heading reads it out, on the way in and on the
-     way back, but not as the shell first opens. */
-  const heading = useRef<HTMLHeadingElement>(null);
-  const shownId = useRef<string | null>(null);
   useLayoutEffect(() => {
     window.scrollTo(0, 0);
+  }, [pickedId]);
+  /* Nor is the new screen announced, as a route change's title is online:
+     the title stays "Offline". Focus on the heading reads it out, on the way
+     in and on the way back, but not as the shell first opens. A passive
+     effect, not a layout one: leaving through "Leave without saving" closes
+     the dialog in this same commit, and the dialog holds the page inert
+     until its own passive clean-up, which runs before this effect does. */
+  const heading = useRef<HTMLHeadingElement>(null);
+  const shownId = useRef<string | null>(null);
+  useEffect(() => {
     if (shownId.current !== pickedId) heading.current?.focus({ preventScroll: true });
     shownId.current = pickedId;
   }, [pickedId]);

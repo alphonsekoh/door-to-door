@@ -1210,6 +1210,36 @@ describe("OfflineShell, a follow-up session's blocks", () => {
     expect(focused).toHaveBeenLastCalledWith({ preventScroll: true });
   });
 
+  it("focuses the list's heading after Leave only once the page is no longer inert", async () => {
+    // jsdom ignores inert for focus, so the condition is recorded, not the outcome.
+    const calls: { target: string; inert: boolean }[] = [];
+    type Focus = (this: HTMLElement, options?: FocusOptions) => void;
+    const real = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "focus")?.value as Focus;
+    const focused = vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(function (
+      this: HTMLElement,
+      options,
+    ) {
+      calls.push({ target: this.textContent, inert: this.closest("[inert]") !== null });
+      real.call(this, options);
+    });
+    onTestFinished(() => {
+      focused.mockRestore();
+    });
+    mount({ copy: sessionOnly() });
+    await continueAsAlice();
+    const u = user();
+    await u.click(within(here()).getByRole("button", { name: /Blk 456/ }));
+    await u.type(screen.getByLabelText("Unit number"), "#05-02");
+    await u.click(screen.getByRole("button", { name: "The list" }));
+    calls.length = 0;
+    await u.click(screen.getByRole("button", { name: "Leave" }));
+
+    expect(screen.getByRole("heading", { level: 1, name: "Offline" })).toHaveFocus();
+    expect(calls.filter((call) => call.target === "Offline")).toEqual([
+      { target: "Offline", inert: false },
+    ]);
+  });
+
   it("still offers every block when the list is empty", async () => {
     mount({ copy: sessionOnly([]) });
     await continueAsAlice();
