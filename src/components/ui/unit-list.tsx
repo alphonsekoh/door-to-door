@@ -23,6 +23,8 @@ type Props = {
   teamIds?: readonly string[];
   /* False on the offline shell: amending needs the server (D-33-13). */
   amendable?: boolean;
+  /* Said when there are no rows at all. */
+  emptyText?: string;
   onAmended: () => void;
 };
 
@@ -139,6 +141,7 @@ export function UnitList({
   sessionId,
   teamIds = [],
   amendable = true,
+  emptyText = "No units recorded here yet.",
   onAmended,
 }: Props) {
   const [query, setQuery] = useState("");
@@ -175,9 +178,7 @@ export function UnitList({
 
       {floors.length === 0 ? (
         <p className="rounded-xl border border-dashed border-border bg-surface-muted p-5 text-body text-foreground-muted">
-          {rows.length === 0
-            ? "No units recorded here yet."
-            : `Nothing here matches "${query.trim()}".`}
+          {rows.length === 0 ? emptyText : `Nothing here matches "${query.trim()}".`}
         </p>
       ) : (
         floors.map((floor) => (

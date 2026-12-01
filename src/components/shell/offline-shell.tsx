@@ -63,8 +63,8 @@ function returnTarget(): string {
 }
 
 /*
- * That address's block, opened as the member continues, with the unit a
- * household on the follow-up list filled in: they were on their way there.
+ * That address's block, opened as the member continues, with the unit the
+ * address named filled in: they were on their way there.
  * Null when it names no block the shell can open.
  */
 function openingFor(copy: UsableCopy): Open | null {
@@ -162,8 +162,9 @@ export function OfflineShell({
    * A follow-up session's list, from the copy as the member continues, then
    * as read again once the server can answer, as the block screen does: when
    * signal comes back, a record gets through, the server holds one as off
-   * the list (so a unit an admin removed stops being offered), or the member
-   * comes back to the app. A failed read keeps the list shown.
+   * the list (a record held so predates #272, D-272-6), or the member comes
+   * back to the app. It keeps Households to revisit current. A failed read
+   * keeps the list shown.
    */
   const [revisits, setRevisits] = useState<RevisitEntry[] | null>(null);
   const [dirty, setDirty] = useState(false);
@@ -203,6 +204,15 @@ export function OfflineShell({
   };
 
   const picked = phase.kind === "recording" ? open?.block : undefined;
+
+  /* Opening a block is in-page state, so nothing else scrolls back up as a
+     route change does online: a block opened from far down the home would
+     land on its Save button with nothing naming it. Nothing here sets
+     smooth scrolling, so this is instant, as a route change is. */
+  const pickedId = picked?.block.id ?? null;
+  useLayoutEffect(() => {
+    window.scrollTo(0, 0);
+  }, [pickedId]);
 
   return (
     <DockHost className="space-y-5">
@@ -421,8 +431,7 @@ function Recording({
   }, [followUp, recheck]);
 
   /* A block open is the form alone, under its own title (above); the sync
-     bar counts what is waiting meanwhile. With no follow-up list saved or
-     read, the form says it could not check. */
+     bar counts what is waiting meanwhile. */
   if (open !== null) {
     const { block, unit } = open;
     return (
@@ -440,10 +449,13 @@ function Recording({
         initialUnit={unit}
         {...(followUp ? { threads, onThreadRead: noteRead } : {})}
         unitsNote={
-          block.savedAt === null
-            ? "This block was not opened with signal, so only its households on the list are saved on this phone."
-            : null
+          block.savedAt !== null
+            ? null
+            : block.households.length === 0
+              ? "This block was not opened with signal, so its earlier units are not on this phone."
+              : "This block was not opened with signal, so only its households on the list are saved on this phone."
         }
+        {...(block.savedAt === null ? { emptyText: "None recorded on this phone yet." } : {})}
       />
     );
   }
@@ -463,14 +475,33 @@ function Recording({
       </div>
 
       {revisits === null ? (
-        <SavedBlocks blocks={copy.blocks} onOpen={openBlock} />
-      ) : (
-        <ShellRevisits
-          groups={shellList(copy.blocks, revisits)}
-          records={records}
-          sessionId={outingId}
+        <SavedBlocks
+          blocks={shellBlocks({ ...copy, revisits })}
+          label={followUp ? "Blocks in this session" : "Blocks saved on this phone"}
           onOpen={openBlock}
         />
+      ) : (
+        <>
+          <ShellRevisits
+            groups={shellList(copy.blocks, revisits)}
+            records={records}
+            sessionId={outingId}
+            onOpen={openBlock}
+          />
+          <section aria-labelledby="shell-session-blocks-heading" className="space-y-3">
+            <h2 id="shell-session-blocks-heading" className="text-title font-semibold">
+              Blocks in this session
+            </h2>
+            <p className="text-caption text-foreground-muted">
+              For recording a unit that is not on the list.
+            </p>
+            <SavedBlocks
+              blocks={shellBlocks({ ...copy, revisits })}
+              label={null}
+              onOpen={openBlock}
+            />
+          </section>
+        </>
       )}
     </>
   );
@@ -478,13 +509,15 @@ function Recording({
 
 function SavedBlocks({
   blocks,
+  label,
   onOpen,
 }: {
   blocks: readonly ShellBlock[];
+  label: string | null;
   onOpen: (block: ShellBlock, unit: string) => void;
 }) {
   return (
-    <ul className="space-y-2" aria-label="Blocks saved on this phone">
+    <ul className="space-y-2" aria-label={label ?? undefined}>
       {blocks.map((entry) => (
         <li key={entry.block.id}>
           <button

@@ -29,13 +29,15 @@ Owner decisions are marked **(owner)**.
   (D-33-8) it is a disposable cache. _Refined by D-117-17:_ `v: 2` adds a follow-up
   session's list; a `v: 1` copy is read as `v: 2` with no list, not deleted. _Refined by
   D-117-48:_ the shell may build a block never opened from that list, with only its
-  listed households; the copy itself is unchanged.
+  listed households. _Refined by D-278-3/4:_ the copy also holds the session's blocks
+  (`outingBlocks`, `v: 4`); the copy is otherwise unchanged.
 - **D-77-4 · Filled from the outing and block screens on success.** A `404` outing
   empties the blocks, another outing resets them, and a block no longer on the outing is
   dropped. A block screen notes the outing too, so a block opened from a link is kept.
   Other errors write nothing. _Why:_ "blocks opened tonight" means this outing's, and the
-  shell must not offer a block `/visits/sync` would refuse. _Refined by D-117-48:_ with a
-  follow-up session's list saved, the shell offers the list's blocks only.
+  shell must not offer a block `/visits/sync` would refuse. ~~_Refined by D-117-48:_ with a
+  follow-up session's list saved, the shell offers the list's blocks only.~~ _Superseded by
+  D-278-1:_ a follow-up session's shell offers every block the session has.
 - **D-77-5 · Usable for 12 h from the last write (owner).** Exactly 12 h is usable.
   _Why:_ an evening's outing, inside D-33-9's 24 h, so sent records are still there to
   list. _Refined by D-129-8:_ a copy past its 12 h is deleted when it is read.

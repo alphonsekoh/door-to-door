@@ -88,9 +88,10 @@ change. Owner rulings of 2026-11-23: Q1 = A (a visit off the list is a one-off),
   last pick in that block is `409 block_in_use` (D-18-3), where before only an admin's own
   off-list visit could cause that. Accepted. _Why:_ a block with a visit in the running
   session cannot leave it, and members can now make one.
-- **D-272-21 · D-117-48 is kept.** Offline, only the list's blocks are offered, so a
+- ~~**D-272-21 · D-117-48 is kept.** Offline, only the list's blocks are offered, so a
   session block with nothing on the list cannot be reached in the offline shell. _Why:_
-  the copy's list alone makes it usable, so the shell offers the list's blocks only.
+  the copy's list alone makes it usable, so the shell offers the list's blocks only.~~
+  _Superseded by D-278-1._
 - **D-272-22 · "An admin off the list" now reads "anyone off the list".** Refines
   D-117-65 (a visit off the list marks nothing) and D-117-74 (no Mark done on a note the
   save will mark). _Why:_ the caller's role no longer matters to recording.

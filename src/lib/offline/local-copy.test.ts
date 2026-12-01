@@ -128,6 +128,11 @@ function revisits(): RevisitEntry[] {
   ];
 }
 
+function followUpActive(sessionId = TONIGHT, blockIds = [BLK_123, BLK_456]): ActiveSession {
+  const base = active(sessionId, blockIds);
+  return { ...base, session: { ...base.session, kind: "follow_up" } };
+}
+
 /* Alice, tonight's outing, Blk 123 opened at NOW. */
 function copyWithBlock(at = NOW): LocalCopy {
   const copy = noteBlock(null, ALICE, active(), BLK_123, [household("#05-01")], at);
@@ -158,11 +163,12 @@ function queued(unitNumber: string, at: number, overrides: Partial<QueuedVisit> 
 describe("noteOuting", () => {
   it("starts a copy for the member with the outing and no blocks", () => {
     expect(noteOuting(null, ALICE, active(), NOW)).toEqual({
-      v: 3,
+      v: 4,
       member: ALICE,
       savedAt: NOW,
       outing: active().session,
       blocks: [],
+      outingBlocks: active().blocks.map((entry) => entry.block),
       revisits: null,
       threads: [],
     });
@@ -196,6 +202,19 @@ describe("noteOuting", () => {
     expect(ben.blocks).toEqual([]);
   });
 
+  it("stores the answer's blocks, for either kind, replaced on every answer", () => {
+    const first = noteOuting(null, ALICE, active(), NOW);
+    expect(first.outingBlocks.map((b) => b.id)).toEqual([BLK_123, BLK_456]);
+    const follow = noteOuting(first, ALICE, followUpActive(TONIGHT, [BLK_456]), NOW);
+    expect(follow.outingBlocks.map((b) => b.id)).toEqual([BLK_456]);
+    const another = noteOuting(follow, ALICE, active(LAST_WEEK, [BLK_123]), NOW);
+    expect(another.outingBlocks.map((b) => b.id)).toEqual([BLK_123]);
+  });
+
+  it("writes no session blocks when nothing runs", () => {
+    expect(noteOuting(copyWithBlock(), ALICE, null, NOW).outingBlocks).toEqual([]);
+  });
+
   it("takes the member's latest name", () => {
     const renamed = noteOuting(copyWithBlock(), { ...ALICE, name: "Alice Ng" }, active(), NOW);
     expect(renamed.member.name).toBe("Alice Ng");
@@ -204,6 +223,18 @@ describe("noteOuting", () => {
 });
 
 describe("noteRevisits", () => {
+  it("carries the session's blocks, and so do noteBlock, replaceRevisits and noteThreads", () => {
+    const ids = (copy: LocalCopy | null) => copy?.outingBlocks.map((b) => b.id);
+    const listed = noteRevisits(null, ALICE, active(), revisits(), NOW);
+    expect(ids(listed)).toEqual([BLK_123, BLK_456]);
+    expect(ids(noteBlock(listed, ALICE, active(), BLK_123, [], NOW))).toEqual([BLK_123, BLK_456]);
+    expect(ids(replaceRevisits(listed, TONIGHT, [], NOW))).toEqual([BLK_123, BLK_456]);
+    expect(ids(noteThreads(listed, ALICE.id, TONIGHT, [history()], NOW))).toEqual([
+      BLK_123,
+      BLK_456,
+    ]);
+  });
+
   it("keeps the follow-up list with the outing", () => {
     const copy = noteRevisits(copyWithBlock(), ALICE, active(), revisits(), NOW + 1);
     expect(copy.revisits).toEqual(revisits());
@@ -277,7 +308,9 @@ describe("readCopy", () => {
   it.each([
     ["nothing", undefined],
     ["a string", "Alice"],
-    ["a copy of an unknown version", { ...copyWithBlock(), v: 4 }],
+    ["a copy of an unknown version", { ...copyWithBlock(), v: 5 }],
+    ["no session blocks field", { ...copyWithBlock(), outingBlocks: undefined }],
+    ["a bad session block", { ...copyWithBlock(), outingBlocks: [{ id: BLK_123 }] }],
     ["no threads field", { ...copyWithBlock(), threads: undefined }],
     ["a bad thread", { ...copyWithBlock(), threads: [{ history: null, savedAt: NOW }] }],
     ["no follow-up list field", { ...copyWithBlock(), revisits: undefined }],
@@ -299,7 +332,13 @@ describe("readCopy", () => {
 
 /* As the build before follow-up sessions wrote it. */
 function v1Copy(): unknown {
-  const { revisits: _list, threads: _threads, outing, ...rest } = copyWithBlock();
+  const {
+    revisits: _list,
+    threads: _threads,
+    outingBlocks: _blocks,
+    outing,
+    ...rest
+  } = copyWithBlock();
   if (outing === null) throw new Error("expected an outing");
   const { kind: _kind, ...before } = outing;
   return { ...rest, v: 1, outing: before };
@@ -307,7 +346,7 @@ function v1Copy(): unknown {
 
 describe("readCopy, for a copy written before follow-up sessions", () => {
   it("reads it as a door-to-door session with no list, so the shell still opens", () => {
-    expect(readCopy(v1Copy())).toEqual({ ...copyWithBlock(), revisits: null });
+    expect(readCopy(v1Copy())).toEqual({ ...copyWithBlock(), outingBlocks: [], revisits: null });
   });
 
   it("keeps a kind the server had already sent it", () => {
@@ -317,7 +356,7 @@ describe("readCopy, for a copy written before follow-up sessions", () => {
 
   it("keeps a copy with no outing", () => {
     expect(readCopy({ ...(v1Copy() as LocalCopy), outing: null })).toMatchObject({
-      v: 3,
+      v: 4,
       outing: null,
       revisits: null,
     });
@@ -356,7 +395,7 @@ describe("shellBlocks", () => {
 
   it("is the list's blocks, a block never opened carrying its listed households alone", () => {
     // The list was read on the session screen; no block was opened.
-    const [only] = shellBlocks(noteRevisits(null, ALICE, active(), revisits(), NOW));
+    const [only] = shellBlocks(noteRevisits(null, ALICE, followUpActive(), revisits(), NOW));
     const [listed] = revisits();
     expect(only).toEqual({
       block: block(BLK_123, "123"),
@@ -378,26 +417,76 @@ describe("shellBlocks", () => {
     const note = listed.notes[0];
     if (note === undefined) throw new Error("expected a note");
     const fresh = { ...listed, latestVisit: null, notes: [note, { ...note, doneAt: STAMP }] };
-    const [only] = shellBlocks({ blocks: [], revisits: [fresh] });
+    const [only] = shellBlocks({
+      outing: followUpActive().session,
+      outingBlocks: [],
+      blocks: [],
+      revisits: [fresh],
+    });
     expect(only?.households.map((h) => [h.visitCount, h.outstandingFollowUps])).toEqual([[0, 1]]);
   });
 
-  it("uses a block opened with signal whole, and leaves out one no longer on the list", () => {
-    const opened = noteBlock(
-      noteRevisits(null, ALICE, active(), revisits(), NOW),
-      ALICE,
-      active(),
-      BLK_123,
-      [household("#05-01"), household("#05-02")],
-      NOW,
-    );
-    const both = noteBlock(opened, ALICE, active(), BLK_456, [household("#01-01", BLK_456)], NOW);
-    if (both === null) throw new Error("expected a copy");
-    expect(shellBlocks(both)).toEqual([both.blocks[0]]);
+  it("is the opened blocks only for a door-to-door session, even when it names more", () => {
+    const copy = noteRevisits(copyWithBlock(), ALICE, active(), revisits(), NOW);
+    expect(copy.outingBlocks).toHaveLength(2);
+    expect(shellBlocks(copy)).toEqual(copy.blocks);
   });
 
-  it("offers nothing for an empty list", () => {
-    expect(shellBlocks({ ...copyWithBlock(), revisits: [] })).toEqual([]);
+  describe("for a follow-up session", () => {
+    function followUpCopy(list: RevisitEntry[] | null) {
+      const session = followUpActive();
+      return list === null
+        ? noteOuting(null, ALICE, session, NOW)
+        : noteRevisits(null, ALICE, session, list, NOW);
+    }
+
+    it("offers every block the session has, in the answer's order, listed or opened or not", () => {
+      const offered = shellBlocks(followUpCopy(revisits()));
+      expect(offered.map((b) => b.block.id)).toEqual([BLK_123, BLK_456]);
+    });
+
+    it("offers a block opened with signal whole", () => {
+      const opened = noteBlock(
+        followUpCopy(revisits()),
+        ALICE,
+        followUpActive(),
+        BLK_123,
+        [household("#05-01"), household("#05-02")],
+        NOW,
+      );
+      if (opened === null) throw new Error("expected a copy");
+      expect(shellBlocks(opened)[0]).toEqual(opened.blocks[0]);
+    });
+
+    it("builds a listed block never opened from the list", () => {
+      const [first] = shellBlocks(followUpCopy(revisits()));
+      expect(first?.savedAt).toBeNull();
+      expect(first?.households.map((h) => h.household.unitNumber)).toEqual(["#05-01"]);
+    });
+
+    it("offers a block with nothing listed and never opened, with no units", () => {
+      const second = shellBlocks(followUpCopy(revisits()))[1];
+      expect(second).toEqual({ block: block(BLK_456, "456"), households: [], savedAt: null });
+    });
+
+    it("appends a listed block the session answer lacks, once", () => {
+      const copy = { ...followUpCopy(revisits()), outingBlocks: [block(BLK_456, "456")] };
+      expect(shellBlocks(copy).map((b) => b.block.id)).toEqual([BLK_456, BLK_123]);
+    });
+
+    it("still offers every block with an empty list, or none read", () => {
+      for (const list of [[], null]) {
+        expect(shellBlocks(followUpCopy(list)).map((b) => b.block.id)).toEqual([BLK_123, BLK_456]);
+      }
+    });
+
+    it("offers opened and listed blocks from a copy with no session blocks, an opened block off the list too", () => {
+      const copy = followUpCopy(revisits());
+      const opened = noteBlock(copy, ALICE, followUpActive(), BLK_456, [], NOW);
+      if (opened === null) throw new Error("expected a copy");
+      const old = { ...opened, outingBlocks: [] };
+      expect(shellBlocks(old).map((b) => b.block.id)).toEqual([BLK_123, BLK_456]);
+    });
   });
 });
 
@@ -417,15 +506,25 @@ describe("usableCopy", () => {
 
   it("is the copy with a follow-up list read and no block opened", () => {
     // The stairwell: the list was read on the session screen, then the signal went.
-    const copy = noteRevisits(null, ALICE, active(), revisits(), NOW);
+    const copy = noteRevisits(null, ALICE, followUpActive(), revisits(), NOW);
     expect(usableCopy(copy, NOW)).toEqual(copy);
+  });
+
+  it("is a follow-up copy holding only the session's answer, or an empty list", () => {
+    const answer = noteOuting(null, ALICE, followUpActive(), NOW);
+    expect(usableCopy(answer, NOW)).toEqual(answer);
+    const empty = noteRevisits(null, ALICE, followUpActive(), [], NOW);
+    expect(usableCopy(empty, NOW)).toEqual(empty);
   });
 
   it.each([
     ["no copy", null],
     ["no outing", noteOuting(copyWithBlock(), ALICE, null, NOW)],
     ["no block opened", noteOuting(null, ALICE, active(), NOW)],
-    ["an empty follow-up list", noteRevisits(copyWithBlock(), ALICE, active(), [], NOW)],
+    [
+      "a door-to-door list and no block opened",
+      noteRevisits(null, ALICE, active(), revisits(), NOW),
+    ],
   ])("is null with %s", (_, copy) => {
     expect(usableCopy(copy, NOW)).toBeNull();
   });
@@ -485,7 +584,7 @@ describe("offlineRows", () => {
   });
 
   it("lays every record sent in this session over a block known only from the list", () => {
-    const [listedOnly] = shellBlocks(noteRevisits(null, ALICE, active(), revisits(), NOW));
+    const [listedOnly] = shellBlocks(noteRevisits(null, ALICE, followUpActive(), revisits(), NOW));
     if (listedOnly === undefined) throw new Error("expected a block");
     const rows = offlineRows(
       listedOnly,
@@ -531,10 +630,17 @@ function listedCopy(): LocalCopy {
 
 describe("readCopy, for a copy written before threads", () => {
   it("reads a v2 copy as one with no threads", () => {
-    const { threads: _threads, ...rest } = listedCopy();
+    const { threads: _threads, outingBlocks: _blocks, ...rest } = listedCopy();
     const read = readCopy({ ...rest, v: 2 });
-    expect(read).toEqual(listedCopy());
+    expect(read).toEqual({ ...listedCopy(), outingBlocks: [] });
     expect(read?.threads).toEqual([]);
+  });
+});
+
+describe("readCopy, for a copy written before the session's blocks", () => {
+  it("reads a v3 copy as one with none, and nothing else changed", () => {
+    const { outingBlocks: _blocks, ...rest } = listedCopy();
+    expect(readCopy({ ...rest, v: 3 })).toEqual({ ...listedCopy(), outingBlocks: [] });
   });
 });
 

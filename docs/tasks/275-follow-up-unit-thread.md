@@ -83,7 +83,7 @@ question (2026-11-24) is D-275-5.
   none. Each thread is `{ history, savedAt }` and expires 12 hours after its own read
   (exactly 12 h is kept), dropped on load and on write. Sign-in and sign-out clear the
   whole copy as before (D-77-6). Extends D-77-3 (owner ruling 5), D-129-8; refines D-117-17
-  and D-77-5. _Why:_ reading the list again must not keep a stale thread alive; the policy
+  and D-77-5. _Refined by D-278-4:_ `v: 4` adds `outingBlocks`. _Why:_ reading the list again must not keep a stale thread alive; the policy
   row for the phone (#276) stays true.
 - **D-275-11 · Threads are kept only for households on the copy's list.** They are dropped
   when the list drops the household, or the outing or the member changes. While the screen's
@@ -143,8 +143,8 @@ question (2026-11-24) is D-275-5.
   failed or the page is the offline shell. Refines D-160-12, for the thread only. _Why:_
   "appears without a reload", offline too; online a line that came and went would move the
   picker.
-- **D-275-20 · Kept: D-74-13, D-117-48, D-272-21, D-27-4.** #278 is untouched; the shell
-  still offers only the list's blocks, where every thread lives. _Why:_ changing it needs
+- **D-275-20 · Kept: D-74-13, D-117-48, D-272-21, D-27-4.** _Superseded in part by D-278-1:_ D-117-48 and D-272-21 are no longer kept; D-74-13 and D-27-4 stand. ~~#278 is untouched; the shell
+  still offers only the list's blocks, where every thread lives.~~ _Why:_ changing it needs
   the owner to supersede both. The one-phrase change to #276's privacy policy ("the
   session's units, with their earlier visits, for 12 hours or until sign-out") is made on
   #276, not on this branch.

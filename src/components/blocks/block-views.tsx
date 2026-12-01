@@ -31,6 +31,8 @@ type Props = {
   guessNext?: boolean;
   /* Said above the units, where they are not all of the block's. */
   unitsNote?: string | null;
+  /* What the units list says when it has no rows, where "none yet" would claim more than the phone knows. */
+  emptyText?: string;
   /* A follow-up session's stored unit threads, and where one the form read goes. */
   threads?: readonly LocalThread[];
   onThreadRead?: (history: HouseholdHistory) => void;
@@ -53,6 +55,7 @@ export function BlockViews({
   initialUnit = "",
   guessNext = true,
   unitsNote = null,
+  emptyText,
   threads,
   onThreadRead,
 }: Props) {
@@ -133,6 +136,7 @@ export function BlockViews({
             sessionId={sessionId}
             teamIds={teamIds}
             amendable={!offline}
+            {...(emptyText === undefined ? {} : { emptyText })}
             onAmended={onRecorded}
           />
         </div>

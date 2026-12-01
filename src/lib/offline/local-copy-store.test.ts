@@ -16,7 +16,8 @@ const NOW = Date.parse("2026-10-15T10:00:00.000Z");
 const ALICE = "0190a000-0000-7000-8000-00000000000a";
 
 const copy = (name = "Alice"): LocalCopy => ({
-  v: 3,
+  v: 4,
+  outingBlocks: [],
   member: { id: ALICE, name },
   savedAt: NOW,
   outing: null,

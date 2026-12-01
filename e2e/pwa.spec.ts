@@ -47,8 +47,14 @@ function savedCopyMember(page: Page): Promise<string | null> {
 }
 
 /* What the local copy holds for the shell: the list's length (null when
-   none was read) and how many blocks were opened. */
-type CopyShape = { revisits: number | null; blocks: number; threads: number };
+   none was read), how many blocks were opened, how many threads it holds, and
+   the session's own blocks (null when none were saved). */
+type CopyShape = {
+  revisits: number | null;
+  blocks: number;
+  threads: number;
+  outingBlocks: number | null;
+};
 
 function savedCopyShape(page: Page): Promise<CopyShape | null> {
   return page.evaluate(
@@ -63,7 +69,13 @@ function savedCopyShape(page: Page): Promise<CopyShape | null> {
           const get = db.transaction("copy").objectStore("copy").get("current");
           get.onsuccess = () => {
             const copy = get.result as
-              { revisits: unknown[] | null; blocks: unknown[]; threads: unknown[] } | undefined;
+              | {
+                  revisits: unknown[] | null;
+                  blocks: unknown[];
+                  threads: unknown[];
+                  outingBlocks?: unknown[];
+                }
+              | undefined;
             db.close();
             resolve(
               copy === undefined
@@ -72,6 +84,7 @@ function savedCopyShape(page: Page): Promise<CopyShape | null> {
                     revisits: copy.revisits?.length ?? null,
                     blocks: copy.blocks.length,
                     threads: copy.threads.length,
+                    outingBlocks: copy.outingBlocks?.length ?? null,
                   },
             );
           };
@@ -368,7 +381,14 @@ test.describe("the worker in charge", () => {
         .locator(`a[href*="?unit=${encodeURIComponent(listed)}"]`);
       await expect(row).toBeVisible();
       // The session screen saved its list, and the unit's thread; no block was ever opened.
-      await expect.poll(() => savedCopyShape(page)).toEqual({ revisits: 1, blocks: 0, threads: 1 });
+      await expect
+        .poll(() => savedCopyShape(page))
+        .toEqual({
+          revisits: 1,
+          blocks: 0,
+          threads: 1,
+          outingBlocks: 1,
+        });
 
       await page.context().setOffline(true);
       await row.click();
@@ -398,6 +418,25 @@ test.describe("the worker in charge", () => {
       await page.getByRole("button", { name: "The list" }).click();
       const list = page.getByRole("region", { name: "Households to revisit" });
       await expect(list).toContainText("1 of 1 visited or done");
+      // The session's blocks, from the copy the Session screen wrote, are offered too.
+      await expect(page.getByRole("region", { name: "Blocks in this session" })).toContainText(
+        "Blk 123",
+      );
+
+      // A block opened from far down the home opens at its top, naming itself (#278).
+      await page.setViewportSize({ width: 320, height: 300 });
+      await page.evaluate(() => {
+        window.scrollTo(0, document.body.scrollHeight);
+      });
+      expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+      await page
+        .getByRole("region", { name: "Blocks in this session" })
+        .getByRole("button", { name: /Blk 123/ })
+        .click();
+      await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+      await expect(page.getByRole("heading", { level: 1, name: "Blk 123" })).toBeInViewport();
+      await expect(page.getByLabel("Unit number")).toBeInViewport();
+      await page.getByRole("button", { name: "The list" }).click();
 
       await page.context().setOffline(false);
       // As in the test above: no `online` fires for a document loaded offline.
