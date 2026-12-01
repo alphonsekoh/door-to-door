@@ -3372,7 +3372,7 @@ false`) on that date.
   re-run by the docs step. Real iPhone IndexedDB timing was not measured.
 - **Used by:** D-275-5, D-275-6, D-275-7
 
-### R-260 · HSTS `includeSubDomains` scope and header handling, and what a CSP cannot stop
+### R-262 · HSTS `includeSubDomains` scope and header handling, and what a CSP cannot stop
 
 - **Finding:** RFC 6797 applies `includeSubDomains` to the host that sent the header and
   its subdomains, not to its parent or siblings (so a header from `www.example.com`

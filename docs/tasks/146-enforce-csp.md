@@ -38,7 +38,7 @@ alike, and HSTS gains `includeSubDomains`.
   RFC 6797 `includeSubDomains` covers only subdomains of the host that sent the header,
   so it cannot reach a sibling on the apex, which was D-122-5's concern. `preload` is
   hard to leave. _Condition for self-hosting operators:_ safe only on a host with no
-  http-only subdomains; serving at a shared apex, drop it. _Research:_ R-260.
+  http-only subdomains; serving at a shared apex, drop it. _Research:_ R-262.
 - **D-146-3 · Refinements to D-122, each marked in its file.** D-122-3: only the
   Report-Only half is superseded. No report endpoint (D-121-6) and no
   `upgrade-insecure-requests` both stay; the latter now because it would break plain-http
@@ -52,7 +52,7 @@ alike, and HSTS gains `includeSubDomains`.
   `window.open`, link clicks) is still open, since CSP has no `navigate-to`. Enforcement
   stops plugins, `<base>` changes, off-site form posts and fetches to other origins. It
   does not stop injected inline script from running, which `'unsafe-inline'` allows
-  (D-122-2). _Research:_ R-260.
+  (D-122-2). _Research:_ R-262.
 - **D-146-5 · `/offline` keeps its `s-maxage=31536000`; settled.** It is prerendered
   static HTML with no cookie, and its shell reads everything about a member on the phone
   at runtime (D-77-7), so the response cannot carry anything per member. A CDN keeping it
@@ -68,7 +68,7 @@ alike, and HSTS gains `includeSubDomains`.
 - **#134 must confirm the live response** carries exactly one `Content-Security-Policy`
   and exactly one `Strict-Transport-Security` header, with `includeSubDomains`. RFC 6797
   processes only the first HSTS header, so one the host sent ahead of the app's would
-  silently drop it. That check is in #134's checklist. _Research:_ R-260.
+  silently drop it. That check is in #134's checklist. _Research:_ R-262.
 - **Enforcement was exercised on Chromium only for the worker and offline flows.** The
   seven WebKit skips are deliberate; iOS is #134.
 
