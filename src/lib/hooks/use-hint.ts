@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useSyncExternalStore } from "react";
+import { useCallback, useReducer, useSyncExternalStore } from "react";
 import { HINTS_CHANGED, dismissHint, isHintDismissed } from "@/lib/follow-ups/hints";
 
 function subscribe(onChange: () => void): () => void {
@@ -23,8 +23,13 @@ export function useHint(id: string): { show: boolean; dismiss: () => void } {
     () => isHintDismissed(id),
     () => true,
   );
+  // The store's listener attaches in a passive effect; a dismissal before it
+  // exists would dispatch to nobody and leave the hint drawn until the next
+  // render. Re-rendering here re-reads storage whatever the subscription state.
+  const [, rerender] = useReducer((n: number) => n + 1, 0);
   const dismiss = useCallback(() => {
     dismissHint(id);
+    rerender();
   }, [id]);
   return { show: !dismissed, dismiss };
 }
