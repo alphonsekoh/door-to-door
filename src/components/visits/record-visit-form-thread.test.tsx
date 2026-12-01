@@ -112,6 +112,23 @@ describe("a unit's thread in a follow-up session's form", () => {
     expect(within(region).getByText("Come back on Sunday")).toBeInTheDocument();
   });
 
+  it("puts the privacy buttons after the interest level, not between it and the thread", () => {
+    const held = thread(1, READ_AT);
+    const withContact = {
+      ...held,
+      history: { ...held.history, household: { ...held.history.household, contact: "91234567" } },
+    };
+    mount({ threads: [withContact] });
+    const region = screen.getByRole("region", { name: REGION });
+    const interest = screen.getByText("Interest level");
+    const withdrew = screen.getByRole("button", { name: /Withdrew agreement/ });
+    const erase = screen.getByRole("button", { name: /asked us to delete/i });
+    expect(follows(interest, withdrew)).toBe(true);
+    expect(follows(interest, erase)).toBe(true);
+    expect(within(region).queryByRole("button", { name: /Withdrew agreement/ })).toBeNull();
+    expect(screen.getAllByRole("button", { name: /asked us to delete/i })).toHaveLength(1);
+  });
+
   it("opens from the unit's own read when the phone holds none", async () => {
     apiFetch.mockResolvedValue(history(1));
     mount();

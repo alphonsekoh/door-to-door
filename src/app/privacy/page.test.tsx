@@ -18,7 +18,7 @@ describe("privacy page", () => {
   it("renders the title, the date and every section in order", async () => {
     render(await PrivacyPage());
     expect(screen.getByRole("heading", { level: 1, name: "Privacy policy" })).toBeInTheDocument();
-    expect(screen.getByText("Last updated 25 Nov 2026")).toBeInTheDocument();
+    expect(screen.getByText("Last updated 1 Dec 2026")).toBeInTheDocument();
     expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(
       POLICY_SECTIONS.map(({ heading }) => heading),
     );

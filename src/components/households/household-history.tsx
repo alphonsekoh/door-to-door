@@ -95,6 +95,17 @@ export type HistoryPanelHandle = {
   show: () => void;
 };
 
+/* Whether the unit holds anything a household could ask to have erased. */
+export function holdsData({ household, pagination, followUps }: HouseholdHistory): boolean {
+  return (
+    household.name !== null ||
+    household.contact !== null ||
+    household.religion !== null ||
+    pagination.total > 0 ||
+    followUps.length > 0
+  );
+}
+
 export function HouseholdHistoryPanel({
   history,
   active,
@@ -103,6 +114,7 @@ export function HouseholdHistoryPanel({
   atDoor = false,
   onSessionList = false,
   thread,
+  privacy = true,
   ref,
 }: {
   history: HouseholdHistory;
@@ -116,6 +128,8 @@ export function HouseholdHistoryPanel({
      be unknown: the offline shell's thread. Saving marks its owed notes done. */
   onSessionList?: boolean;
   thread?: Thread;
+  /* False where the form draws the privacy buttons itself, at its foot. */
+  privacy?: boolean;
   ref?: Ref<HistoryPanelHandle>;
 }) {
   const { household, followUps } = history;
@@ -388,18 +402,14 @@ export function HouseholdHistoryPanel({
         </ol>
       )}
 
-      <PrivacyActions
-        household={household}
-        holdsData={
-          household.name !== null ||
-          household.contact !== null ||
-          household.religion !== null ||
-          history.pagination.total > 0 ||
-          followUps.length > 0
-        }
-        atDoor={atDoor}
-        onChanged={onChanged}
-      />
+      {privacy ? (
+        <PrivacyActions
+          household={household}
+          holdsData={holdsData(history)}
+          atDoor={atDoor}
+          onChanged={onChanged}
+        />
+      ) : null}
 
       <SheetPresence>
         {sheet === null ? null : (

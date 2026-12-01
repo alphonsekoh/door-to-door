@@ -39,7 +39,7 @@ describe("the policy's facts", () => {
 
   it("is last updated on a real day", () => {
     expect(Number.isNaN(new Date(POLICY_UPDATED).getTime())).toBe(false);
-    expect(formatDay(POLICY_UPDATED)).toBe("25 Nov 2026");
+    expect(formatDay(POLICY_UPDATED)).toBe("1 Dec 2026");
   });
 
   it("states the owner's retention periods", () => {
@@ -48,9 +48,9 @@ describe("the policy's facts", () => {
     expect(keep("accounts")).toContain("12 months");
     expect(keep("sign-ins")).toBe("30 days after the sign-in was last used");
     expect(RETENTION.find((row) => row.id === "households")?.what).toContain("follow-up notes");
-    // The phone's copy holds each listed unit's earlier visits (#275).
+    // The phone's copy holds each listed unit's earlier visits and follow-up notes (#275).
     expect(keep("phones")).toContain(
-      "the session's units, with their earlier visits, for 12 hours or until sign-out",
+      "the session's units, with their earlier visits and follow-up notes, for 12 hours or until sign-out",
     );
   });
 

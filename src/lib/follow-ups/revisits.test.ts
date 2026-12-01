@@ -122,6 +122,17 @@ describe("stateOnPhone", () => {
     );
   });
 
+  it("does not count an erased stub as a visit", () => {
+    const [toVisit] = list;
+    if (toVisit === undefined) throw new Error("expected an entry");
+    const stub: QueuedVisit = {
+      ...recorded("123", "#01-01"),
+      state: "synced",
+      lastError: { code: "household_erased" },
+    };
+    expect(stateOnPhone(toVisit, [stub], "s1")).toBe("to_visit");
+  });
+
   it("goes by the list for any other record, or none", () => {
     const [toVisit, , done] = list;
     if (toVisit === undefined || done === undefined) throw new Error("expected entries");

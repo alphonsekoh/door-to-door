@@ -9,7 +9,7 @@
 export type PrivacyContact = { organisation: string; dpoEmail: string };
 
 /* Noon UTC, so no time zone moves the day it names. Change it with the text. */
-export const POLICY_UPDATED = "2026-11-25T12:00:00Z";
+export const POLICY_UPDATED = "2026-12-01T12:00:00Z";
 
 export const POLICY_SECTION_IDS = [
   "who",
@@ -106,7 +106,7 @@ export const RETENTION: readonly { id: string; what: string; keep: string }[] = 
   {
     id: "phones",
     what: "Copies on a member's phone",
-    keep: "Records not yet sent, until they are sent, or 30 days at most; sent records for 24 hours or until that member signs out; the session's units, with their earlier visits, for 12 hours or until sign-out. Signing out does not drop a record not yet sent. Anything past its time is deleted the next time the app is opened",
+    keep: "Records not yet sent, until they are sent, or 30 days at most; sent records for 24 hours or until that member signs out; the session's units, with their earlier visits and follow-up notes, for 12 hours or until sign-out. Signing out does not drop a record not yet sent. Anything past its time is deleted the next time the app is opened",
   },
 ];
 

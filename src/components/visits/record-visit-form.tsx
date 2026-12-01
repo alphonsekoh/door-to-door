@@ -13,11 +13,13 @@ import Link from "next/link";
 import { UnitNumber, WholeWords } from "@/components/ui/unit-number";
 import { DockedActions } from "@/components/ui/docked-actions";
 import { FollowUpSheet } from "@/components/follow-ups/follow-up-sheet";
+import { PrivacyActions } from "@/components/privacy/privacy-actions";
 import { PromoteButton } from "@/components/follow-ups/promote-button";
 import { UndoMarkedButton } from "@/components/follow-ups/undo-marked-button";
 import {
   type HistoryPanelHandle,
   HouseholdHistoryPanel,
+  holdsData,
   type Thread,
 } from "@/components/households/household-history";
 import { InterestPicker } from "@/components/ui/interest-picker";
@@ -203,7 +205,7 @@ type Props = {
 function queuedStatus(unitNumber: string, record: QueuedVisit | undefined, sending: boolean) {
   const unit = <UnitNumber value={unitNumber} />;
   if (sending) return <>Sending {unit}…</>;
-  /* The server erased this unit before the record arrived (D-279-16). */
+  /* The server erased this unit before the record arrived (D-279). */
   if (record !== undefined && isErased(record)) return <>Not kept {unit}.</>;
   /* One line at phone width, so the form below does not move when this
      changes; the bar above says what happens next. */
@@ -944,6 +946,7 @@ export function RecordVisitForm({
           atDoor
           onSessionList
           thread={thread}
+          privacy={false}
           onChanged={refreshHistory}
         />
       )}
@@ -1082,6 +1085,18 @@ export function RecordVisitForm({
           key={history.household.id}
           history={history}
           active={active}
+          atDoor
+          onChanged={refreshHistory}
+        />
+      )}
+
+      {/* A thread's panel leaves these out, so they come after the interest
+          picker too: one tap marks a willing household (#279). */}
+      {shown === null || thread === null ? null : (
+        <PrivacyActions
+          key={`privacy-${shown.history.household.id}`}
+          household={shown.history.household}
+          holdsData={holdsData(shown.history)}
           atDoor
           onChanged={refreshHistory}
         />
