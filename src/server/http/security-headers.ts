@@ -40,9 +40,10 @@ export function securityHeaders({ development }: { development: boolean }): Resp
   return [
     { key: CSP_HEADER, value: contentSecurityPolicy(development) },
     /*
-     * The app is served on a www host and the apex only redirects to it, so
-     * includeSubDomains from here covers hosts under www and reaches no
-     * sibling on the apex. No preload: that list is hard to leave (#146).
+     * includeSubDomains is safe only on a host with no http-only subdomains.
+     * Production is a www host whose apex only redirects to it, so it reaches
+     * no sibling on the apex; an operator serving the app at a shared apex
+     * should drop it. No preload: that list is hard to leave (#146).
      */
     { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" },
     { key: "X-Content-Type-Options", value: "nosniff" },

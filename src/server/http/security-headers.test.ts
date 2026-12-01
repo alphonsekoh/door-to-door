@@ -57,8 +57,8 @@ describe("the Content Security Policy", () => {
   it.each([true, false])(
     "neither upgrades requests nor reports anywhere (development: %s)",
     (development) => {
-      // Upgrading would break plain-http runs, and a report
-      // endpoint would be an unauthenticated write.
+      // Upgrading would break plain-http runs, and a report endpoint would be
+      // an unauthenticated write.
       const names = [...directives(development).keys()];
       expect(names).not.toContain("upgrade-insecure-requests");
       expect(names).not.toContain("report-uri");
