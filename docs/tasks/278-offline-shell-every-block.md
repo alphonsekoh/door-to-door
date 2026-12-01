@@ -47,8 +47,9 @@ shell offers every block the session has, including one pinned by an off-list vi
   once. Extends D-272-9 to the shell. _Why:_ it matches the Session screen and is the only
   way into a block with nothing on the list.
 - **D-278-7 · An unlisted block never opened says "This block was not opened with signal,
-  so none of its units are saved on this phone."** _Why:_ the list-built line would claim
-  it has listed households.
+  so its earlier units are not on this phone."** _Why:_ the list-built line would claim it
+  has listed households. (First wording, "none of its units are saved", sat above a unit
+  just saved there and contradicted it.)
 - **D-278-8 · Door-to-door is unchanged.** It offers opened blocks only (D-77-3, D-77-4).
   _Why:_ the ruling and D-272-2 concern follow-up sessions; D-77-3 was the owner's option A.
 - **D-278-9 · Known limit: the shell does not read the session again.** A block that
@@ -65,22 +66,47 @@ shell offers every block the session has, including one pinned by an off-list vi
   _Why:_ D-272-2.
 - **D-278-12 · No new E2E spec.** The stairwell test in `e2e/pwa.spec.ts` also checks that
   the copy holds the session's blocks (`outingBlocks: 1`) and that the shell shows
-  "Blocks in this session". _Why:_ D-37-6; the real write through IndexedDB and the
-  worker fallback are what jsdom cannot see.
+  "Blocks in this session". It also shrinks the viewport to 320x300, scrolls the home to
+  the bottom, opens Blk 123 from "Blocks in this session", and checks its heading and Unit
+  number field are in view and `window.scrollY` is 0 (Chromium only). It fails without the
+  scroll at 320x300, not at 320x400, where the block's first render already reset the
+  scroll. The `window.scrollTo(0, 0)` before `open()` in `e2e/large-text.spec.ts` is
+  removed (it had hidden S1); that spec does not itself guard S1. _Why:_ D-37-6; the real
+  write through IndexedDB and the worker fallback are what jsdom cannot see.
+- **D-278-13 · The shell scrolls to the top whenever it moves between the home and a
+  block,** keyed on the open block's id, so a list re-read does not jump the page. Plain
+  `window.scrollTo(0, 0)`, not `{ behavior: "instant" }`, and no first-render skip.
+  _Why:_ verifier S1: a block opened from the home kept its scroll position (at 320x568
+  and 32px on WebKit the unit field was at -554px, the title at -906px). It matches online
+  navigation (Next 16 resets scroll; the block's way back is a link to `/`) and also fixes
+  the older Households to revisit rows. An older iPhone Safari rejecting `"instant"` would
+  throw inside a layout effect and break the shell; nothing sets smooth scrolling, so the
+  plain call is instant; a fresh load is already at the top.
+- **D-278-14 · `UnitList` takes an optional `emptyText`** (default unchanged, "No units
+  recorded here yet."). The shell passes "None recorded on this phone yet." for a block
+  never opened with signal (`savedAt === null`); online screens and a block opened with
+  signal keep the default. _Why:_ the default read as a fact about the block, not the phone.
 
 ## Evidence
 
-Lint, typecheck and format pass. `npm test`: 263 files, 4483 tests. `test:coverage`: 312
-files, 5753 tests, thresholds met. Prover: 22 mutations, 21 caught, 1 equivalent (the
-opened-before-listed lookup order, identical output). Full native E2E on 183dd1d: 193
-passed, 0 failed, 7 deliberate WebKit skips (the stairwell test runs on Chromium only,
-D-32-18); it passed again after the review fixes. Reviewer: pass.
+Lint, typecheck and format pass. `npm test`: 263 files, 4488 tests. `test:coverage`: 312
+files, 5758 tests, thresholds met. Prover: 22 mutations, 21 caught, 1 equivalent (the
+opened-before-listed lookup order, identical output). `e2e/pwa.spec.ts` and
+`e2e/large-text.spec.ts` on both projects: 64 passed, 4 WebKit skips. Full native E2E at
+2436b71: 193 passed, 0 failed, 7 deliberate WebKit skips (the stairwell test runs on
+Chromium only, D-32-18). Verifier rounds 1 (S1, D-278-13) and 2 passed on both engines;
+reviewer rounds 1 and 2 passed.
 
 ## Known limits
 
 - The region assertion in `e2e/pwa.spec.ts` would pass from the listed block alone; the
   `outingBlocks: 1` poll is what guards the Session screen's write (a one-block E2E
   session). The unlisted-block path is covered by Vitest only.
+- The stairwell test's check of "All visits sent" is weak: it can show offline before
+  anything is sent. The verifier confirmed sending through the API and IndexedDB instead.
+- Older than #278, tracked in #287: opening a block in the shell announces nothing to a
+  screen reader (online, the route announcer reads the title); at 320px and 32px the block
+  header cuts the street short; the block tabs have no side padding.
 - D-278-9, above.
 
 ## Owner checks
@@ -101,11 +127,13 @@ On the phone, as a member, in the installed app:
 5. Airplane mode on; close the app fully, open it from the home screen; Offline, then
    Continue as (your name).
 6. Expect Households to revisit (A only), then Blocks in this session with A and B. Tap B:
-   it opens and All units says "...none of its units are saved on this phone." Type a
+   it opens and All units says "This block was not opened with signal, so its earlier units
+   are not on this phone." with "None recorded on this phone yet." below. Type a
    unit, pick an interest level, Save: "Saved ... on this phone."
 7. Airplane mode off; wait for "All visits sent"; the unit's page shows the visit.
-8. Repeat at the largest text: the section is reachable and "The list" goes back. End the
-   session.
+8. Repeat at the largest text: the section is reachable, a block opened from Blocks in
+   this session opens at its title with the unit field in view, and "The list" goes back.
+   End the session.
 
 ## Relies on
 
