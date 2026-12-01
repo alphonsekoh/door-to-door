@@ -424,7 +424,7 @@ test.describe("the worker in charge", () => {
       );
 
       // A block opened from far down the home opens at its top, naming itself (#278).
-      await page.setViewportSize({ width: 320, height: 400 });
+      await page.setViewportSize({ width: 320, height: 300 });
       await page.evaluate(() => {
         window.scrollTo(0, document.body.scrollHeight);
       });
@@ -433,6 +433,7 @@ test.describe("the worker in charge", () => {
         .getByRole("region", { name: "Blocks in this session" })
         .getByRole("button", { name: /Blk 123/ })
         .click();
+      await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
       await expect(page.getByRole("heading", { level: 1, name: "Blk 123" })).toBeInViewport();
       await expect(page.getByLabel("Unit number")).toBeInViewport();
       await page.getByRole("button", { name: "The list" }).click();

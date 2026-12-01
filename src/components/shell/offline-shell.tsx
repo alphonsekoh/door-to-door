@@ -207,14 +207,11 @@ export function OfflineShell({
 
   /* Opening a block is in-page state, so nothing else scrolls back up as a
      route change does online: a block opened from far down the home would
-     land on its Save button with nothing naming it. Instant, as a route
-     change is, so reduced motion is respected. */
+     land on its Save button with nothing naming it. Nothing here sets
+     smooth scrolling, so this is instant, as a route change is. */
   const pickedId = picked?.block.id ?? null;
-  const shownId = useRef(pickedId);
   useLayoutEffect(() => {
-    if (shownId.current === pickedId) return;
-    shownId.current = pickedId;
-    window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+    window.scrollTo(0, 0);
   }, [pickedId]);
 
   return (
@@ -480,11 +477,7 @@ function Recording({
       {revisits === null ? (
         <SavedBlocks
           blocks={shellBlocks({ ...copy, revisits })}
-          label={
-            copy.outing.kind === "follow_up"
-              ? "Blocks in this session"
-              : "Blocks saved on this phone"
-          }
+          label={followUp ? "Blocks in this session" : "Blocks saved on this phone"}
           onOpen={openBlock}
         />
       ) : (
@@ -516,11 +509,11 @@ function Recording({
 
 function SavedBlocks({
   blocks,
-  label = "Blocks saved on this phone",
+  label,
   onOpen,
 }: {
   blocks: readonly ShellBlock[];
-  label?: string | null;
+  label: string | null;
   onOpen: (block: ShellBlock, unit: string) => void;
 }) {
   return (

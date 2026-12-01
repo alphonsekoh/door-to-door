@@ -1382,9 +1382,6 @@ test.describe("without signal", () => {
     await page.goto("/offline");
     await page.getByRole("button", { name: /^Continue as / }).click();
     const open = async () => {
-      await page.evaluate(() => {
-        window.scrollTo(0, 0);
-      });
       await page.getByRole("button", { name: /^Blk 123/ }).click();
       await expect(page.getByRole("heading", { level: 1, name: "Blk 123" })).toBeVisible();
     };

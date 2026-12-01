@@ -917,11 +917,14 @@ describe("OfflineShell, from a follow-up session's list", () => {
 
   it("opens a household's block at the top of the page", async () => {
     const scrolled = vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+    onTestFinished(() => {
+      scrolled.mockRestore();
+    });
     mount({ copy: listOnly() });
     await continueAsAlice();
     scrolled.mockClear();
     await user().click(within(list()).getByRole("button", { name: /^#11-90/ }));
-    expect(scrolled).toHaveBeenCalledWith({ top: 0, left: 0, behavior: "instant" });
+    expect(scrolled).toHaveBeenCalledWith(0, 0);
   });
 
   it("opens a household's block with its unit filled in, and says what is saved of it", async () => {
@@ -1160,15 +1163,29 @@ describe("OfflineShell, a follow-up session's blocks", () => {
     expect(screen.queryByText("No units recorded here yet.")).toBeNull();
   });
 
+  it("says a block opened with signal and holding no units has none recorded, not none on this phone", async () => {
+    const opened = noteBlock(sessionOnly(), ALICE, followUp, BLK_456, [], NOW);
+    mount({ copy: opened });
+    await continueAsAlice();
+    const u = user();
+    await u.click(within(here()).getByRole("button", { name: /Blk 456/ }));
+    await u.click(screen.getByRole("tab", { name: /All units/ }));
+    expect(screen.getByText("No units recorded here yet.")).toBeInTheDocument();
+    expect(screen.queryByText("None recorded on this phone yet.")).toBeNull();
+  });
+
   it("opens a block at the top of the page, and goes back to the list there too", async () => {
     const scrolled = vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+    onTestFinished(() => {
+      scrolled.mockRestore();
+    });
     mount({ copy: sessionOnly() });
     await continueAsAlice();
     scrolled.mockClear();
     const u = user();
     await u.click(within(here()).getByRole("button", { name: /Blk 456/ }));
     expect(scrolled).toHaveBeenCalledTimes(1);
-    expect(scrolled).toHaveBeenLastCalledWith({ top: 0, left: 0, behavior: "instant" });
+    expect(scrolled).toHaveBeenLastCalledWith(0, 0);
     await u.click(screen.getByRole("button", { name: "The list" }));
     expect(scrolled).toHaveBeenCalledTimes(2);
   });
