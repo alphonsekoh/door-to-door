@@ -210,8 +210,15 @@ export function OfflineShell({
      land on its Save button with nothing naming it. Nothing here sets
      smooth scrolling, so this is instant, as a route change is. */
   const pickedId = picked?.block.id ?? null;
+  /* Nor does a route change announce the new screen: the title stays
+     "Offline". Focus on the heading reads it out, on the way in and on the
+     way back, but not as the shell first opens. */
+  const heading = useRef<HTMLHeadingElement>(null);
+  const shownId = useRef<string | null>(null);
   useLayoutEffect(() => {
     window.scrollTo(0, 0);
+    if (shownId.current !== pickedId) heading.current?.focus({ preventScroll: true });
+    shownId.current = pickedId;
   }, [pickedId]);
 
   return (
@@ -223,7 +230,7 @@ export function OfflineShell({
         at large text.
       */}
       {picked === undefined ? (
-        <PageHeader title="Offline" />
+        <PageHeader title="Offline" titleRef={heading} />
       ) : (
         <PageHeader
           title={`Blk ${picked.block.name}`}
@@ -236,6 +243,7 @@ export function OfflineShell({
               });
             },
           }}
+          titleRef={heading}
           inline
         />
       )}

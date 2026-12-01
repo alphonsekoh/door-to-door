@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { type Back, type BackAction, BackButton, BackLink } from "@/components/ui/back-link";
 
 type PageHeaderProps = {
@@ -17,6 +17,9 @@ type PageHeaderProps = {
      block name is: two lines tall at large text, it gave one back as the
      block's name arrived, and the form jumped under a tap. */
   standIn?: boolean;
+  /* For a screen that changes in place, where no route change is announced:
+     the heading can be handed focus, which reads it out. */
+  titleRef?: Ref<HTMLHeadingElement> | undefined;
 };
 
 function WayBack({ back }: { back: Back | BackAction | undefined }) {
@@ -30,7 +33,11 @@ export function PageHeader({
   back,
   inline = false,
   standIn = false,
+  titleRef,
 }: PageHeaderProps) {
+  /* A heading focused by script is not a control: no ring. */
+  const focusable = titleRef === undefined ? {} : { ref: titleRef, tabIndex: -1 };
+  const heading = titleRef === undefined ? "" : " focus:outline-none";
   const lines = standIn ? "truncate" : "text-balance break-words";
   if (inline) {
     return (
@@ -46,9 +53,11 @@ export function PageHeader({
           <WayBack back={back} />
         </div>
         <div className="min-w-0 text-center">
-          <h1 className={`text-title font-semibold ${lines}`}>{title}</h1>
+          <h1 {...focusable} className={`text-title font-semibold ${lines}${heading}`}>
+            {title}
+          </h1>
           {subtitle ? (
-            <p className="truncate text-caption text-foreground-muted">{subtitle}</p>
+            <p className="text-caption break-words text-foreground-muted">{subtitle}</p>
           ) : null}
         </div>
       </header>
@@ -60,7 +69,9 @@ export function PageHeader({
       {/* A session's title is whatever an admin typed, and a member's page
           is subtitled with their email: a long word breaks rather than push
           the screen sideways. */}
-      <h1 className={`text-heading font-semibold ${lines}`}>{title}</h1>
+      <h1 {...focusable} className={`text-heading font-semibold ${lines}${heading}`}>
+        {title}
+      </h1>
       {subtitle ? (
         <p className="mt-1 text-body break-words text-foreground-muted">{subtitle}</p>
       ) : null}

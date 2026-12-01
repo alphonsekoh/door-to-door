@@ -1,3 +1,4 @@
+import { createRef } from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
@@ -26,6 +27,24 @@ describe("PageHeader", () => {
     );
     const heading = screen.getByRole("heading", { level: 1, name: "Follow-up list" });
     expect(heading.firstElementChild).toHaveTextContent("Follow-up");
+  });
+
+  it("hands its heading to a ref, focusable by script and without a ring, only when asked", () => {
+    const ref = createRef<HTMLHeadingElement>();
+    const { rerender } = render(<PageHeader title="Blk 1" inline titleRef={ref} />);
+    const heading = screen.getByRole("heading", { level: 1 });
+    expect(ref.current).toBe(heading);
+    expect(heading).toHaveAttribute("tabindex", "-1");
+    expect(heading).toHaveClass("focus:outline-none");
+    rerender(<PageHeader title="Blk 1" titleRef={ref} />);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveAttribute("tabindex", "-1");
+    rerender(<PageHeader title="Blk 1" />);
+    expect(screen.getByRole("heading", { level: 1 })).not.toHaveAttribute("tabindex");
+  });
+
+  it("lets a long subtitle wrap rather than cut it short", () => {
+    render(<PageHeader title="Blk 1" subtitle="Ang Mo Kio Avenue 10" inline />);
+    expect(screen.getByText("Ang Mo Kio Avenue 10")).not.toHaveClass("truncate");
   });
 
   it("omits the subtitle element entirely when not given", () => {

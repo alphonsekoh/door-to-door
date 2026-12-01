@@ -1190,6 +1190,26 @@ describe("OfflineShell, a follow-up session's blocks", () => {
     expect(scrolled).toHaveBeenCalledTimes(2);
   });
 
+  it("reads out the block it opens by focusing its heading, and the list on the way back, without scrolling", async () => {
+    const focused = vi.spyOn(HTMLElement.prototype, "focus");
+    onTestFinished(() => {
+      focused.mockRestore();
+    });
+    mount({ copy: sessionOnly() });
+    expect(focused).not.toHaveBeenCalled();
+    await continueAsAlice();
+    expect(screen.getByRole("heading", { level: 1, name: "Offline" })).not.toHaveFocus();
+    focused.mockClear();
+    const u = user();
+    await u.click(within(here()).getByRole("button", { name: /Blk 456/ }));
+    const heading = screen.getByRole("heading", { level: 1, name: "Blk 456" });
+    expect(heading).toHaveFocus();
+    expect(focused).toHaveBeenLastCalledWith({ preventScroll: true });
+    await u.click(screen.getByRole("button", { name: "The list" }));
+    expect(screen.getByRole("heading", { level: 1, name: "Offline" })).toHaveFocus();
+    expect(focused).toHaveBeenLastCalledWith({ preventScroll: true });
+  });
+
   it("still offers every block when the list is empty", async () => {
     mount({ copy: sessionOnly([]) });
     await continueAsAlice();

@@ -377,6 +377,34 @@ async function expectOnOneLine(word: Locator, what: string): Promise<void> {
   ).toBe(1);
 }
 
+/*
+ * A block's header and tabs at the narrowest screen, at both ends of the
+ * text sizes: the street under the name wraps rather than being cut to a few
+ * letters, and the tabs keep space between their edges and their words.
+ */
+async function expectBlockHeaderAndTabs(page: Page, screen: string): Promise<void> {
+  const phone = page.viewportSize();
+  await page.setViewportSize({ width: 320, height: 568 });
+  for (const size of ["16px", CAP]) {
+    await atSize(page, size);
+    const what = `${screen} at 320px and ${size}`;
+    await expectWhole(page.getByText("Ang Mo Kio Ave 3"), `the street on ${what}`);
+    for (const tab of await page.getByRole("tab").all()) {
+      /* Padding, not how the words happen to wrap: "All units (1)" sets on
+         one line as wide as its tab, and then only padding keeps it off
+         the edges. */
+      const gaps = await tab.evaluate((element) => {
+        const style = getComputedStyle(element);
+        return [parseFloat(style.paddingLeft), parseFloat(style.paddingRight)];
+      });
+      for (const gap of gaps) {
+        expect(gap, `the space at the edge of a tab on ${what}`).toBeGreaterThanOrEqual(8);
+      }
+    }
+  }
+  if (phone !== null) await page.setViewportSize(phone);
+}
+
 async function expectFits(page: Page, screen: string, ready: Locator): Promise<void> {
   await expect(ready).toBeVisible();
   await expect.poll(() => screenFaults(page), { message: screen }).toEqual([]);
@@ -420,6 +448,8 @@ test("a member's screens fit at the largest text", async ({ memberPage: page, ad
   await page.keyboard.press("Escape");
 
   await page.goto(`/blocks/${SEED_BLOCK}`);
+  await atCap(page);
+  await expectBlockHeaderAndTabs(page, "the block screen");
   await atCap(page);
   await page.getByRole("button", { name: "Add details" }).click();
   await expectFits(page, "recording a visit", page.getByLabel("Notes"));
@@ -1386,6 +1416,7 @@ test.describe("without signal", () => {
       await expect(page.getByRole("heading", { level: 1, name: "Blk 123" })).toBeVisible();
     };
     await open();
+    await expectBlockHeaderAndTabs(page, "the offline shell's block");
     await expectFormOpensInView(page, "offline");
 
     /* Then with records waiting: two saved here, and the block opened again. */
