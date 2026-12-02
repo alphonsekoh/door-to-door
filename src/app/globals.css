@@ -514,13 +514,14 @@
 
 /*
  * The Sessions table, which has six columns and an action: a table from lg
- * once its box is 44rem wide, where `tabular` asks for 36rem. At 24px text on
- * a 1024px screen (37rem) it is 40rem across and would scroll sideways, so
- * that and larger text keep the cards instead.
+ * once its box is 46rem wide, where `tabular` asks for 36rem. It needs about
+ * 41rem in the widest font measured (DejaVu Sans, 40.8rem at every size; the
+ * title may wrap anywhere), so 46rem leaves 5rem to spare; at 24px text on a
+ * 1024px screen (about 40rem) and larger it keeps the cards instead.
  */
 @custom-variant wide-table {
   @media (width >= 64rem) {
-    @container data-table (width >= 44rem) {
+    @container data-table (width >= 46rem) {
       @slot;
     }
   }
@@ -562,13 +563,19 @@
 }
 
 /* A row brought into view clears a sticky table header (44px at the reader's
-   size). Focus scrolls the control itself, not its row, so they carry it too. */
+   size). Focus scrolls the control itself, not its row, so they carry it too,
+   but only where the head is sticky: as cards a tile taller than the room
+   left after that margin was lined up by its top, its foot under the bar. */
 @utility scroll-clear-table-head {
   --head-clear: calc(var(--banner-top, 0px) + var(--sync-row, 0px) + var(--reader-rem) * 2.75);
   scroll-margin-top: var(--head-clear);
 
-  & :is(input, label, button) {
-    scroll-margin-top: var(--head-clear);
+  @media (width >= 64rem) {
+    @container data-table (width >= 36rem) {
+      & :is(input, label, button) {
+        scroll-margin-top: var(--head-clear);
+      }
+    }
   }
 
   [data-sheet-body] & {

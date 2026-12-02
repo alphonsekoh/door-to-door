@@ -224,7 +224,8 @@ D-111-5, D-111-10, D-111-18, D-111-48, D-90-1 to D-90-11, D-25-4, D-77-12, D-30-
 slice 2 also D-117-22, D-117-38, D-117-39, D-117-40, D-221-6, D-221-15, D-246-1 to D-246-3,
 D-252-3, D-257-1.
 
-- Round 4: the Sessions table has its own `wide-table` threshold (44rem box, `tabular` is 36rem) so large text falls back to cards before it scrolls sideways; Due dates keep to a line in table mode; focus returned to a trigger that moved off screen is scrolled to (`nearest`), and a field taller than the screen is no longer lined up by its foot (D-90-9, D-119-15).
+- Round 4: the Sessions table has its own `wide-table` threshold (46rem box, `tabular` is 36rem; the table needs 40.8rem in DejaVu, measured in the Linux container at 16-24px, and the title wraps anywhere) so large text falls back to cards before it scrolls sideways; Due dates keep to a line in table mode; focus returned to a trigger that moved off screen is scrolled to (`nearest`), and a field taller than the screen is no longer lined up by its foot (D-90-9, D-119-15).
+- Round 5: the picker's controls carry the sticky-head scroll margin only where the head is sticky (a table box of 36rem, from lg); as cards it made a tall tile line up by its top, its foot under the sheet's bar, in DejaVu at the largest text.
 
 ## Open questions
 

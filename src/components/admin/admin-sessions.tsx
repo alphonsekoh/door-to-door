@@ -182,7 +182,7 @@ function SessionRows({
                 className="block min-w-0 flex-[1_1_12ch] text-start font-normal wide-table:table-cell wide-table:px-3 wide-table:py-3 wide-table:align-middle"
               >
                 <Link href={`/admin/sessions/${session.id}`} className="block min-w-0">
-                  <span className="block text-title font-semibold break-words">
+                  <span className="block text-title font-semibold wrap-anywhere">
                     {session.title}
                   </span>
                   {/* The table has these as columns of their own. */}
