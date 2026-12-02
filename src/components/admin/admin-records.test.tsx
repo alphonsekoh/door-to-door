@@ -1185,7 +1185,7 @@ describe("the table (#283)", () => {
     await screen.findByText("#05-9");
 
     expect(
-      screen.getAllByRole("columnheader").map((header) => header.textContent?.replace(/[▲▼]/, "")),
+      screen.getAllByRole("columnheader").map((header) => header.textContent.replace(/[▲▼]/, "")),
     ).toEqual(["Recorded", "Door", "Interest", "Member", "Description", "Amend"]);
     for (const name of ["Recorded", "Door", "Interest", "Member"]) {
       const button = within(head(name)).getByRole("button");

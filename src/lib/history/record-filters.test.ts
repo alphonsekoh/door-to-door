@@ -276,7 +276,7 @@ describe("sortRecords", () => {
         interestLevel: options.level ?? "low",
         createdAt: options.when ?? AT,
       },
-    } as HistoryEntry;
+    };
   }
   const units = (rows: HistoryEntry[]) => rows.map((row) => row.household.unitNumber);
   const by = (key: RecordSort["key"], direction: RecordSort["direction"]) => ({ key, direction });

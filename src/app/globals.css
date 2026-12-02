@@ -528,6 +528,22 @@
 }
 
 /*
+ * The admin lists' tables (Needs a return visit, Records), which have six
+ * columns: a table from lg once its box is 50rem wide. They need about 42 and
+ * 44rem in the widest font measured (Verdana, which DejaVu Sans, the Linux
+ * one, matches: 40.9rem for the Sessions table in both; the title wraps
+ * anywhere, a date and a chip do not), so 50rem leaves 5.6rem to spare. Under
+ * that, 24px text on a 1024px screen included, the rows keep their cards.
+ */
+@custom-variant list-table {
+  @media (width >= 64rem) {
+    @container data-table (width >= 50rem) {
+      @slot;
+    }
+  }
+}
+
+/*
  * The planner's two panes, only where the list keeps its 36rem table beside
  * the pane (16 reader-rem), the gap and the form's padding: a `@container/plan`
  * wrapper 55rem wide, from lg. Under that the pane stacks under the list, as
@@ -580,6 +596,20 @@
 
   [data-sheet-body] & {
     --head-clear: calc(var(--reader-rem) * 2.75);
+  }
+}
+
+/* scroll-clear-table-head, for the tables that are one from 50rem (list-table). */
+@utility scroll-clear-list-head {
+  --head-clear: calc(var(--banner-top, 0px) + var(--sync-row, 0px) + var(--reader-rem) * 2.75);
+  scroll-margin-top: var(--head-clear);
+
+  @media (width >= 64rem) {
+    @container data-table (width >= 50rem) {
+      & :is(input, label, button) {
+        scroll-margin-top: var(--head-clear);
+      }
+    }
   }
 }
 

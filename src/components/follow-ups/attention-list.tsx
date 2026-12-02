@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { FollowUpSheet, type FollowUpSheetMode } from "@/components/follow-ups/follow-up-sheet";
 import { HouseholdHistorySheet } from "@/components/households/household-history-sheet";
 import { InterestChip } from "@/components/ui/interest-chip";
-import { HEAD_CELL, SortHeader } from "@/components/ui/sort-header";
+import { LIST_HEAD_CELL, SortHeader } from "@/components/ui/sort-header";
 import type {
   AttentionSort,
   Block,
@@ -17,7 +17,6 @@ import type {
 import { apiFetch } from "@/lib/api-client";
 import { failureLine } from "@/lib/failure-line";
 import {
-  type AttentionColumn,
   columnSort,
   DEFAULT_ATTENTION_SORT,
   hasAttentionFilter,
@@ -273,33 +272,33 @@ export function AttentionList() {
 
       {/* Pressed at a width with a table, the sort is under the heads; anywhere
           else nothing shows it, so a line says so (D-283-21). */}
-      {filters.sort === DEFAULT_ATTENTION_SORT ? null : (
-        <p className="text-caption text-foreground-muted tabular:hidden">
-          Sorted by {SORTED_BY[filters.sort]}.{" "}
-          <button
-            type="button"
-            onClick={() => {
-              show({ ...filters, sort: DEFAULT_ATTENTION_SORT });
-            }}
-            className="min-h-11 font-medium btn-text"
-          >
-            Longest waiting first
-          </button>
-        </p>
-      )}
-
       {visible.length > 0 ? (
         /* A real table with its roles said outright, a table only where there
            is room for one (D-283-14); below that, the cards a phone has. */
         <div className="@container/data-table">
+          {filters.sort === DEFAULT_ATTENTION_SORT ? null : (
+            <p className="mb-4 text-caption text-foreground-muted list-table:hidden">
+              Sorted by {SORTED_BY[filters.sort]}.{" "}
+              <button
+                type="button"
+                onClick={() => {
+                  show({ ...filters, sort: DEFAULT_ATTENTION_SORT });
+                }}
+                className="min-h-11 font-medium btn-text"
+              >
+                Longest waiting first
+              </button>
+            </p>
+          )}
           <table
             role="table"
             aria-label="Households that need a return visit"
-            className="block w-full overflow-hidden rounded-xl border border-border bg-surface tabular:table tabular:border-collapse tabular:overflow-visible tabular:rounded-none tabular:border-0 tabular:bg-transparent"
+            className="block w-full overflow-hidden rounded-xl border border-border bg-surface list-table:table list-table:border-collapse list-table:overflow-visible list-table:rounded-none list-table:border-0 list-table:bg-transparent"
           >
-            <thead role="rowgroup" className="hidden tabular:table-header-group">
-              <tr role="row" className="tabular:table-row">
+            <thead role="rowgroup" className="hidden list-table:table-header-group">
+              <tr role="row" className="list-table:table-row">
                 <SortHeader
+                  cell={LIST_HEAD_CELL}
                   label="Door"
                   sortKey="door"
                   sort={sorted}
@@ -307,10 +306,11 @@ export function AttentionList() {
                     show({ ...filters, sort: sortAfterPress(filters.sort, column) });
                   }}
                 />
-                <th role="columnheader" scope="col" className={`${HEAD_CELL} tabular:py-2`}>
+                <th role="columnheader" scope="col" className={`${LIST_HEAD_CELL} list-table:py-2`}>
                   Name
                 </th>
                 <SortHeader
+                  cell={LIST_HEAD_CELL}
                   label="Interest"
                   sortKey="interest"
                   sort={sorted}
@@ -319,6 +319,7 @@ export function AttentionList() {
                   }}
                 />
                 <SortHeader
+                  cell={LIST_HEAD_CELL}
                   label="Last visit"
                   sortKey="lastVisit"
                   sort={sorted}
@@ -326,17 +327,17 @@ export function AttentionList() {
                     show({ ...filters, sort: sortAfterPress(filters.sort, column) });
                   }}
                 />
-                <th role="columnheader" scope="col" className={`${HEAD_CELL} tabular:py-2`}>
+                <th role="columnheader" scope="col" className={`${LIST_HEAD_CELL} list-table:py-2`}>
                   Visits
                 </th>
-                <th role="columnheader" scope="col" className={HEAD_CELL}>
+                <th role="columnheader" scope="col" className={LIST_HEAD_CELL}>
                   <span className="sr-only">Add to list</span>
                 </th>
               </tr>
             </thead>
             {/* One body whatever the first row is: a key that moved with it
                 would remount the table and drop focus. */}
-            <tbody role="rowgroup" className="block tabular:table-row-group">
+            <tbody role="rowgroup" className="block list-table:table-row-group">
               {visible.map((row) => {
                 const door = `Blk ${row.block.name} · ${row.household.unitNumber}`;
                 const named = row.household.name ?? "Nobody named yet";
@@ -344,18 +345,18 @@ export function AttentionList() {
                   <tr
                     key={row.household.id}
                     role="row"
-                    className="relative flex min-h-16 scroll-clear-table-head flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-4 pt-3 pb-3 last:border-b-0 tabular:static tabular:table-row tabular:min-h-0 tabular:p-0"
+                    className="relative flex min-h-16 scroll-clear-list-head flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-4 pt-3 pb-3 last:border-b-0 list-table:static list-table:table-row list-table:min-h-0 list-table:p-0"
                   >
                     <th
                       role="rowheader"
                       scope="row"
-                      className="block min-w-0 flex-[1_1_12ch] text-start font-normal tabular:table-cell tabular:px-3 tabular:py-2 tabular:align-middle"
+                      className="block min-w-0 flex-[1_1_12ch] text-start font-normal list-table:table-cell list-table:px-3 list-table:py-2 list-table:align-middle"
                     >
                       {/* The whole card is the link, the chip and the gaps
                           included; the Add button is raised above it. */}
                       <Link
                         href={`/households/${row.household.id}`}
-                        className="block after:absolute after:inset-0 tabular:hidden"
+                        className="block after:absolute after:inset-0 list-table:hidden"
                       >
                         {/* At large text the chip drops under the door rather
                             than cut who lives there to a few letters. */}
@@ -379,31 +380,31 @@ export function AttentionList() {
                         onClick={() => {
                           setViewing(row);
                         }}
-                        className="hidden min-h-11 min-w-11 items-center text-body font-semibold whitespace-nowrap btn-text tabular-nums tabular:inline-flex"
+                        className="hidden min-h-11 min-w-11 items-center text-body font-semibold whitespace-nowrap btn-text tabular-nums list-table:inline-flex"
                       >
                         {`Blk ${row.block.name}, ${row.household.unitNumber}`}
                       </button>
                     </th>
                     <td
                       role="cell"
-                      className="shrink-0 tabular:table-cell tabular:px-3 tabular:py-2 tabular:align-middle"
-                    >
-                      <InterestChip level={row.latestVisit.interestLevel} />
-                    </td>
-                    <td
-                      role="cell"
-                      className="hidden min-w-0 text-body tabular:table-cell tabular:px-3 tabular:py-2 tabular:align-middle"
+                      className="hidden min-w-0 text-body list-table:table-cell list-table:px-3 list-table:py-2 list-table:align-middle"
                     >
                       <span className="block break-words">{named}</span>
                       {row.latestVisit.description === "" ? null : (
-                        <span className="block max-w-[24ch] truncate text-caption text-foreground-muted">
+                        <span className="line-clamp-2 block text-caption wrap-anywhere text-foreground-muted">
                           {row.latestVisit.description}
                         </span>
                       )}
                     </td>
                     <td
                       role="cell"
-                      className="hidden text-body whitespace-nowrap tabular:table-cell tabular:px-3 tabular:py-2 tabular:align-middle"
+                      className="shrink-0 list-table:table-cell list-table:px-3 list-table:py-2 list-table:align-middle"
+                    >
+                      <InterestChip level={row.latestVisit.interestLevel} />
+                    </td>
+                    <td
+                      role="cell"
+                      className="hidden text-body whitespace-nowrap list-table:table-cell list-table:px-3 list-table:py-2 list-table:align-middle"
                     >
                       {formatDay(row.lastVisitedAt)}
                       <span className="block text-caption text-foreground-muted">
@@ -412,14 +413,14 @@ export function AttentionList() {
                     </td>
                     <td
                       role="cell"
-                      className="hidden text-body tabular-nums tabular:table-cell tabular:px-3 tabular:py-2 tabular:align-middle"
+                      className="hidden text-body tabular-nums list-table:table-cell list-table:px-3 list-table:py-2 list-table:align-middle"
                     >
                       {row.visitCount}
                     </td>
                     {/* Beside the row, never inside its link. */}
                     <td
                       role="cell"
-                      className="relative basis-full tabular:static tabular:table-cell tabular:basis-auto tabular:px-3 tabular:py-2 tabular:align-middle"
+                      className="relative basis-full list-table:static list-table:table-cell list-table:basis-auto list-table:px-3 list-table:py-2 list-table:align-middle"
                     >
                       <button
                         type="button"

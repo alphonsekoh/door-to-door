@@ -1062,7 +1062,7 @@ describe("the table's sort (#283)", () => {
     await screen.findByText(door("Blk 123, #05-12"));
 
     expect(
-      screen.getAllByRole("columnheader").map((header) => header.textContent?.replace(/[▲▼]/, "")),
+      screen.getAllByRole("columnheader").map((header) => header.textContent.replace(/[▲▼]/, "")),
     ).toEqual(["Door", "Name", "Interest", "Last visit", "Visits", "Add to list"]);
     for (const name of ["Door", "Interest", "Last visit"]) {
       const button = within(head(name)).getByRole("button");

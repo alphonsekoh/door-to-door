@@ -6,7 +6,7 @@ import { AmendVisitSheet } from "@/components/visits/amend-visit-sheet";
 import { UndoMarkedButton } from "@/components/follow-ups/undo-marked-button";
 import { HouseholdHistorySheet } from "@/components/households/household-history-sheet";
 import { InterestChip } from "@/components/ui/interest-chip";
-import { HEAD_CELL, SortHeader } from "@/components/ui/sort-header";
+import { LIST_HEAD_CELL, SortHeader } from "@/components/ui/sort-header";
 import { RecordOnBehalfForm } from "@/components/visits/record-on-behalf-form";
 import { VisitByline } from "@/components/visits/visit-byline";
 import type {
@@ -460,21 +460,6 @@ export function AdminRecords() {
         ) : null}
       </div>
 
-      {isDefaultSort(filters.sort) ? null : (
-        <p className="text-caption text-foreground-muted tabular:hidden">
-          Sorted by {SORTED_BY[filters.sort.key]}.{" "}
-          <button
-            type="button"
-            onClick={() => {
-              setFilter("sort", DEFAULT_RECORD_SORT);
-            }}
-            className="min-h-11 font-medium btn-text"
-          >
-            Newest first
-          </button>
-        </p>
-      )}
-
       {visible.length === 0 ? (
         <p className="rounded-xl border border-dashed border-border bg-surface-muted p-5 text-body text-foreground-muted">
           {entries.length === 0 && !hasServerFilter(filters)
@@ -485,38 +470,66 @@ export function AdminRecords() {
         /* A real table with its roles said outright, a table only where there
            is room for one (D-283-14); below that, the cards a phone has. */
         <div className="@container/data-table">
+          {isDefaultSort(filters.sort) ? null : (
+            <p className="mb-4 text-caption text-foreground-muted list-table:hidden">
+              Sorted by {SORTED_BY[filters.sort.key]}.{" "}
+              <button
+                type="button"
+                onClick={() => {
+                  setFilter("sort", DEFAULT_RECORD_SORT);
+                }}
+                className="min-h-11 font-medium btn-text"
+              >
+                Newest first
+              </button>
+            </p>
+          )}
           <table
             role="table"
             aria-label="Records of this session"
-            className="block w-full overflow-hidden rounded-xl border border-border bg-surface tabular:table tabular:border-collapse tabular:overflow-visible tabular:rounded-none tabular:border-0 tabular:bg-transparent"
+            className="block w-full overflow-hidden rounded-xl border border-border bg-surface list-table:table list-table:border-collapse list-table:overflow-visible list-table:rounded-none list-table:border-0 list-table:bg-transparent"
           >
-            <thead role="rowgroup" className="hidden tabular:table-header-group">
-              <tr role="row" className="tabular:table-row">
+            <thead role="rowgroup" className="hidden list-table:table-header-group">
+              <tr role="row" className="list-table:table-row">
                 <SortHeader
+                  cell={LIST_HEAD_CELL}
                   label="Recorded"
                   sortKey="recorded"
                   sort={filters.sort}
                   onSort={sortBy}
                 />
-                <SortHeader label="Door" sortKey="door" sort={filters.sort} onSort={sortBy} />
                 <SortHeader
+                  cell={LIST_HEAD_CELL}
+                  label="Door"
+                  sortKey="door"
+                  sort={filters.sort}
+                  onSort={sortBy}
+                />
+                <SortHeader
+                  cell={LIST_HEAD_CELL}
                   label="Interest"
                   sortKey="interest"
                   sort={filters.sort}
                   onSort={sortBy}
                 />
-                <SortHeader label="Member" sortKey="member" sort={filters.sort} onSort={sortBy} />
-                <th role="columnheader" scope="col" className={`${HEAD_CELL} tabular:py-2`}>
+                <SortHeader
+                  cell={LIST_HEAD_CELL}
+                  label="Member"
+                  sortKey="member"
+                  sort={filters.sort}
+                  onSort={sortBy}
+                />
+                <th role="columnheader" scope="col" className={`${LIST_HEAD_CELL} list-table:py-2`}>
                   Description
                 </th>
-                <th role="columnheader" scope="col" className={HEAD_CELL}>
+                <th role="columnheader" scope="col" className={LIST_HEAD_CELL}>
                   <span className="sr-only">Amend</span>
                 </th>
               </tr>
             </thead>
             {/* One body whatever the first row is: a key that moved with it
                 would remount the table and drop focus. */}
-            <tbody role="rowgroup" className="block tabular:table-row-group">
+            <tbody role="rowgroup" className="block list-table:table-row-group">
               {visible.map((entry) => (
                 <RecordRow
                   key={entry.visit.id}
@@ -618,11 +631,11 @@ function RecordRow({
   return (
     <tr
       role="row"
-      className="relative flex min-h-14 scroll-clear-table-head flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-4 py-2 last:border-b-0 has-[[data-row-action]:active]:bg-surface-muted tabular:static tabular:table-row tabular:min-h-0 tabular:p-0 tabular:has-[[data-row-action]:active]:bg-transparent"
+      className="relative flex min-h-14 scroll-clear-list-head flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-4 py-2 last:border-b-0 has-[[data-row-action]:active]:bg-surface-muted list-table:static list-table:table-row list-table:min-h-0 list-table:p-0 list-table:has-[[data-row-action]:active]:bg-transparent"
     >
       <td
         role="cell"
-        className="hidden text-body whitespace-nowrap tabular:table-cell tabular:px-3 tabular:py-2 tabular:align-middle"
+        className="hidden text-body whitespace-nowrap list-table:table-cell list-table:px-3 list-table:py-2 list-table:align-middle"
       >
         {formatDay(visit.createdAt)}
         <span className="block text-caption text-foreground-muted">
@@ -632,11 +645,11 @@ function RecordRow({
       <th
         role="rowheader"
         scope="row"
-        className="block min-w-0 flex-[1_1_12ch] text-start font-normal tabular:table-cell tabular:px-3 tabular:py-2 tabular:align-middle"
+        className="block min-w-0 flex-[1_1_12ch] text-start font-normal list-table:table-cell list-table:px-3 list-table:py-2 list-table:align-middle"
       >
         {/* At large text the chip drops under the unit rather than cut its
             block and name to a few letters. */}
-        <span className="block tabular:hidden">
+        <span className="block list-table:hidden">
           <span className="block text-body font-semibold tabular-nums">
             <UnitNumber value={household.unitNumber} />
           </span>
@@ -657,46 +670,46 @@ function RecordRow({
           type="button"
           aria-label={`History for ${door}`}
           onClick={onHistory}
-          className="hidden min-h-11 min-w-11 items-center text-body font-semibold whitespace-nowrap btn-text tabular-nums tabular:inline-flex"
+          className="hidden min-h-11 min-w-11 items-center text-body font-semibold whitespace-nowrap btn-text tabular-nums list-table:inline-flex"
         >
           {`Blk ${block.name}, ${household.unitNumber}`}
         </button>
         {household.name === null ? null : (
-          <span className="hidden text-caption text-foreground-muted tabular:block">
+          <span className="hidden text-caption text-foreground-muted list-table:block">
             {household.name}
           </span>
         )}
       </th>
       <td
         role="cell"
-        className="shrink-0 tabular:table-cell tabular:px-3 tabular:py-2 tabular:align-middle"
+        className="shrink-0 list-table:table-cell list-table:px-3 list-table:py-2 list-table:align-middle"
       >
         <InterestChip level={visit.interestLevel} />
       </td>
       <td
         role="cell"
-        className="hidden tabular:table-cell tabular:px-3 tabular:py-2 tabular:align-middle"
+        className="hidden list-table:table-cell list-table:px-3 list-table:py-2 list-table:align-middle"
       >
         <VisitByline visit={visit} />
       </td>
       <td
         role="cell"
-        className="hidden text-body tabular:table-cell tabular:px-3 tabular:py-2 tabular:align-middle"
+        className="hidden text-body list-table:table-cell list-table:px-3 list-table:py-2 list-table:align-middle"
       >
         <span className="line-clamp-3 wrap-anywhere">{visit.description}</span>
       </td>
       <td
         role="cell"
-        className="absolute inset-0 tabular:static tabular:table-cell tabular:px-3 tabular:py-2 tabular:align-middle"
+        className="absolute inset-0 list-table:static list-table:table-cell list-table:px-3 list-table:py-2 list-table:align-middle"
       >
         <button
           type="button"
           data-row-action=""
           aria-label={`Amend the record at ${door}`}
           onClick={onAmend}
-          className="size-full tabular:size-auto tabular:min-h-11 tabular:btn-secondary tabular:rounded-lg tabular:px-4 tabular:text-body tabular:font-medium"
+          className="size-full list-table:size-auto list-table:min-h-11 list-table:btn-secondary list-table:rounded-lg list-table:px-4 list-table:text-body list-table:font-medium"
         >
-          <span className="sr-only tabular:not-sr-only">Amend</span>
+          <span className="sr-only list-table:not-sr-only">Amend</span>
         </button>
       </td>
     </tr>
