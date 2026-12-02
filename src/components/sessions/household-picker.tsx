@@ -414,7 +414,7 @@ function PickRow({
           {row.due === null ? (
             <span className="text-foreground-muted">No date</span>
           ) : (
-            formatDay(row.due)
+            <span className="tabular:whitespace-nowrap">{formatDay(row.due)}</span>
           )}
           {row.overdue ? <OverdueBadge /> : null}
         </span>

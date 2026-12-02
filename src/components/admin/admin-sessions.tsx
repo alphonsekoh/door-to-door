@@ -122,10 +122,10 @@ export function AdminSessions({ notices }: { notices?: ReactNode }) {
 }
 
 const NEW_COLUMN =
-  "hidden basis-full order-2 text-caption text-foreground-muted lg:block tabular:table-cell tabular:px-3 tabular:py-3 tabular:text-body tabular:text-foreground tabular:align-middle";
+  "hidden basis-full order-2 text-caption text-foreground-muted lg:block wide-table:table-cell wide-table:px-3 wide-table:py-3 wide-table:text-body wide-table:text-foreground wide-table:align-middle";
 
 const HEAD_CELL =
-  "tabular:table-cell tabular:border-b tabular:border-border tabular:px-3 tabular:py-2 tabular:text-start tabular:text-caption tabular:font-semibold tabular:text-foreground-muted";
+  "wide-table:table-cell wide-table:border-b wide-table:border-border wide-table:px-3 wide-table:py-2 wide-table:text-start wide-table:text-caption wide-table:font-semibold wide-table:text-foreground-muted";
 
 function SessionRows({
   sessions,
@@ -150,10 +150,10 @@ function SessionRows({
       <table
         role="table"
         aria-label="Sessions"
-        className="block w-full tabular:table tabular:border-collapse"
+        className="block w-full wide-table:table wide-table:border-collapse"
       >
-        <thead role="rowgroup" className="hidden tabular:table-header-group">
-          <tr role="row" className="tabular:table-row">
+        <thead role="rowgroup" className="hidden wide-table:table-header-group">
+          <tr role="row" className="wide-table:table-row">
             {["Session", "Kind", "Status", "Dates", "Blocks", "Visits"].map((label) => (
               <th key={label} role="columnheader" scope="col" className={HEAD_CELL}>
                 {label}
@@ -166,7 +166,7 @@ function SessionRows({
         </thead>
         <tbody
           role="rowgroup"
-          className="block space-y-2 tabular:table-row-group tabular:space-y-0"
+          className="block space-y-2 wide-table:table-row-group wide-table:space-y-0"
         >
           {sessions.map((session) => (
             /* At large text the action drops under the title rather than
@@ -174,19 +174,19 @@ function SessionRows({
             <tr
               key={session.id}
               role="row"
-              className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2 rounded-xl border border-border bg-surface p-4 tabular:table-row tabular:rounded-none tabular:border-0 tabular:border-b tabular:p-0"
+              className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2 rounded-xl border border-border bg-surface p-4 wide-table:table-row wide-table:rounded-none wide-table:border-0 wide-table:border-b wide-table:p-0"
             >
               <th
                 role="rowheader"
                 scope="row"
-                className="block min-w-0 flex-[1_1_12ch] text-start font-normal tabular:table-cell tabular:px-3 tabular:py-3 tabular:align-middle"
+                className="block min-w-0 flex-[1_1_12ch] text-start font-normal wide-table:table-cell wide-table:px-3 wide-table:py-3 wide-table:align-middle"
               >
                 <Link href={`/admin/sessions/${session.id}`} className="block min-w-0">
                   <span className="block text-title font-semibold break-words">
                     {session.title}
                   </span>
                   {/* The table has these as columns of their own. */}
-                  <span className="mt-1 flex flex-wrap gap-2 tabular:hidden">
+                  <span className="mt-1 flex flex-wrap gap-2 wide-table:hidden">
                     <StatusChip status={session.status} />
                     <KindBadge kind={session.kind} />
                   </span>
@@ -195,25 +195,25 @@ function SessionRows({
               {/* Said by the badge under the title until the table has its column. */}
               <td
                 role="cell"
-                className="hidden tabular:table-cell tabular:px-3 tabular:align-middle tabular:whitespace-nowrap"
+                className="hidden wide-table:table-cell wide-table:px-3 wide-table:align-middle wide-table:whitespace-nowrap"
               >
                 {session.kind === "follow_up" ? <KindBadge kind="follow_up" /> : "Door-to-door"}
               </td>
               <td
                 role="cell"
-                className="hidden tabular:table-cell tabular:px-3 tabular:align-middle"
+                className="hidden wide-table:table-cell wide-table:px-3 wide-table:align-middle"
               >
                 <StatusChip status={session.status} />
               </td>
               <td role="cell" className={NEW_COLUMN}>
                 {sessionDates(session)}
               </td>
-              <td role="cell" className={`${NEW_COLUMN} tabular:tabular-nums`}>
-                <span className="tabular:hidden">Blocks: </span>
+              <td role="cell" className={`${NEW_COLUMN} wide-table:tabular-nums`}>
+                <span className="wide-table:hidden">Blocks: </span>
                 {session.blockCount}
               </td>
-              <td role="cell" className={`${NEW_COLUMN} tabular:tabular-nums`}>
-                <span className="tabular:hidden">Visits: </span>
+              <td role="cell" className={`${NEW_COLUMN} wide-table:tabular-nums`}>
+                <span className="wide-table:hidden">Visits: </span>
                 {session.visitCount}
               </td>
               {/*
@@ -226,7 +226,7 @@ function SessionRows({
               */}
               <td
                 role="cell"
-                className="order-1 block tabular:table-cell tabular:px-3 tabular:py-2 tabular:align-middle"
+                className="order-1 block wide-table:table-cell wide-table:px-3 wide-table:py-2 wide-table:align-middle"
               >
                 <SessionActionButton
                   sessionId={session.id}

@@ -703,7 +703,7 @@ describe("the Sessions table", () => {
     if (row === undefined) throw new Error("expected a row");
     const cell = within(row).getByText("Door-to-door").closest("td");
     if (cell === null) throw new Error("expected a cell");
-    expect(cell).toHaveClass("hidden", "tabular:table-cell");
+    expect(cell).toHaveClass("hidden", "wide-table:table-cell");
     expect(cell).not.toHaveClass("lg:block");
     expect(within(cell).queryByText(/^Kind:/)).toBeNull();
   });

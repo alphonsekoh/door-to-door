@@ -779,21 +779,26 @@ test.describe("the session planner", () => {
         expect(sorter.width, `${name} is wide enough`).toBeGreaterThanOrEqual(44);
       }
 
-      /* A date keeps to a line, whatever the width of its column. */
-      const lines = await list.getByRole("cell", { name: /\d{4}$/ }).evaluateAll((cells) =>
-        cells.map((cell) => {
-          const tops = new Set<number>();
-          const words = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
-          for (let node = words.nextNode(); node !== null; node = words.nextNode()) {
-            const range = document.createRange();
-            range.selectNodeContents(node);
-            for (const rect of range.getClientRects()) tops.add(Math.round(rect.top));
-          }
-          return tops.size;
-        }),
-      );
+      /* A date keeps to a line, whatever the width of its column: Last visit
+         and Due alike, the overdue one with its chip beside the date. */
+      const lines = await list
+        .getByRole("cell", { name: /\d{4}( Overdue)?$/ })
+        .evaluateAll((cells) =>
+          cells.map((cell) => {
+            const tops = new Set<number>();
+            const words = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+            for (let node = words.nextNode(); node !== null; node = words.nextNode()) {
+              if (!/\d{4}/.test(node.textContent ?? "")) continue;
+              const range = document.createRange();
+              range.selectNodeContents(node);
+              for (const rect of range.getClientRects()) tops.add(Math.round(rect.top));
+            }
+            return tops.size;
+          }),
+        );
       expect(lines.length).toBeGreaterThan(0);
       expect(Math.max(...lines)).toBe(1);
+      await expect(list.getByRole("cell", { name: /Overdue$/ }).first()).toBeVisible();
 
       /* A classic 17px scrollbar takes from the page, not from the screen the
          panes are judged by: they hold at 1024px wide. */
@@ -805,5 +810,48 @@ test.describe("the session planner", () => {
     } finally {
       await cleanUp(adminApi, notes);
     }
+  });
+});
+
+test.describe("the Sessions table at large text", () => {
+  test("never scrolls sideways, and is cards once it has no room for a table @wide", async ({
+    adminPage: page,
+    adminApi,
+  }, info) => {
+    onlyOn(info, ["desktop-chromium", "tablet-webkit"]);
+    await withSession(adminApi);
+    const root = info.project.name === "desktop-chromium" ? "24px" : "28px";
+    if (info.project.name === "desktop-chromium") {
+      await page.setViewportSize({ width: 1024, height: 768 });
+    }
+    await page.goto("/admin/sessions");
+    const sessions = page.getByRole("table", { name: "Sessions" });
+    await expect(sessions.getByRole("row").nth(1)).toBeVisible();
+
+    for (const size of ["16px", "20px", root, "32px"]) {
+      await page.evaluate((value) => {
+        document.documentElement.style.fontSize = value;
+      }, size);
+      const end = sessions.getByRole("button", { name: /End session/ }).first();
+      await expect(end, `End session at ${size}`).toBeVisible();
+      const { overflow, edge } = await page.evaluate(() => ({
+        overflow: document.documentElement.scrollWidth - window.innerWidth,
+        edge: Math.max(
+          ...[...document.querySelectorAll('table[aria-label="Sessions"] button')].map(
+            (button) => button.getBoundingClientRect().right,
+          ),
+        ),
+      }));
+      expect(overflow, `scrolls sideways at ${size}`).toBeLessThanOrEqual(0);
+      expect(edge, `an action is cut off at ${size}`).toBeLessThanOrEqual(
+        (await viewport(page)).width,
+      );
+    }
+
+    /* At this size it has gone to cards: no header row, the status under the title. */
+    await page.evaluate((value) => {
+      document.documentElement.style.fontSize = value;
+    }, root);
+    await expect(sessions.getByRole("columnheader", { name: "Dates" })).toBeHidden();
   });
 });

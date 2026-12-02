@@ -513,6 +513,20 @@
 }
 
 /*
+ * The Sessions table, which has six columns and an action: a table from lg
+ * once its box is 44rem wide, where `tabular` asks for 36rem. At 24px text on
+ * a 1024px screen (37rem) it is 40rem across and would scroll sideways, so
+ * that and larger text keep the cards instead.
+ */
+@custom-variant wide-table {
+  @media (width >= 64rem) {
+    @container data-table (width >= 44rem) {
+      @slot;
+    }
+  }
+}
+
+/*
  * The planner's two panes, only where the list keeps its 36rem table beside
  * the pane (16 reader-rem), the gap and the form's padding: a `@container/plan`
  * wrapper 55rem wide, from lg. Under that the pane stacks under the list, as
