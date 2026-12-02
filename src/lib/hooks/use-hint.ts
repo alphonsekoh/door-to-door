@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useSyncExternalStore } from "react";
+import { useCallback, useState, useSyncExternalStore } from "react";
 import { HINTS_CHANGED, dismissHint, isHintDismissed } from "@/lib/follow-ups/hints";
 
 function subscribe(onChange: () => void): () => void {
@@ -23,8 +23,13 @@ export function useHint(id: string): { show: boolean; dismiss: () => void } {
     () => isHintDismissed(id),
     () => true,
   );
+  // React re-checks the store once its passive effects run, which under load
+  // can be after a tap; hiding here makes the tap's own render hide the hint.
+  // It also hides it when the storage write fails, until the next mount.
+  const [hidHere, setHidHere] = useState(false);
   const dismiss = useCallback(() => {
     dismissHint(id);
+    setHidHere(true);
   }, [id]);
-  return { show: !dismissed, dismiss };
+  return { show: !dismissed && !hidHere, dismiss };
 }

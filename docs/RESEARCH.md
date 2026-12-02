@@ -3414,3 +3414,13 @@ false`) on that date.
   known limit.
 - **Source:** tried on the PR's branch (fix round 2). Not re-measured since.
 - **Used by:** D-283-3 (known limits in `docs/tasks/283-wide-screens.md`)
+
+### R-264 · `useSyncExternalStore` re-checks the store in the passive phase
+
+- **Finding:** React attaches `subscribe` and re-checks `getSnapshot` in a passive effect
+  (`updateStoreInstance`), so a store change before the subscribe is drawn late, not lost.
+  A `SyncLane` update runs pending passive effects first (`performSyncWorkOnRoot`).
+- **Source:** react-dom 19.3.1 development build, `react-dom-client.development.js`,
+  around lines 8620 and 20677. Read, not re-measured; the 1-in-32 failure under load is
+  #216's own evidence.
+- **Used by:** D-216-1, D-216-3
