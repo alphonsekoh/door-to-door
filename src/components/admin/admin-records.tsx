@@ -1,5 +1,6 @@
 "use client";
 
+import { INTEREST_OUTCOMES } from "@/lib/visits/outcome-only";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AmendVisitSheet } from "@/components/visits/amend-visit-sheet";
@@ -44,13 +45,6 @@ import { UnitNumber, WholeWords } from "@/components/ui/unit-number";
 
 const PAGE_SIZE = 100;
 const POLL_INTERVAL_MS = 30_000;
-
-const LEVELS: { value: InterestLevel; label: string }[] = [
-  { value: "high", label: "High" },
-  { value: "medium", label: "Medium" },
-  { value: "low", label: "Low" },
-  { value: "no_response", label: "No answer" },
-];
 
 type State =
   | { status: "loading" }
@@ -401,7 +395,7 @@ export function AdminRecords() {
               className="h-12 min-h-12 field"
             >
               <option value="">Any interest</option>
-              {LEVELS.map((level) => (
+              {INTEREST_OUTCOMES.map((level) => (
                 <option key={level.value} value={level.value}>
                   {level.label}
                 </option>

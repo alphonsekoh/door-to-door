@@ -2,6 +2,7 @@
 
 import { useRef, useState, type RefObject } from "react";
 import { InterestPicker } from "@/components/ui/interest-picker";
+import { OutcomeOnlyNote } from "@/components/visits/outcome-only-note";
 import { NotSavedDialog } from "@/components/ui/not-saved-dialog";
 import { Sheet, SheetActions, SheetPresence } from "@/components/ui/sheet";
 import type { Block, InterestLevel, RecordedVisit, User } from "@/generated/types.gen";
@@ -21,6 +22,7 @@ import {
 } from "@/lib/not-saved";
 import { normaliseUnitNumber, unitNumberFault } from "@/lib/units/unit-number";
 import { uuidv7 } from "@/lib/uuid";
+import { isOutcomeOnly, keepOutcomeOnly } from "@/lib/visits/outcome-only";
 
 /* In the order the form shows them. */
 const FIELDS = [
@@ -55,6 +57,7 @@ export function RecordOnBehalfForm({
   const [unitNumber, setUnitNumber] = useState("");
   const [interestLevel, setInterestLevel] = useState<InterestLevel | null>(null);
   const [description, setDescription] = useState("");
+  const outcomeOnly = interestLevel !== null && isOutcomeOnly(interestLevel);
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [notSaved, setNotSaved] = useState<NotSaved | null>(null);
@@ -107,15 +110,17 @@ export function RecordOnBehalfForm({
     try {
       const visit = await apiFetch<RecordedVisit>("/visits", {
         method: "POST",
-        body: JSON.stringify({
-          id: uuidv7(),
-          blockId,
-          unitNumber: unit,
-          interestLevel,
-          description,
-          memberId,
-          clientCreatedAt: new Date().toISOString(),
-        }),
+        body: JSON.stringify(
+          keepOutcomeOnly({
+            id: uuidv7(),
+            blockId,
+            unitNumber: unit,
+            interestLevel,
+            description,
+            memberId,
+            clientCreatedAt: new Date().toISOString(),
+          }),
+        ),
       });
       onRecorded(visit, unit);
     } catch (error) {
@@ -217,20 +222,24 @@ export function RecordOnBehalfForm({
             />
           </div>
 
-          <div>
-            <label htmlFor="behalf-notes" className="mb-1 block text-body font-medium">
-              Notes
-            </label>
-            <textarea
-              id="behalf-notes"
-              rows={3}
-              value={description}
-              onChange={(event) => {
-                setDescription(event.target.value);
-              }}
-              className="field py-2"
-            />
-          </div>
+          <OutcomeOnlyNote show={outcomeOnly} typed={description.trim() !== ""} />
+
+          {outcomeOnly ? null : (
+            <div>
+              <label htmlFor="behalf-notes" className="mb-1 block text-body font-medium">
+                Notes
+              </label>
+              <textarea
+                id="behalf-notes"
+                rows={3}
+                value={description}
+                onChange={(event) => {
+                  setDescription(event.target.value);
+                }}
+                className="field py-2"
+              />
+            </div>
+          )}
 
           {/* Beside Save, out of its bar, as in the amend sheet (D-225-1):
               said atop the form, it was scrolled away from where Save is

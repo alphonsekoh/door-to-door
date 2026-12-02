@@ -87,7 +87,7 @@ describe("parseFilters", () => {
   });
 
   it("accepts every level the contract does know", () => {
-    for (const level of ["low", "medium", "high", "no_response"]) {
+    for (const level of ["low", "medium", "high", "no_response", "declined"]) {
       expect(parseFilters(new URLSearchParams(`interestLevel=${level}`)).interestLevel).toBe(level);
     }
   });

@@ -88,6 +88,44 @@ describe("RecordOnBehalfForm", () => {
     });
   });
 
+  it.each(["No response", "Declined"])(
+    "hides Notes for %s and sends none, whatever was typed first",
+    async (label) => {
+      const user = renderForm();
+      apiFetch.mockResolvedValue({});
+      await user.selectOptions(screen.getByLabelText("Recorded by"), "u1");
+      await user.type(screen.getByLabelText("Unit number"), "#05-123");
+      await user.type(screen.getByLabelText("Notes"), "Asked us to leave");
+      await user.click(screen.getByRole("radio", { name: label }));
+
+      expect(screen.queryByLabelText("Notes")).toBeNull();
+      const caption = document.querySelector("p[aria-live='polite']");
+      expect(caption).toHaveTextContent("Only the unit, the outcome and the date are saved.");
+      expect(caption).toHaveTextContent("The details you typed are not saved.");
+
+      await user.click(screen.getByRole("button", { name: "Save the record" }));
+      await waitFor(() => {
+        expect(apiFetch).toHaveBeenCalledWith("/visits", expect.anything());
+      });
+      const [, init] = apiFetch.mock.calls[0] as [string, RequestInit];
+      expect(JSON.parse(init.body as string)).toMatchObject({
+        interestLevel: label === "Declined" ? "declined" : "no_response",
+        description: "",
+        name: null,
+        contact: null,
+        religion: null,
+      });
+    },
+  );
+
+  it("brings Notes back on an answered level", async () => {
+    const user = renderForm();
+    await user.type(screen.getByLabelText("Notes"), "Keen");
+    await user.click(screen.getByRole("radio", { name: "Declined" }));
+    await user.click(screen.getByRole("radio", { name: "Low" }));
+    expect(screen.getByLabelText("Notes")).toHaveValue("Keen");
+  });
+
   it("normalises the unit the same way the field form does", async () => {
     // Otherwise "#5-9" and "#05-9" become two households at one door.
     const onRecorded = vi.fn();

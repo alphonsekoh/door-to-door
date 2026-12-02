@@ -46,6 +46,7 @@ import { WholeWords } from "@/components/ui/unit-number";
 
 const INTEREST_LABEL: Record<string, string> = {
   no_response: "No response",
+  declined: "Declined",
   low: "Low",
   medium: "Medium",
   high: "High",

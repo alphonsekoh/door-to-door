@@ -23,6 +23,7 @@ import {
   type Thread,
 } from "@/components/households/household-history";
 import { InterestPicker } from "@/components/ui/interest-picker";
+import { OutcomeOnlyNote } from "@/components/visits/outcome-only-note";
 import { NotSavedDialog } from "@/components/ui/not-saved-dialog";
 import { useSyncQueue } from "@/components/sync/sync-provider";
 import type {
@@ -56,6 +57,7 @@ import {
   historyLine,
 } from "@/lib/households/history-summary";
 import { useOnline } from "@/lib/hooks/use-online";
+import { isOutcomeOnly } from "@/lib/visits/outcome-only";
 import {
   type NotSaved,
   type NotSavedField,
@@ -135,6 +137,8 @@ type Saved = {
   visitId: string;
   householdId: string | null;
   unitNumber: string;
+  /* The outcome saved, which the Saved line's offer depends on. */
+  level: InterestLevel;
   /* What a note added after the save said, once one was. */
   noted: string | null;
   /* What the household offered before the form was cleared for the next
@@ -461,6 +465,11 @@ export function RecordVisitForm({
     historyPanel.current?.show();
   };
   const blocked = refused ? blockedMessage(errors) : null;
+  /* What a no-answer or declined visit does not keep (D-289-6). Typed text
+     stays in state only, and comes back on an answered level. */
+  const outcomeOnly = interestLevel !== null && isOutcomeOnly(interestLevel);
+  const typedDetails =
+    [name, contact, description].some((value) => value.trim() !== "") || religion !== "";
 
   const dirty =
     unitNumber.trim() !== suggested ||
@@ -547,6 +556,7 @@ export function RecordVisitForm({
           visitId: record.id,
           householdId: null,
           unitNumber: unit,
+          level: interestLevel,
           noted: null,
           action,
           owed,
@@ -576,6 +586,7 @@ export function RecordVisitForm({
         visitId: visit.id,
         householdId: visit.householdId,
         unitNumber: unit,
+        level: interestLevel,
         noted: null,
         action,
         owed,
@@ -665,7 +676,8 @@ export function RecordVisitForm({
   /* Only what the household offered: a door already listed, or waiting for
      review, gets nothing a second note would be refused for, nor does a door
      on the follow-up session's list, which has its follow-up. */
-  const offer = saved?.noted === null ? offerLabel(saved.action, saved.onSessionList) : null;
+  const offer =
+    saved?.noted === null ? offerLabel(saved.action, saved.onSessionList, saved.level) : null;
   const offerFor = (current: Saved, label: string) =>
     current.action.kind === "promote" ? (
       <PromoteButton
@@ -991,22 +1003,27 @@ export function RecordVisitForm({
         )}
       </div>
 
+      <OutcomeOnlyNote show={outcomeOnly} typed={typedDetails} />
+
       {/*
         Everything below is optional and hidden by default. A silent door needs
         none of it, and the two-tap path must not scroll past six empty fields.
+        None for a no-answer or declined visit, which keeps the outcome only.
       */}
-      <button
-        type="button"
-        onClick={() => {
-          setDetails((open) => !open);
-        }}
-        aria-expanded={details}
-        className="min-h-11 text-body font-medium btn-text"
-      >
-        {details ? "Hide details" : "Add details"}
-      </button>
+      {outcomeOnly ? null : (
+        <button
+          type="button"
+          onClick={() => {
+            setDetails((open) => !open);
+          }}
+          aria-expanded={details}
+          className="min-h-11 text-body font-medium btn-text"
+        >
+          {details ? "Hide details" : "Add details"}
+        </button>
+      )}
 
-      {details ? (
+      {details && !outcomeOnly ? (
         <div className="space-y-4">
           <div>
             <label htmlFor="name" className="mb-1 block text-body font-medium">

@@ -314,6 +314,11 @@ describe("previous visits", () => {
     expect(screen.getByText("No response")).toBeInTheDocument();
   });
 
+  it("labels a declined visit as Declined", () => {
+    render(<Panel over={{ visits: [visit({ interestLevel: "declined", description: "" })] }} />);
+    expect(screen.getByText("Declined")).toBeInTheDocument();
+  });
+
   it("names who recorded it", () => {
     render(<Panel />);
     const list = screen.getByRole("list", { name: "Timeline" });

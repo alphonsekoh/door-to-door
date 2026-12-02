@@ -12,6 +12,7 @@ const CHIPS: Record<InterestLevel, { label: string; className: string }> = {
   high: { label: "High", className: "border-interest-high bg-interest-high/20" },
   medium: { label: "Medium", className: "border-interest-medium bg-interest-medium/20" },
   low: { label: "Low", className: "border-interest-low bg-interest-low/20" },
+  declined: { label: "Declined", className: "border-interest-declined bg-interest-declined/15" },
   no_response: { label: "No answer", className: "border-interest-none bg-interest-none/15" },
 };
 

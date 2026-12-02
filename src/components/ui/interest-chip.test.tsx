@@ -9,6 +9,7 @@ describe("InterestChip", () => {
     ["medium", "Medium"],
     ["low", "Low"],
     ["no_response", "No answer"],
+    ["declined", "Declined"],
   ])("labels %s in words, not only in colour", (level, label) => {
     // The greyscale requirement: a stairwell, bright sun or colour blindness
     // must not be able to turn "High" into "Low".
