@@ -100,7 +100,7 @@ round 8, and they are in the PR #112 body too.
   place. Before, an overlay inside a `space-y-*` parent took its margin, and the End
   confirm stopped 20px short of the bottom. _Research:_ R-63. _Refined by D-111-57:_
   `ConfirmDialog` lives in `sheet.tsx`. _Refined by D-119-21:_ `Sheet` resets its body
-  to the top on open, after the focus scroll.
+  to the top on open, after the focus scroll. _Refined by D-283-7:_ a `presentation` prop and a motion band by width (bottom sheet, capped, centred dialog, right panel).
 - **D-111-14 · A closing sheet hands everything back as its exit starts.** In
   `useModal(onClose, initialFocus, active)`, when `active` turns false, focus returns,
   `inert` lifts and scrolling unlocks at once. The leaving copy is `inert` and
@@ -120,7 +120,7 @@ round 8, and they are in the PR #112 body too.
   and damping (`src/lib/sheet-motion.ts`).
   - Open and close: 1.0 / 0.42 s.
   - Settle back after a drag: 1.0 / 0.36 s, or 0.85 after a flick of 500 px/s or more.
-  - Dismissing drag: leaves on 1.0 / 0.42 s, starting at the release velocity.
+  - Dismissing drag: leaves on 1.0 / 0.42 s, starting at the release velocity. _Refined by D-283-7:_ the rise is the narrow band's; a dialog and a panel use the same spring on other keys.
 
   _Why:_ Motion drops the starting velocity of a spring defined by duration or bounce,
   which broke the handoff. _Research:_ R-61.
@@ -132,7 +132,7 @@ round 8, and they are in the PR #112 body too.
   - Release velocity is taken over the last 100 ms, measured back from the release.
   - A flick past ±500 px/s decides by its direction. Otherwise the sheet dismisses when
     its projected end (`project()`, 0.998) passes 40% of its height.
-  - Grabbed mid-flight, it continues from where it is.
+  - Grabbed mid-flight, it continues from where it is. _Refined by D-283-7:_ nothing drags from 1024px.
 
   Confirmations are not draggable. _Why:_ skill §2, §5, §6 and §9. Only the header
   starts a drag, so a sheet's own scroll is untouched, and a confirmation should take a
@@ -152,7 +152,7 @@ round 8, and they are in the PR #112 body too.
   - `blur(24px) saturate(180%)`, with the `-webkit-` prefix.
   - An SVG `feTurbulence` grain tile on `::before`, at opacity 0.12 in light and 0.08
     in dark.
-  - A lit top edge (an inset shadow) instead of a grey border.
+  - A lit top edge (an inset shadow) instead of a grey border. _Refined by D-283-5:_ the rail divides from the page with `border-r`.
 
   It is used on the nav, on the Save bar only while docked, and on a sheet's
   `SheetActions` over the sheet's own content. Sheets themselves are opaque over the
@@ -171,7 +171,7 @@ round 8, and they are in the PR #112 body too.
   the nav. _Research:_ R-63. _Refined by D-111-40:_ a stand-in puts Save in the first
   paint, and the marker is offset in CSS, not measured. _Refined by D-111-60:_ the bar is
   80px at every text size. _Refined by D-111-69:_ after a save the form's top is brought
-  back clear of it.
+  back clear of it. _Refined by D-283-6:_ edge to edge with the nav only where a bottom nav is drawn; from 1024px the bar sits on the screen's edge with its own lit edge and fills the home indicator itself (`dock-pb`).
 - **D-111-21 · The sync bar is pinned only while something is unsent.** As D-33-12
   intended, its row is still held one line high from the first paint. When quiet ("All
   visits sent"), it scrolls away with the page. A scroll-edge fade replaces its
@@ -275,7 +275,7 @@ round 8, and they are in the PR #112 body too.
   not `scroll-pb-24`. _Refined by D-196-5:_ a box drawn inside its label brings the whole
   tile (`wholeControl`). _Refined by D-214-9:_ a control in the `SheetActions` bar,
   always in view, is not scrolled to. _Extended by D-238-3:_ the record form brings its
-  own entry fields into view the same way.
+  own entry fields into view the same way. _Refined by D-283-7:_ a right panel is full height.
 - **D-111-32 · The E2E adds one describe block, "the phone's display settings",** in
   `record-visit.spec.ts`. It covers:
   - press on touch-down;
@@ -283,7 +283,7 @@ round 8, and they are in the PR #112 body too.
   - more contrast;
   - less transparency (Chromium only);
   - 200% and 53px text;
-  - the smallest text.
+  - the smallest text. _Refined by D-283-11:_ the sweeps also run in the three `@wide` projects.
 
   There is also a test that the sync sheet opens with no signal and no worker, plus
   assertions in existing specs. Because sheets now live on `<body>`, the keyboard E2E
@@ -333,7 +333,7 @@ round 8, and they are in the PR #112 body too.
   offline shell. _Refined by D-111-65:_ the chrome's own size, and the form after a save.
   _Excepted by D-181-6 (owner, 2026-11-15):_ the block screen's stand-in title may be
   cut under 12ch until the session answers. _Refined by D-196-28:_ a spill is measured
-  against the text's nearest non-inline box.
+  against the text's nearest non-inline box. _Refined by D-283-11:_ the sweep runs in every band.
 - **D-111-38 · Every per-session unit count reads "N visited".** The admin session
   detail's block card and the history card now match the home card; `admin-session.png`
   and `history.png` were retaken (D-38-14). Refines D-111-7. _Why:_ "N units" read as
@@ -402,7 +402,7 @@ round 8, and they are in the PR #112 body too.
   the limit. Refines D-32-13; D-32-12 is unchanged. _Why:_ at 32px on the iPhone profile
   it was 273px of a 664px screen, so with the nav it covered 60% of each screen, and on
   Account it covered the pinned Save. _Research:_ R-67. _Refined by D-111-58:_ a named
-  section, not an aside.
+  section, not an aside. _Refined by D-283-6:_ the floating banner's bottom padding fills the inset where no bottom nav is drawn.
 - **D-111-47 · `useReservedSpace` also re-measures on a `ResizeObserver`.** Refines
   D-32-20. _Why:_ a text-size change resizes a banner with no `resize` event.
   _Research:_ R-67.
@@ -425,7 +425,8 @@ and D-111-21; the owner rejected both (D-111-61).
 - **D-111-49 · On a short screen the block's tabs give their height to the form.** They
   take caption text in a control at least 44px tall, so "All units (N)" stays one line,
   with `mb-2` under them instead of `mb-5`. Save is not moved. _Why:_ at 28 to 32px the
-  unit field opened under the docked Save. _Research:_ R-71.
+  unit field opened under the docked Save. _Refined by D-287-2:_ the tabs are `px-1`
+  and equal widths; at 320px and 32px "All units (N)" may take two lines. _Research:_ R-71.
 - ~~**D-111-50 · Proposed: on a short screen the quiet sync row is not held.** "All
   visits sent" takes no height (`held-row`), though a screen reader still reads it, so
   the waiting bar's arrival pushes the form down. Conflicts with D-33-12 and D-111-21.
@@ -502,7 +503,7 @@ Fix rounds 8 and 9 (D-111-60 to D-111-69). D-111-60 and D-111-61 are the owner's
   13's screen and put the unit field under Save. _Research:_ R-74, R-75, R-76.
   _Extended by D-136-1 (owner, 2026-11-15):_ every sheet's `SheetActions`, whose note
   keeps the text size (D-136-2). _See R-202:_ the root's rem is the reader's only from
-  16 to 32px.
+  16 to 32px. _Refined by D-283-5:_ the sizes hold in the rail; "bottom" is only below 1024px.
 - **D-111-61 · D-33-12 stands as it is (owner).** The sync row is held from the first
   paint on every signed-in page at every size, and the waiting bar stays pinned while
   anything is unsent. D-111-50 and D-111-52 are rejected, and `held-row` and

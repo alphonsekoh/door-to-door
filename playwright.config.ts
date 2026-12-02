@@ -107,8 +107,37 @@ export default defineConfig({
    * differs most: service workers, storage and the install flow.
    */
   projects: [
-    { name: "mobile-chromium", use: { ...devices["Pixel 5"] } },
-    { name: "mobile-webkit", use: { ...devices["iPhone 13"] } },
+    {
+      name: "mobile-chromium",
+      testIgnore: /wide-screens\.spec\.ts/,
+      use: { ...devices["Pixel 5"] },
+    },
+    {
+      name: "mobile-webkit",
+      testIgnore: /wide-screens\.spec\.ts/,
+      use: { ...devices["iPhone 13"] },
+    },
+    /*
+     * The wider screens (D-283-11): an unfolded Galaxy Fold in the middle
+     * band, a desktop, and an iPad turned sideways. Each runs only the tests
+     * tagged @wide, so the suite stays thin; the phone projects are the
+     * ones that run everything.
+     */
+    {
+      name: "foldable-chromium",
+      grep: /@wide/,
+      use: { ...devices["Galaxy Z Fold 7"] },
+    },
+    {
+      name: "desktop-chromium",
+      grep: /@wide/,
+      use: { ...devices["Desktop Chrome"] },
+    },
+    {
+      name: "tablet-webkit",
+      grep: /@wide/,
+      use: { ...devices["iPad Pro 11 landscape"] },
+    },
   ],
 
   webServer: [

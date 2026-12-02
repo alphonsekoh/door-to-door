@@ -579,7 +579,9 @@ npm run test:e2e
 ```
 
 Playwright builds the app, serves the standalone output and drives it on two phone
-profiles, **Pixel 5 (Chromium)** and **iPhone 13 (WebKit)**. It creates and reseeds its
+profiles, **Pixel 5 (Chromium)** and **iPhone 13 (WebKit)**, and three wider ones (a
+Galaxy Z Fold 7 unfolded, a desktop, an iPad Pro 11 sideways) that run only the tests
+titled `@wide`. It creates and reseeds its
 own `door_to_door_e2e` database, so it never disturbs the integration suite. The specs in
 `e2e/` cover signing in and the role split, Google sign-in against a local stand-in
 (never the real Google), an admin ending a member's sign-ins, recording a visit (with and

@@ -13,15 +13,16 @@ function pngSize(file: string): { width: number; height: number } {
 describe("the web app manifest", () => {
   const m = manifest();
 
-  it("is installable as a standalone portrait app", () => {
+  it("is installable as a standalone app that turns with the screen", () => {
     expect(m).toMatchObject({
       id: "/",
       name: "Door to Door",
       start_url: "/",
       scope: "/",
       display: "standalone",
-      orientation: "portrait",
     });
+    // A fold or an iPad is used sideways (D-283-9).
+    expect(m).not.toHaveProperty("orientation");
     expect(m.theme_color).toBeTruthy();
     expect(m.background_color).toBeTruthy();
   });

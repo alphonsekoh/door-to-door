@@ -26,7 +26,7 @@ The screen used at a door.
 - **D-25-4 · Save is pinned above the bottom nav.** _Why:_ history pushed it below the fold.
   _Refined by D-111-20:_ `DockedActions`, glass only while pinned and meeting the nav edge
   to edge; `DockHost` holds it at the end of the block screen and the offline shell.
-  _Refined by D-111-40:_ Save is in the first paint, where it docks.
+  _Refined by D-111-40:_ Save is in the first paint, where it docks. _Refined by D-283-6:_ from 1024px there is no bottom nav; Save pins to the screen's bottom edge.
 - **D-25-5 · After saving, the next unit is suggested** (`#12-07` → `#12-08`), or
   nothing when the numbering is unrecognised. _Refined by D-111-69:_ the Saved line and
   the suggested unit are then scrolled into view, clear of the pinned chrome. _Refined

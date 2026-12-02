@@ -3416,3 +3416,43 @@ false`) on that date.
 - **Source:** issue #273's obligations list; the owner (2026-11-23). Not legal advice; the
   owner is the compliance reviewer.
 - **Used by:** D-273-2, D-273-16, D-279-19
+
+### R-265 · Safari 15.4 to 16.3 reads `:has()` but not range media queries
+
+- **Finding:** `:has()` shipped in Safari 15.4, media query range syntax (`width >= 64rem`)
+  in 16.4. So the rail offset (`:root:has(nav[data-primary-nav])`) works where a range
+  query would not, and the one JS band read uses the `min-width` form to agree with the
+  CSS (and Tailwind's compiled output, which is min-width).
+- **Source:** MDN browser-compatibility tables for `:has()` and range context media
+  queries. Read, not re-measured.
+- **Used by:** D-283-2
+
+### R-266 · Motion stops a value dropped from `animate`
+
+- **Finding:** when a component's `animate` target changes, Motion animates the keys in
+  the new target and stops any key the new one no longer names, leaving it where it was.
+  A sheet whose screen crossed 1024px mid-opening, with bands that animated different
+  keys, stayed pushed down or part transparent until closed (seen in Chromium and WebKit).
+  Naming x, y, scale and opacity in every band retargets cleanly.
+- **Source:** measured on the PR's branch, verifier round 1 (finding 1), and the fix
+  checked by `sheet-band-flip.test.tsx` and the E2E "a screen crossing 1024px".
+- **Used by:** D-283-7
+
+### R-267 · `scrollbar-gutter: stable` leaves an undimmed strip beside an open sheet
+
+- **Finding:** reserving the gutter on the root, to stop the centred column shifting
+  when a sheet's scroll lock hides a classic scrollbar, left a roughly 15px strip beside
+  every open sheet that the scrim does not cover. It was removed; the shift stays a
+  known limit.
+- **Source:** tried on the PR's branch (fix round 2). Not re-measured since.
+- **Used by:** D-283-3 (known limits in `docs/tasks/283-wide-screens.md`)
+
+### R-264 · `useSyncExternalStore` re-checks the store in the passive phase
+
+- **Finding:** React attaches `subscribe` and re-checks `getSnapshot` in a passive effect
+  (`updateStoreInstance`), so a store change before the subscribe is drawn late, not lost.
+  A `SyncLane` update runs pending passive effects first (`performSyncWorkOnRoot`).
+- **Source:** react-dom 19.3.1 development build, `react-dom-client.development.js`,
+  around lines 8620 and 20677. Read, not re-measured; the 1-in-32 failure under load is
+  #216's own evidence.
+- **Used by:** D-216-1, D-216-3

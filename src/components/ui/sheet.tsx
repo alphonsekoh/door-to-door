@@ -25,18 +25,19 @@ import { createPortal } from "react-dom";
 import {
   DRAG_THRESHOLD,
   FADE,
-  SHEET_SPRING,
   type Sample,
   releaseVelocity,
   resist,
   scrimOpacity,
   settleSpring,
   shouldDismiss,
-  throwSpring,
   toPx,
+  travelFor,
   unresist,
+  type Presentation,
 } from "@/lib/session/sheet-motion";
 import { useModal } from "@/lib/hooks/use-modal";
+import { useWideScreen } from "@/lib/hooks/use-wide-screen";
 import { wholeControl } from "@/lib/whole-control";
 
 /*
@@ -67,6 +68,25 @@ import { wholeControl } from "@/lib/whole-control";
 const OVERLAY = {
   sheet: "fixed inset-0 z-50 flex flex-col justify-end",
   dialog: "fixed inset-0 z-60 flex flex-col justify-end",
+} as const;
+
+/*
+ * Where the panel sits by band (D-283-7): under sm the foot of the screen;
+ * from sm a capped column, centred; from lg a centred dialog, or for a panel
+ * the full-height right-hand edge. Whole literals, so Tailwind sees each.
+ */
+const PLACE = {
+  sheet: "sm:items-center lg:justify-center lg:p-6",
+  panel: "sm:items-center lg:flex-row lg:items-stretch lg:justify-end lg:p-0",
+} as const;
+
+const FRAME = {
+  sheet:
+    "w-full rounded-t-2xl border-t sm:max-w-sheet sm:border-x lg:rounded-2xl lg:border lg:shadow-dialog",
+  dialog:
+    "w-full rounded-t-2xl border-t sm:max-w-sheet sm:border-x lg:max-w-dialog lg:rounded-2xl lg:border lg:shadow-dialog",
+  panel:
+    "w-full rounded-t-2xl border-t sm:max-w-sheet sm:border-x lg:h-dvh lg:max-h-dvh lg:max-w-panel lg:rounded-none lg:border-y-0 lg:border-r-0 lg:border-l lg:pt-[env(safe-area-inset-top)] lg:shadow-panel",
 } as const;
 
 /* `origin` is where the sheet was when the drag began: px, or mid-entrance
@@ -104,6 +124,9 @@ type SheetProps = {
   /* Drag the handle down to dismiss. Off for confirmations, which should
      take a deliberate answer. */
   draggable?: boolean;
+  /* "panel" is a full-height panel at the right edge from lg, for what is
+     read beside the screen rather than answered (D-283-7). */
+  presentation?: Presentation;
   /* Set while the sheet holds typed work that is not saved. A drag down then
      meets resistance and springs back, and it or a tap on the backdrop asks
      before anything is thrown away, as iOS does. Cancel is a deliberate
@@ -125,12 +148,20 @@ export function Sheet({
   initialFocus,
   returnFocus,
   draggable = true,
+  presentation = "sheet",
   discard,
   bodyClassName = "",
   children,
 }: SheetProps) {
   const present = useIsPresent();
   const reduce = useReducedMotion() === true;
+  const wide = useWideScreen();
+  /* How it moves is fixed for the opening: a window resized across lg
+     mid-flight would otherwise swap the animation under a sheet half in,
+     and Motion stops the values the new one drops. The drag reads the live
+     width, and so does the exit (see `band`): a sheet leaves as the screen
+     now draws it, since a throw or a dialog's fade is judged by that. */
+  const [motionWide] = useState(wide);
   const { overlay, panel } = useModal(onClose, initialFocus, present, returnFocus);
   const body = useRef<HTMLDivElement>(null);
   /* Opens at its top, after the modal has focused it. Focus on an alert's
@@ -151,7 +182,7 @@ export function Sheet({
   /* Nothing stops until the touch is known to be a drag: a tap that stopped
      the rise or a settle would leave the sheet resting partway. */
   function grab(event: ReactPointerEvent<HTMLElement>): void {
-    if (!draggable || !event.isPrimary) return;
+    if (!draggable || wide || !event.isPrimary) return;
     gesture.current = {
       id: event.pointerId,
       from: event.clientY,
@@ -222,29 +253,27 @@ export function Sheet({
     setAsking(discard);
   }
 
-  const travel = reduce
-    ? { initial: { opacity: 0 }, animate: { opacity: 1 }, exit: { opacity: 0 }, transition: FADE }
-    : {
-        initial: { y: "100%" },
-        animate: { y: 0 },
-        exit:
-          thrown === null
-            ? { y: "100%" }
-            : { y: thrown.to, transition: throwSpring(thrown.velocity) },
-        transition: SHEET_SPRING,
-      };
+  const band = present ? motionWide : wide;
+  const travel = travelFor({ wide: band, presentation, reduce, thrown });
 
-  /* With motion, the scrim follows the sheet's travel; reduced, the two
-     cross-fade together instead. */
-  const fade = reduce
-    ? { initial: { opacity: 0 }, animate: { opacity: 1 }, exit: { opacity: 0 }, transition: FADE }
-    : {};
+  /* With motion, the scrim follows the sheet's travel below lg, so it rests
+     at 1 there; reduced, or from lg where nothing drags, the two cross-fade
+     together instead. The keys are the same at every band (see travelFor). */
+  const fade =
+    reduce || band
+      ? {
+          initial: { opacity: 0 },
+          animate: { opacity: 1 },
+          exit: { opacity: 0 },
+          transition: FADE,
+        }
+      : { initial: { opacity: 1 }, animate: { opacity: 1 }, exit: { opacity: 1 } };
 
   const sheet = createPortal(
     <LazyMotion features={domAnimation} strict>
       <div
         ref={overlay}
-        className={OVERLAY[layer]}
+        className={`${OVERLAY[layer]} ${PLACE[presentation]}`}
         data-state={present ? "open" : "closed"}
         inert={!present}
         aria-hidden={present ? undefined : true}
@@ -273,6 +302,7 @@ export function Sheet({
           aria-modal="true"
           aria-label={label}
           aria-describedby={describedBy}
+          data-presentation={presentation}
           onPointerMove={move}
           onPointerUp={(event) => {
             release(event, false);
@@ -282,17 +312,17 @@ export function Sheet({
           }}
           style={{ y }}
           {...travel}
-          className="relative flex max-h-[85dvh] flex-col rounded-t-2xl border-t border-border bg-background shadow-[0_-0.5rem_2rem_rgb(0_0_0/0.18)] transition-none focus:outline-none"
+          className={`relative flex max-h-[85dvh] flex-col border-border bg-background shadow-sheet transition-none focus:outline-none ${FRAME[presentation === "panel" ? "panel" : layer]}`}
         >
           {draggable || title !== undefined ? (
             <div
               onPointerDown={grab}
-              className={`shrink-0 px-4 ${draggable ? "touch-none" : "pt-4"}`}
+              className={`shrink-0 px-4 ${draggable ? "touch-none lg:touch-auto lg:pt-4" : "pt-4"}`}
             >
               {draggable ? (
                 <div
                   aria-hidden="true"
-                  className="mx-auto my-2 h-1.5 w-10 rounded-full bg-border-strong/60"
+                  className="mx-auto my-2 h-1.5 w-10 rounded-full bg-border-strong/60 lg:hidden"
                 />
               ) : null}
               {/* At large text Cancel drops under the title rather than
@@ -331,7 +361,7 @@ export function Sheet({
               if (event.target.closest("[data-sheet-actions]") !== null) return;
               wholeControl(event.target).scrollIntoView({ block: "nearest" });
             }}
-            className={`min-h-0 flex-1 scroll-pt-2 scroll-clear-sheet-actions overflow-y-auto overscroll-contain px-4 inset-safe-bottom ${bodyClassName}`}
+            className={`min-h-0 flex-1 scroll-pt-2 scroll-clear-sheet-actions overflow-y-auto overscroll-contain px-4 inset-safe-bottom ${presentation === "panel" ? "" : "lg:pb-0"} ${bodyClassName}`}
           >
             {children}
           </div>

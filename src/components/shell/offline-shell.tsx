@@ -178,9 +178,11 @@ export function OfflineShell({
     shellState.enter();
     const root = document.documentElement.style;
     root.setProperty("--nav-height", "0px");
+    root.setProperty("--nav-inset", "0px");
     return () => {
       shellState.leave();
       root.removeProperty("--nav-height");
+      root.removeProperty("--nav-inset");
     };
   }, []);
 
@@ -213,9 +215,21 @@ export function OfflineShell({
   useLayoutEffect(() => {
     window.scrollTo(0, 0);
   }, [pickedId]);
+  /* Nor is the new screen announced, as a route change's title is online:
+     the title stays "Offline". Focus on the heading reads it out, on the way
+     in and on the way back, but not as the shell first opens. A passive
+     effect, not a layout one: leaving through "Leave" closes
+     the dialog in this same commit, and the dialog holds the page inert
+     until its own passive clean-up, which runs before this effect does. */
+  const heading = useRef<HTMLHeadingElement>(null);
+  const shownId = useRef<string | null>(null);
+  useEffect(() => {
+    if (shownId.current !== pickedId) heading.current?.focus({ preventScroll: true });
+    shownId.current = pickedId;
+  }, [pickedId]);
 
   return (
-    <DockHost className="space-y-5">
+    <DockHost className="space-y-compact">
       {/*
         Once a block is open it is the title, inline with the way back to the
         blocks, as the online recording screen is: with the page's own title
@@ -223,7 +237,7 @@ export function OfflineShell({
         at large text.
       */}
       {picked === undefined ? (
-        <PageHeader title="Offline" />
+        <PageHeader title="Offline" titleRef={heading} />
       ) : (
         <PageHeader
           title={`Blk ${picked.block.name}`}
@@ -236,6 +250,7 @@ export function OfflineShell({
               });
             },
           }}
+          titleRef={heading}
           inline
         />
       )}
