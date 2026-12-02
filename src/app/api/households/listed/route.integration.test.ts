@@ -9,6 +9,7 @@ vi.mock("@/auth", () => ({ auth }));
 
 const { GET } = await import("./route");
 const { listHouseholdsOnFollowUpList } = await import("@/server/follow-ups/listed-households");
+const { eraseHousehold } = await import("@/server/privacy/erasure");
 const sessions = await import("@/app/api/sessions/route");
 
 /*
@@ -36,7 +37,9 @@ const SUGGESTED = "d2832832-0000-4000-8004-000000000005";
 const RESOLVED = "d2832832-0000-4000-8004-000000000006";
 const REMOVED = "d2832832-0000-4000-8004-000000000007";
 const NO_NOTE = "d2832832-0000-4000-8004-000000000008";
-const OFF_LIST = [SUGGESTED, RESOLVED, REMOVED, NO_NOTE];
+/* Had a listed note until its unit's records were erased (D-279-1). */
+const ERASED = "d2832832-0000-4000-8004-000000000009";
+const OFF_LIST = [SUGGESTED, RESOLVED, REMOVED, NO_NOTE, ERASED];
 
 const asAdmin = () => auth.mockImplementation(() => signedInAs(pool, { id: ADMIN, role: "admin" }));
 const asMember = () =>
@@ -108,6 +111,15 @@ beforeEach(async () => {
       ($7,$8,'listed','Removed', null, now(), null)`,
     [ELEVEN_02, ELEVEN_10, TWELVE_ELM, TWELVE_OAK, SUGGESTED, RESOLVED, REMOVED, ADMIN, ALICE],
   );
+  await pool.query(
+    `INSERT INTO households (id, block_id, unit_number, name) VALUES ($1,$2,'#07-01','Mr Tan')`,
+    [ERASED, BLOCK_11],
+  );
+  await pool.query(
+    `INSERT INTO follow_ups (household_id, author_id, status, note) VALUES ($1,$2,'listed','Call back')`,
+    [ERASED, ADMIN],
+  );
+  await eraseHousehold(drizzle(pool, { schema }) as unknown as Database, ERASED, new Date());
   vi.clearAllMocks();
 });
 
