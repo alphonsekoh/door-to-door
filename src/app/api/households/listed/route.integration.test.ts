@@ -279,8 +279,9 @@ describe("a note resolved between the page and its notes", () => {
         return (...args: unknown[]) => {
           const builder = Reflect.apply(value, target, args) as object;
           selects += 1;
-          /* The third select is the notes': after the page and the total. */
-          return selects === 3
+          /* The fourth select is the notes': after the owed-households
+             subquery, the page and the total. */
+          return selects === 4
             ? pausedBefore(builder, () =>
                 pool.query(`update follow_ups set done_at = now() where household_id = $1`, [
                   ELEVEN_10,
@@ -291,7 +292,7 @@ describe("a note resolved between the page and its notes", () => {
       },
     });
     const { rows } = await listHouseholdsOnFollowUpList(racing, { limit: 100, offset: 0 });
-    expect(selects).toBeGreaterThanOrEqual(3);
+    expect(selects).toBeGreaterThanOrEqual(4);
     expect(rows.map((row) => row.household.id)).toEqual([ELEVEN_02, TWELVE_ELM, TWELVE_OAK]);
     expect(rows.every((row) => row.notes.length > 0)).toBe(true);
   });

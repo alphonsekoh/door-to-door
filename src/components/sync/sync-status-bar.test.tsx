@@ -69,6 +69,7 @@ describe("SyncStatusBar", () => {
     // The bar's own box, at the 16px base whatever the text size.
     expect(row).toHaveClass("chrome-size", "min-h-11", "mb-3");
     expect(row).not.toHaveClass("sync-pinned");
+    expect(row).not.toHaveAttribute("data-sync-pinned");
   });
 
   it("is not on a public page, where nobody is signed in", () => {
@@ -103,6 +104,8 @@ describe("SyncStatusBar", () => {
     const bar = screen.getByRole("button", { name: /2 waiting to send/ });
     // Pinned, in the same box as the row held for it.
     expect(bar).toHaveClass("sync-pinned", "chrome-size", "min-h-11", "mb-3");
+    // What the planner's sticky header reads, to sit under it.
+    expect(bar).toHaveAttribute("data-sync-pinned");
     // Separated by a fade once content scrolls under it, not a hard rule.
     expect(bar).toHaveClass("scroll-edge");
     expect(bar).not.toHaveClass("border-b");

@@ -127,17 +127,25 @@ vi.mock("@/components/households/household-history-sheet", () => ({
     door,
     onClose,
     onChanged,
+    returnFocus,
   }: {
     householdId: string;
     door: string;
     onClose: () => void;
     onChanged: () => void;
+    returnFocus: { current: HTMLElement | null };
   }) => (
     <div role="dialog" aria-label={`History of ${door}`} data-household={householdId}>
       <button type="button" onClick={onChanged}>
         Change
       </button>
-      <button type="button" onClick={onClose}>
+      <button
+        type="button"
+        onClick={() => {
+          onClose();
+          returnFocus.current?.focus();
+        }}
+      >
         Close panel
       </button>
     </div>
@@ -462,10 +470,10 @@ describe("creating a follow-up session", () => {
     expect(picker().queryByRole("checkbox", { name: "Blk 125 · #01-01" })).toBeNull();
   });
 
-  /* The list is read again without being cleared, so Create draft is enabled
-     at once; focus, dropped by the press, comes back when the read lands
-     (#221). Both are held, as real ones are (D-208-6). */
-  it("gives focus back to Create draft once the list is read again after a household left it", async () => {
+  /* The list is read again without being cleared, but Create draft waits for
+     it, and focus, dropped by the press, comes back to it once the read lands
+     (#221, D-221-15). Both are held, as real ones are (D-208-6). */
+  it("keeps Create draft disabled while the list is read again, then gives focus back once", async () => {
     let reread: (value: unknown) => void = () => undefined;
     let refuse: (reason: unknown) => void = () => undefined;
     server({
@@ -489,16 +497,28 @@ describe("creating a follow-up session", () => {
     const { scrolled, focusAtScroll } = watchScrolls();
     refuse(leftTheList());
     const alert = await screen.findByRole("alert");
-    expect(button).toBeEnabled();
+    expect(button).toBeDisabled();
+    expect(button).toHaveAccessibleDescription("Loading the follow-up list…");
+    // The rows stay mounted, so a sort, a filter and an open panel survive.
+    expect(picker().getByRole("status")).toHaveTextContent("3 of 3 households ticked");
     expect(document.body).toHaveFocus();
     const actions = alert.parentElement;
     expect(scrolled.mock.contexts).toEqual([actions]);
 
+    // Neither a press nor Enter in the name can send it again meanwhile.
+    await user.click(button);
+    await user.type(screen.getByLabelText("Name this session"), "{Enter}");
+    expect(creates()).toHaveLength(1);
+    // Typing took focus to the name; the page is where it falls once that is let go.
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+
+    const focusing = vi.spyOn(button, "focus");
     reread(page(LIST.filter((note) => note.householdId !== "h2")));
     await waitFor(() => {
       expect(button).toBeEnabled();
     });
     expect(button).toHaveFocus();
+    expect(focusing).toHaveBeenCalledTimes(1);
     expect(alert).not.toHaveFocus();
     expect(picker().getByRole("status")).toHaveTextContent("2 of 2 households ticked");
     /* The households came back above Create draft, so its failure is
@@ -507,10 +527,15 @@ describe("creating a follow-up session", () => {
     expect(focusAtScroll).toEqual([document.body, button]);
   });
 
-  it("keeps the list, and gives focus back, when it cannot be read again after a household left it", async () => {
+  it("keeps Create draft disabled, with Try again, when the list cannot be read again", async () => {
     let refuse: (reason: unknown) => void = () => undefined;
+    let again: () => Promise<unknown> = () => Promise.reject(new TypeError("offline"));
+    let reads = 0;
     server({
-      list: rereadList(() => Promise.reject(new TypeError("offline"))),
+      list: () => {
+        reads += 1;
+        return reads === 1 ? Promise.resolve(page(LIST)) : again();
+      },
       create: () =>
         new Promise((_, reject) => {
           refuse = reject;
@@ -524,11 +549,43 @@ describe("creating a follow-up session", () => {
 
     refuse(leftTheList());
     expect(await screen.findByRole("alert")).toHaveTextContent("no longer on the follow-up list");
-    await waitFor(() => {
-      expect(button).toHaveFocus();
-    });
+    const retry = await screen.findByRole("button", { name: "Try again" });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAccessibleDescription("Could not load the follow-up list.");
+    // The rows are still there, and focus has nowhere to go but the page.
     expect(picker().getByRole("status")).toHaveTextContent("3 of 3 households ticked");
+    expect(document.body).toHaveFocus();
+
+    again = () => Promise.resolve(page(LIST.filter((note) => note.householdId !== "h2")));
+    await user.click(retry);
+    await waitFor(() => {
+      expect(button).toBeEnabled();
+    });
+    expect(button).toHaveFocus();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(picker().getByRole("status")).toHaveTextContent("2 of 2 households ticked");
+  });
+
+  it("lets a read after a change in the history panel clear a re-read that failed", async () => {
+    let again: () => Promise<unknown> = () => Promise.reject(new TypeError("offline"));
+    let reads = 0;
+    server({
+      list: () => {
+        reads += 1;
+        return reads === 1 ? Promise.resolve(page(LIST)) : again();
+      },
+      create: () => Promise.reject(leftTheList()),
+    });
+    const user = await followUp();
+    await user.click(create());
+    await screen.findByRole("button", { name: "Try again" });
+
+    again = () => Promise.resolve(page(LIST));
+    await user.click(picker().getByRole("button", { name: "History for Blk 123 · #05-123" }));
+    await user.click(await screen.findByRole("button", { name: "Change" }));
+    await waitFor(() => {
+      expect(create()).toBeEnabled();
+    });
   });
 
   it("keeps the sort and the filters when a household left the list", async () => {
@@ -599,7 +656,7 @@ describe("planning a follow-up session", () => {
   it("keeps Create draft in the same block as the summary, so both stay in view together", async () => {
     await followUp();
     const summary = screen.getByText("Visiting 3 of 3 households");
-    expect(summary.closest(".lg\\:sticky")).toContainElement(create());
+    expect(summary.closest(".planner\\:sticky")).toContainElement(create());
   });
 
   it("does not sum up a door-to-door session, which picks nothing", async () => {
@@ -678,5 +735,29 @@ describe("planning a follow-up session", () => {
     expect(picker().getByRole("status")).toHaveTextContent("3 of 3 households ticked");
     expect(create()).toBeEnabled();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("hands focus to the picker when the panel closes on a household that has left the list", async () => {
+    server({
+      list: rereadList(() =>
+        Promise.resolve(page(LIST.filter((note) => note.householdId !== "h2"))),
+      ),
+    });
+    const user = await followUp();
+    await user.click(picker().getByRole("button", { name: "History for Blk 125 · #01-01" }));
+    await user.click(screen.getByRole("button", { name: "Change" }));
+    await waitFor(() => {
+      expect(picker().queryByRole("button", { name: "History for Blk 125 · #01-01" })).toBeNull();
+    });
+
+    await user.click(screen.getByRole("button", { name: "Close panel" }));
+    expect(screen.getByRole("group", { name: "Households to visit" })).toHaveFocus();
+  });
+
+  it("leaves focus to the panel's own return while the household is still listed", async () => {
+    const user = await followUp();
+    await user.click(picker().getByRole("button", { name: "History for Blk 125 · #01-01" }));
+    await user.click(screen.getByRole("button", { name: "Close panel" }));
+    expect(screen.getByRole("group", { name: "Households to visit" })).not.toHaveFocus();
   });
 });

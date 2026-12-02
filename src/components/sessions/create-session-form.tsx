@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { startTransition, useRef, useState } from "react";
+import { startTransition, useEffect, useRef, useState } from "react";
 import { HouseholdHistorySheet } from "@/components/households/household-history-sheet";
 import { HouseholdPicker } from "@/components/sessions/household-picker";
 import { PickedSummary } from "@/components/sessions/picked-summary";
@@ -44,14 +44,22 @@ export function CreateSessionForm({ onCreated }: { onCreated: (session: OutingSe
   const [unticked, setUnticked] = useState<ReadonlySet<string>>(new Set());
   /* The household whose history is open beside the planner. */
   const [viewing, setViewing] = useState<PlanRow | null>(null);
+  /* Where focus goes when the panel closes on a household that has left the
+     list, so its History button is gone: the picker, not the page's body. The
+     panel's own return to the button that opened it is used otherwise. */
+  const pickerRef = useRef<HTMLFieldSetElement>(null);
+  const returnTo = useRef<HTMLElement | null>(null);
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   /* A retry and a reload after a refusal can overlap; the newest answer wins. */
   const generation = useRef(0);
   /* Create draft is disabled while it saves, and after a refusal that reads
-     the list again until that lands. The refusal gives focus back then, if
-     the list leaves the button enabled: a disabled one cannot take it. */
+     the list again until that lands. Focus goes back to it then, not before:
+     a disabled button cannot take it. */
   const { notePress, refused } = useRefusalFocus();
+  /* After a refusal for a household that left the list: Create draft waits
+     for the list to be read again, with the rows still on screen (D-221-15). */
+  const [rereading, setRereading] = useState<"reading" | "failed" | null>(null);
   /* Counts the lists read again after a refusal, as each is drawn: the
      households come back above Create draft and push its failure down, so
      it is brought into view again, as on Sessions (D-226-4). */
@@ -64,11 +72,11 @@ export function CreateSessionForm({ onCreated }: { onCreated: (session: OutingSe
      typed (#171). A transition is drawn after the event. A refusal that waited
      for it is drawn inside it, or it would meet a button still disabled
      (D-221-6). */
-  /* `quiet` reads again without clearing the list, so what an admin has
-     sorted, filtered and has open stays as it is (D-283-18). */
-  async function loadList({ afterRefusal = false, quiet = false } = {}): Promise<void> {
+  /* "quiet" and "refusal" read again without clearing the list, so what an
+     admin has sorted, filtered and has open stays as it is (D-283-18). */
+  async function loadList(mode: "initial" | "quiet" | "refusal" = "initial"): Promise<void> {
     const mine = ++generation.current;
-    if (!quiet) setListed({ load: "loading" });
+    if (mode === "initial") setListed({ load: "loading" });
     let answer: Listed;
     try {
       answer = { load: "ready", rows: toPlanRows(await loadAllListedHouseholds(), new Date()) };
@@ -76,26 +84,51 @@ export function CreateSessionForm({ onCreated }: { onCreated: (session: OutingSe
       answer = { load: "error" };
     }
     if (mine !== generation.current) return;
-    /* A quiet read that fails keeps what is shown, and the refused press still
-       gets its focus back. */
-    if (quiet && answer.load === "error") {
-      if (afterRefusal) refused();
+    if (mode === "initial") {
+      startTransition(() => {
+        setListed(answer);
+      });
+      return;
+    }
+    /* A read that fails keeps what is shown; after a refusal Create draft
+       stays disabled with a Try again (D-221-15). */
+    if (answer.load === "error") {
+      setRereading((now) => (now === "reading" ? "failed" : now));
       return;
     }
     startTransition(() => {
       setListed(answer);
-      if (afterRefusal) {
+      setRereading(null);
+      if (mode === "refusal") {
         setReread((count) => count + 1);
         refused();
       }
     });
   }
 
+  function rereadAfterRefusal(): void {
+    setRereading("reading");
+    void loadList("refusal");
+  }
+
+  const stillListed =
+    viewing !== null && listed.load === "ready"
+      ? listed.rows.some((row) => row.householdId === viewing.householdId)
+      : true;
+  useEffect(() => {
+    returnTo.current = stillListed ? null : pickerRef.current;
+  }, [stillListed]);
+
   const rows = listed.load === "ready" ? listed.rows : [];
   const available = rows.map((row) => row.householdId);
   const ticked = new Set(available.filter((id) => !unticked.has(id)));
   const listEmpty = listed.load === "ready" && available.length === 0;
-  const blocker = createBlocker(kind, listed.load, available.length, ticked.size);
+  const blocker =
+    rereading === "reading"
+      ? "Loading the follow-up list…"
+      : rereading === "failed"
+        ? "Could not load the follow-up list."
+        : createBlocker(kind, listed.load, available.length, ticked.size);
   /* From lg the follow-up kind is the planner: the list beside the session
      being built. Anything else stays one column (D-283-16). */
   const planning = kind === "follow_up" && listed.load === "ready" && !listEmpty;
@@ -121,14 +154,16 @@ export function CreateSessionForm({ onCreated }: { onCreated: (session: OutingSe
       setTitle("");
       setKind("regular");
       setUnticked(new Set());
+      setRereading(null);
       setOpen(false);
       onCreated(session);
     } catch (error) {
       setFailure(failureLine(error, "Could not create the session."));
       /* A household left the list since it was read: read it again, keeping
-         what was unticked, and the sort and filters (D-283-18). */
+         what was unticked, and the sort and filters (D-283-18). Focus is
+         given back when that lands. */
       if (error instanceof ApiRequestError && error.code === "not_on_follow_up_list") {
-        void loadList({ afterRefusal: true, quiet: true });
+        rereadAfterRefusal();
       } else {
         refused();
       }
@@ -143,6 +178,7 @@ export function CreateSessionForm({ onCreated }: { onCreated: (session: OutingSe
         type="button"
         onClick={() => {
           setOpen(true);
+          setRereading(null);
           void loadList();
         }}
         className="min-h-12 w-full btn-secondary rounded-xl text-body font-medium lg:w-auto lg:px-6"
@@ -153,174 +189,185 @@ export function CreateSessionForm({ onCreated }: { onCreated: (session: OutingSe
   }
 
   return (
-    <form
-      onSubmit={(event) => {
-        event.preventDefault();
-        void save();
-      }}
-      noValidate
-      className={`rounded-xl border border-border bg-surface p-4 ${
-        planning
-          ? "lg:grid lg:grid-cols-[minmax(0,1fr)_var(--container-plan-pane)] lg:gap-x-6"
-          : "lg:max-w-sheet"
-      }`}
-    >
-      <div className={planning ? "lg:col-start-2 lg:row-start-1" : ""}>
-        <fieldset>
-          <legend className="mb-1 text-body font-medium">What kind of session?</legend>
-          {/* Cards stack, so a long hint reflows at large text rather than
+    <div className="@container/plan">
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          void save();
+        }}
+        noValidate
+        className={`rounded-xl border border-border bg-surface p-4 ${
+          planning
+            ? "planner:grid planner:grid-cols-[minmax(0,1fr)_var(--container-plan-pane)] planner:grid-rows-[auto_1fr] planner:gap-x-6"
+            : "lg:max-w-sheet"
+        }`}
+      >
+        <div className={planning ? "planner:col-start-2 planner:row-start-1" : ""}>
+          <fieldset>
+            <legend className="mb-1 text-body font-medium">What kind of session?</legend>
+            {/* Cards stack, so a long hint reflows at large text rather than
             squeezing its neighbour (D-111-25). */}
-          <div className="space-y-2">
-            {SESSION_KINDS.map((option) => {
-              const on = option.value === kind;
-              return (
-                /* The words drop under the radio once they would have under
+            <div className="space-y-2">
+              {SESSION_KINDS.map((option) => {
+                const on = option.value === kind;
+                return (
+                  /* The words drop under the radio once they would have under
                  12ch beside it: at the largest text "Door-to-door" was set
                  a word a line (D-111-35). */
-                <label
-                  key={option.value}
-                  className={`flex min-h-11 cursor-pointer flex-wrap gap-x-3 gap-y-1 rounded-lg border p-3 ${
-                    on ? "border-primary bg-primary/10" : "border-border-strong"
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="session-kind"
-                    value={option.value}
-                    checked={on}
-                    onChange={() => {
-                      setKind(option.value);
-                    }}
-                    className="mt-1 size-5 shrink-0 accent-primary"
-                  />
-                  <span className="min-w-0 flex-[1_1_12ch]">
-                    <span className="block text-body font-semibold">{option.label}</span>
-                    <span className="block text-caption text-foreground-muted">
-                      {option.value === "follow_up" && listEmpty ? EMPTY_LIST : option.hint}
+                  <label
+                    key={option.value}
+                    className={`flex min-h-11 cursor-pointer flex-wrap gap-x-3 gap-y-1 rounded-lg border p-3 ${
+                      on ? "border-primary bg-primary/10" : "border-border-strong"
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="session-kind"
+                      value={option.value}
+                      checked={on}
+                      onChange={() => {
+                        setKind(option.value);
+                      }}
+                      className="mt-1 size-5 shrink-0 accent-primary"
+                    />
+                    <span className="min-w-0 flex-[1_1_12ch]">
+                      <span className="block text-body font-semibold">{option.label}</span>
+                      <span className="block text-caption text-foreground-muted">
+                        {option.value === "follow_up" && listEmpty ? EMPTY_LIST : option.hint}
+                      </span>
                     </span>
-                  </span>
-                </label>
-              );
-            })}
-          </div>
-          {/* Outside the card, so a tap on it opens the list rather than
+                  </label>
+                );
+              })}
+            </div>
+            {/* Outside the card, so a tap on it opens the list rather than
             choosing the kind. */}
-          {listEmpty ? (
-            <Link
-              href="/admin/follow-ups?tab=list"
-              className="mt-1 inline-flex min-h-11 items-center text-body font-medium btn-text"
-            >
-              Open the follow-up list
-            </Link>
-          ) : null}
-          <p className="mt-1 text-caption text-foreground-muted">
-            You can&apos;t change this later.
-          </p>
-        </fieldset>
+            {listEmpty ? (
+              <Link
+                href="/admin/follow-ups?tab=list"
+                className="mt-1 inline-flex min-h-11 items-center text-body font-medium btn-text"
+              >
+                Open the follow-up list
+              </Link>
+            ) : null}
+            <p className="mt-1 text-caption text-foreground-muted">
+              You can&apos;t change this later.
+            </p>
+          </fieldset>
 
-        <label htmlFor="session-title" className="mt-4 mb-1 block text-body font-medium">
-          Name this session
-        </label>
-        <input
-          id="session-title"
-          value={title}
-          onChange={(event) => {
-            setTitle(event.target.value);
-          }}
-          placeholder={PLACEHOLDER[kind]}
-          className="min-h-12 field"
-        />
-      </div>
-
-      {planning ? (
-        <fieldset className="mt-4 min-w-0 lg:col-start-1 lg:row-span-2 lg:row-start-1 lg:mt-0">
-          <legend className="mb-1 text-body font-medium">Households to visit</legend>
-          <p className="mb-2 text-caption text-foreground-muted">
-            Everything on the follow-up list is ticked. Untick any you won&apos;t visit in this
-            session.
-          </p>
-          <HouseholdPicker
-            rows={rows}
-            ticked={ticked}
-            onChange={(next) => {
-              setUnticked(new Set(available.filter((id) => !next.has(id))));
+          <label htmlFor="session-title" className="mt-4 mb-1 block text-body font-medium">
+            Name this session
+          </label>
+          <input
+            id="session-title"
+            value={title}
+            onChange={(event) => {
+              setTitle(event.target.value);
             }}
-            onHistory={setViewing}
+            placeholder={PLACEHOLDER[kind]}
+            className="min-h-12 field"
           />
-        </fieldset>
-      ) : null}
+        </div>
 
-      {/* Create draft, why it waits and why it failed, as one block brought
+        {planning ? (
+          <fieldset
+            ref={pickerRef}
+            tabIndex={-1}
+            className="mt-4 min-w-0 focus:outline-none planner:col-start-1 planner:row-span-2 planner:row-start-1 planner:mt-0"
+          >
+            <legend className="mb-1 text-body font-medium">Households to visit</legend>
+            <p className="mb-2 text-caption text-foreground-muted">
+              Everything on the follow-up list is ticked. Untick any you won&apos;t visit in this
+              session.
+            </p>
+            <HouseholdPicker
+              rows={rows}
+              ticked={ticked}
+              onChange={(next) => {
+                setUnticked(new Set(available.filter((id) => !next.has(id))));
+              }}
+              onHistory={setViewing}
+            />
+          </fieldset>
+        ) : null}
+
+        {/* Create draft, why it waits and why it failed, as one block brought
           clear of the nav and a banner floating on it (D-195-1). Said atop
           the form, a failure pushed Create draft under the install banner,
           and at the largest text was above the screen (#232). Under the
           button, as on the Sessions list below (D-213-1), so a second try
           leaves Create draft where it was. */}
-      <div
-        ref={actions}
-        className={`mt-3 scroll-clear-nav ${
-          planning
-            ? "lg:sticky lg:sticky-below-sync lg:col-start-2 lg:row-start-2 lg:mt-0 lg:self-start"
-            : ""
-        }`}
-      >
-        {planning ? <PickedSummary rows={rows} ticked={ticked} /> : null}
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="submit"
-            disabled={saving || blocker !== null}
-            aria-describedby={blocker === null ? undefined : "create-blocker"}
-            className="min-h-12 flex-[1_1_12ch] btn-primary rounded-xl text-body font-semibold"
-          >
-            {saving ? "Creating…" : "Create draft"}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setOpen(false);
-              setFailure(null);
-            }}
-            className="min-h-12 btn-secondary rounded-xl px-4 text-body font-medium"
-          >
-            Cancel
-          </button>
-        </div>
-        {/* Why Create draft waits, beside it; a failed read is retried here. */}
-        {blocker === null ? null : (
-          <div className="mt-2 flex flex-wrap items-center gap-x-3">
-            <p id="create-blocker" className="text-caption text-foreground-muted">
-              {blocker}
-            </p>
-            {listed.load === "error" ? (
-              <button
-                type="button"
-                onClick={() => void loadList()}
-                className="min-h-11 text-body font-medium btn-text"
-              >
-                Try again
-              </button>
-            ) : null}
+        <div
+          ref={actions}
+          className={`mt-3 scroll-clear-nav ${
+            planning
+              ? "planner:sticky planner:sticky-below-sync planner:col-start-2 planner:row-start-2 planner:mt-0 planner:self-start"
+              : ""
+          }`}
+        >
+          {planning ? <PickedSummary rows={rows} ticked={ticked} /> : null}
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="submit"
+              disabled={saving || blocker !== null}
+              aria-describedby={blocker === null ? undefined : "create-blocker"}
+              className="min-h-12 flex-[1_1_12ch] btn-primary rounded-xl text-body font-semibold"
+            >
+              {saving ? "Creating…" : "Create draft"}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                setFailure(null);
+                setRereading(null);
+              }}
+              className="min-h-12 btn-secondary rounded-xl px-4 text-body font-medium"
+            >
+              Cancel
+            </button>
           </div>
-        )}
-        {failure === null ? null : (
-          <p role="alert" className="mt-2 notice-danger">
-            {failure}
-          </p>
-        )}
-      </div>
+          {/* Why Create draft waits, beside it; a failed read is retried here. */}
+          {blocker === null ? null : (
+            <div className="mt-2 flex flex-wrap items-center gap-x-3">
+              <p id="create-blocker" className="text-caption text-foreground-muted">
+                {blocker}
+              </p>
+              {listed.load === "error" || rereading === "failed" ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (rereading === "failed") rereadAfterRefusal();
+                    else void loadList();
+                  }}
+                  className="min-h-11 text-body font-medium btn-text"
+                >
+                  Try again
+                </button>
+              ) : null}
+            </div>
+          )}
+          {failure === null ? null : (
+            <p role="alert" className="mt-2 notice-danger">
+              {failure}
+            </p>
+          )}
+        </div>
 
-      <SheetPresence>
-        {viewing === null ? null : (
-          <HouseholdHistorySheet
-            householdId={viewing.householdId}
-            door={`Blk ${viewing.blockName} · ${viewing.unitNumber}`}
-            onClose={() => {
-              setViewing(null);
-            }}
-            onChanged={() => void loadList({ quiet: true })}
-          />
-        )}
-      </SheetPresence>
-    </form>
+        <SheetPresence>
+          {viewing === null ? null : (
+            <HouseholdHistorySheet
+              householdId={viewing.householdId}
+              door={`Blk ${viewing.blockName} · ${viewing.unitNumber}`}
+              returnFocus={returnTo}
+              onClose={() => {
+                setViewing(null);
+              }}
+              onChanged={() => void loadList("quiet")}
+            />
+          )}
+        </SheetPresence>
+      </form>
+    </div>
   );
 }

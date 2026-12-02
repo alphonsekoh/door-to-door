@@ -50,9 +50,16 @@ const EXTRA_CELL =
 const HEAD_CELL =
   "tabular:table-cell tabular:sticky tabular:sticky-below-sync tabular:z-10 tabular:border-b tabular:border-border tabular:bg-surface tabular:px-3 tabular:text-start tabular:text-caption tabular:font-semibold tabular:text-foreground-muted";
 
-/* Enter in a search box or on a checkbox would submit the form the picker sits in. */
-const keepEnterFromSubmitting = (event: KeyboardEvent<HTMLInputElement>) => {
-  if (event.key === "Enter") event.preventDefault();
+/* Enter in any field of the picker (a search box, a select, a checkbox) would
+   submit the form it sits in, and create a draft nobody asked for. Buttons are
+   left to activate. */
+const keepEnterFromSubmitting = (event: KeyboardEvent<HTMLElement>) => {
+  if (
+    event.key === "Enter" &&
+    (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement)
+  ) {
+    event.preventDefault();
+  }
 };
 
 function interestFilter(value: string): PlanFilters["interest"] {
@@ -72,7 +79,12 @@ export function HouseholdPicker({
   onHistory?: (row: PlanRow) => void;
 }) {
   const [sort, setSort] = useState(DEFAULT_PLAN_SORT);
-  const [filters, setFilters] = useState<PlanFilters>(NO_FILTERS);
+  const [chosen, setFilters] = useState<PlanFilters>(NO_FILTERS);
+  /* A block that has left the list (read again) filters nothing. */
+  const blocks = blocksOf(rows);
+  const filters = blocks.some((block) => block.blockId === chosen.blockId)
+    ? chosen
+    : { ...chosen, blockId: "" };
   const shown = sortPlanRows(filterPlanRows(rows, filters), sort);
   const hidden = rows.length - shown.length;
   const count = rows.filter((row) => ticked.has(row.householdId)).length;
@@ -101,7 +113,7 @@ export function HouseholdPicker({
   };
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-3" onKeyDown={keepEnterFromSubmitting}>
       {/* At large text the count drops under the toggle rather than squeeze it. */}
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <p role="status" className="text-caption text-foreground-muted tabular-nums">
@@ -125,7 +137,6 @@ export function HouseholdPicker({
           onChange={(event) => {
             set({ q: event.target.value });
           }}
-          onKeyDown={keepEnterFromSubmitting}
           aria-label="Search households"
           placeholder="Search a unit, name or number"
           className="min-h-11 field min-w-[12ch] flex-[2_1_12ch]"
@@ -136,10 +147,10 @@ export function HouseholdPicker({
             set({ blockId: event.target.value });
           }}
           aria-label="Block"
-          className="min-h-11 field flex-[1_1_8ch]"
+          className="h-12 min-h-12 field flex-[1_1_8ch]"
         >
           <option value="">Every block</option>
-          {blocksOf(rows).map((block) => (
+          {blocks.map((block) => (
             <option key={block.blockId} value={block.blockId}>
               Blk {block.blockName} · {block.street}
             </option>
@@ -151,7 +162,7 @@ export function HouseholdPicker({
             set({ interest: interestFilter(event.target.value) });
           }}
           aria-label="Interest"
-          className="min-h-11 field flex-[1_1_8ch]"
+          className="h-12 min-h-12 field flex-[1_1_8ch]"
         >
           <option value="any">Any interest</option>
           <option value="high">High</option>
@@ -164,7 +175,6 @@ export function HouseholdPicker({
             onChange={(event) => {
               set({ overdueOnly: event.target.checked });
             }}
-            onKeyDown={keepEnterFromSubmitting}
             className="size-5 accent-primary"
           />
           Overdue only
@@ -173,7 +183,9 @@ export function HouseholdPicker({
 
       {/* Ticks a filter hides still count, and are still sent. */}
       {hiddenTicked === 0 ? null : (
-        <p className="text-caption text-foreground-muted">
+        <p
+          className={`text-caption text-foreground-muted ${shown.length === 0 ? "lg:hidden" : ""}`}
+        >
           {hiddenTicked} ticked {hiddenTicked === 1 ? "household is" : "households are"} hidden by
           filters.{" "}
           <button type="button" onClick={showAll} className="min-h-11 font-medium btn-text">
@@ -330,7 +342,7 @@ function PickRow({
   return (
     <tr
       role="row"
-      className={`flex scroll-clear-table-head flex-wrap overflow-hidden border-x border-b border-border bg-surface has-[label:active]:bg-(--app-surface-muted) tabular:table-row tabular:overflow-visible tabular:rounded-none tabular:border-x-0 tabular:border-t-0 ${corners}`}
+      className={`flex scroll-clear-table-head flex-wrap overflow-hidden border-x border-b border-border bg-surface press-row-within tabular:table-row tabular:overflow-visible tabular:rounded-none tabular:border-x-0 tabular:border-t-0 ${corners}`}
     >
       <td
         role="cell"
@@ -348,7 +360,6 @@ function PickRow({
             onChange={(event) => {
               onTick(event.target.checked);
             }}
-            onKeyDown={keepEnterFromSubmitting}
             aria-label={door}
             aria-describedby={noteId}
             className="size-5 shrink-0 accent-primary"

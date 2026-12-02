@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { useState } from "react";
@@ -352,7 +352,13 @@ describe("HouseholdPicker", () => {
     expect(screen.getByRole("button", { name: "Tick shown" })).toBeInTheDocument();
   });
 
-  it("is not submitted by Enter in the search box or on a checkbox", async () => {
+  it.each([
+    ["the search box", () => screen.getByRole("searchbox", { name: "Search households" })],
+    ["the Block select", () => screen.getByRole("combobox", { name: "Block" })],
+    ["the Interest select", () => screen.getByRole("combobox", { name: "Interest" })],
+    ["Overdue only", () => screen.getByRole("checkbox", { name: "Overdue only" })],
+    ["a household's checkbox", () => screen.getByRole("checkbox", { name: "Blk 123 · #02-02" })],
+  ])("is not submitted by Enter on %s", async (_name, field) => {
     const user = userEvent.setup();
     const submit = vi.fn((event: { preventDefault: () => void }) => {
       event.preventDefault();
@@ -363,13 +369,76 @@ describe("HouseholdPicker", () => {
         <button type="submit">Create</button>
       </form>,
     );
-    await user.type(screen.getByRole("searchbox", { name: "Search households" }), "tan{Enter}");
-    expect(submit).not.toHaveBeenCalled();
-    await user.click(screen.getByRole("checkbox", { name: "Overdue only" }));
-    await user.keyboard("{Enter}");
-    screen.getByRole("checkbox", { name: "Blk 123 · #02-02" }).focus();
+    field().focus();
     await user.keyboard("{Enter}");
     expect(submit).not.toHaveBeenCalled();
+  });
+
+  /* user-event does not submit a form from a select, so the key itself is read:
+     a browser submits on an Enter that is not cancelled. */
+  it.each(["Block", "Interest"])("cancels Enter on the %s select", (name) => {
+    render(<Planner />);
+    expect(fireEvent.keyDown(screen.getByRole("combobox", { name }), { key: "Enter" })).toBe(false);
+    expect(fireEvent.keyDown(screen.getByRole("combobox", { name }), { key: "ArrowDown" })).toBe(
+      true,
+    );
+    expect(
+      fireEvent.keyDown(screen.getByRole("button", { name: "Untick all" }), { key: "Enter" }),
+    ).toBe(true);
+  });
+
+  it("lets Enter activate a button in the picker, and still submits from outside it", async () => {
+    const user = userEvent.setup();
+    const submit = vi.fn((event: { preventDefault: () => void }) => {
+      event.preventDefault();
+    });
+    render(
+      <form onSubmit={submit}>
+        <input aria-label="Name" />
+        <Planner />
+        <button type="submit">Create</button>
+      </form>,
+    );
+    screen.getByRole("button", { name: "Untick all" }).focus();
+    await user.keyboard("{Enter}");
+    expect(status()).toHaveTextContent("0 of 4 households ticked");
+    expect(submit).not.toHaveBeenCalled();
+
+    // Outside the picker the form's own implicit submission is untouched.
+    screen.getByRole("textbox", { name: "Name" }).focus();
+    await user.keyboard("{Enter}");
+    expect(submit).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops filtering by a block once the list read again no longer has it", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<Planner />);
+    await user.selectOptions(screen.getByRole("combobox", { name: "Block" }), "b125");
+    expect(doors()).toHaveLength(2);
+
+    rerender(<Planner rows={ROWS.filter((row) => row.blockId === "b123")} />);
+    expect(doors()).toHaveLength(2);
+    expect(screen.getByRole("combobox", { name: "Block" })).toHaveValue("");
+    expect(screen.queryByText(/hidden by filters/)).toBeNull();
+  });
+
+  it("offers one Show all, not two, at a width with a table when nothing matches and ticks are hidden", async () => {
+    const user = userEvent.setup();
+    render(<Planner />);
+    await user.type(screen.getByRole("searchbox", { name: "Search households" }), "zzz");
+    const [ticks] = screen.getAllByText(/ticked households are hidden by filters/);
+    // jsdom cannot see which is drawn: the no-match line owns lg, this one the phone.
+    expect(ticks).toHaveClass("lg:hidden");
+    expect(screen.getByText(/No household matches those filters/)).toHaveClass(
+      "hidden",
+      "lg:block",
+    );
+
+    await user.clear(screen.getByRole("searchbox", { name: "Search households" }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Block" }), "b123");
+    expect(screen.getByText(/2 ticked households are hidden by filters/)).not.toHaveClass(
+      "lg:hidden",
+    );
   });
 
   it("has a History button for each household only when it can open one", async () => {

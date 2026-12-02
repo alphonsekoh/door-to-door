@@ -692,7 +692,8 @@ describe("the Sessions table", () => {
     ).toEqual(["Session", "Kind", "Status", "Dates", "Blocks", "Visits", "Action"]);
   });
 
-  /* jsdom reads no stylesheet, so which copy is drawn is the class's to say. */
+  /* jsdom reads no stylesheet and cannot tell which of the two copies is hidden,
+     so the classes are the only thing it can say; the E2E sees the pixels. */
   it("draws the Kind cell only as a column, the badge under the title saying it before", async () => {
     apiFetch.mockResolvedValue(page([session("s1", "June outing", "active")]));
     render(<AdminSessions />);

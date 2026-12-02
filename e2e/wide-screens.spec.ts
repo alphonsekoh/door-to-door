@@ -318,7 +318,9 @@ test.describe("with a home indicator", () => {
 test.describe("the session planner", () => {
   type Seeded = { door: Record<"high" | "medium" | "low", string>; notes: string[] };
 
-  async function seedList(api: APIRequestContext, info: TestInfo): Promise<Seeded> {
+  /* `crowd` more households, listed too, so the list has the length a real one has:
+     what the three above cannot show is what a long list pushes down the page. */
+  async function seedList(api: APIRequestContext, info: TestInfo, crowd = 0): Promise<Seeded> {
     const own = info.project.name.includes("webkit") ? "92" : "91";
     const door = { high: `#${own}-11`, medium: `#${own}-12`, low: `#${own}-13` };
     await endActiveSession(api);
@@ -348,6 +350,13 @@ test.describe("the session planner", () => {
           visit(SEED_BLOCK, door.high, "high"),
           visit(SEED_BLOCK, door.medium, "medium"),
           visit(SEED_BLOCK_125, door.low, "low"),
+          ...Array.from({ length: crowd }, (_, index) =>
+            visit(
+              index % 2 === 0 ? SEED_BLOCK : SEED_BLOCK_125,
+              `#81-${String(index + 10)}`,
+              ["high", "medium", "low", "no_response"][index % 4] ?? "low",
+            ),
+          ),
         ],
       },
     });
@@ -355,16 +364,19 @@ test.describe("the session planner", () => {
     const { results } = (await synced.json()) as {
       results: { status: string; visit: { householdId: string } | null }[];
     };
-    expect(results.map((result) => result.status)).toEqual(["applied", "applied", "applied"]);
+    expect(results.map((result) => result.status)).toEqual(
+      Array.from({ length: 3 + crowd }, () => "applied"),
+    );
 
     const notes: string[] = [];
     const due = ["2020-01-01T00:00:00.000Z", "2999-01-01T00:00:00.000Z", null];
+    const dueOf = (index: number) => (index < 3 ? due[index] : due[index % 3]);
     for (const [index, result] of results.entries()) {
       const added = await api.post("/api/follow-ups", {
         data: {
           householdId: result.visit?.householdId,
           note: `Planner ${String(index)}`,
-          dueDate: due[index],
+          dueDate: dueOf(index),
         },
       });
       expect(added.status()).toBe(201);
@@ -469,6 +481,156 @@ test.describe("the session planner", () => {
       await expect(page.getByText(door.high, { exact: true })).toBeVisible();
       await expect(page.getByText(door.medium, { exact: true })).toBeVisible();
       await expect(page.getByText(door.low, { exact: true })).toBeHidden();
+    } finally {
+      await cleanUp(adminApi, notes);
+    }
+  });
+
+  /* Enter in a picker's field is not a submit: it once created a draft holding every tick. */
+  test("is not submitted by Enter on its Block or Interest filter @wide", async ({
+    adminPage: page,
+    adminApi,
+  }, info) => {
+    onlyOn(info, ["desktop-chromium"]);
+    const { notes } = await seedList(adminApi, info);
+    try {
+      const created: string[] = [];
+      page.on("request", (request) => {
+        if (request.method() === "POST" && request.url().endsWith("/api/sessions")) {
+          created.push(request.url());
+        }
+      });
+      const list = await openPlanner(page, "Planner enter");
+      for (const name of ["Block", "Interest", "Search households"]) {
+        const field = pickerOf(page).getByLabel(name);
+        await field.focus();
+        await page.keyboard.press("Enter");
+      }
+      await expect(list.getByRole("checkbox", { name: /^Blk / }).first()).toBeVisible();
+      await expect(page.getByRole("button", { name: "Create draft" })).toBeVisible();
+      // A beat for a request that would have gone out with the key.
+      await page.waitForTimeout(300);
+      expect(created).toEqual([]);
+    } finally {
+      await cleanUp(adminApi, notes);
+    }
+  });
+
+  /* A real list is long, and what the pane is for (the count, Create draft) must be
+     in the first screen the planner opens on, not a scroll below it. */
+  for (const size of [
+    { width: 1280, height: 800 },
+    { width: 1024, height: 768 },
+  ]) {
+    test(`opens with the count and Create draft in view at ${String(size.width)}px @wide`, async ({
+      adminPage: page,
+      adminApi,
+    }, info) => {
+      onlyOn(info, ["desktop-chromium"]);
+      const { notes } = await seedList(adminApi, info, 16);
+      try {
+        await page.setViewportSize(size);
+        await openPlanner(page, "Planner in view");
+        await page.evaluate(() => {
+          window.scrollTo(0, 0);
+        });
+        const inView = async (target: Locator) => {
+          const at = await box(target);
+          return at.y >= 0 && at.y + at.height <= size.height;
+        };
+        const count = page.getByText(/^Visiting \d+ of \d+ households?$/);
+        await expect(count).toBeVisible();
+        expect(await inView(count)).toBe(true);
+        expect(await inView(page.getByRole("button", { name: "Create draft" }))).toBe(true);
+      } finally {
+        await cleanUp(adminApi, notes);
+      }
+    });
+  }
+
+  for (const pinned of [false, true]) {
+    test(`keeps the control Shift+Tab reaches clear of the sticky header, ${
+      pinned ? "with the sync row pinned" : "with it quiet"
+    } @wide`, async ({ adminPage: page, adminApi }, info) => {
+      onlyOn(info, ["desktop-chromium"]);
+      const { notes } = await seedList(adminApi, info, 16);
+      try {
+        await page.setViewportSize({ width: 1280, height: 600 });
+        const list = await openPlanner(page, "Planner focus");
+        if (pinned) {
+          // A stand-in for the bar a queue of unsent visits pins: it is what the header reads.
+          await page.evaluate(() => {
+            const bar = document.createElement("div");
+            bar.setAttribute("data-sync-pinned", "");
+            bar.style.cssText = "position:sticky;top:0;z-index:20;height:44px;background:#ccc";
+            document.querySelector("main")?.prepend(bar);
+          });
+        }
+        const header = list.getByRole("columnheader", { name: /Last visit/ });
+        const histories = list.getByRole("button", { name: /^History for/ });
+        await histories.last().focus();
+
+        let stops = 0;
+        for (let i = 0; i < 14; i += 1) {
+          await page.keyboard.press("Shift+Tab");
+          const focused = await page.evaluateHandle(() => document.activeElement);
+          const element = focused.asElement();
+          if (element === null || !(await list.evaluate((el, t) => el.contains(t), element))) {
+            continue;
+          }
+          stops += 1;
+          // Scrolling settles over a frame or two; the focused control is read after it.
+          await page.evaluate(
+            () =>
+              new Promise<void>((done) => {
+                requestAnimationFrame(() => {
+                  requestAnimationFrame(() => {
+                    done();
+                  });
+                });
+              }),
+          );
+          const control = await element.boundingBox();
+          const head = await box(header);
+          if (control === null) throw new Error("focus is not drawn");
+          expect(control.y).toBeGreaterThanOrEqual(head.y + head.height - 1);
+        }
+        expect(stops).toBeGreaterThanOrEqual(10);
+      } finally {
+        await cleanUp(adminApi, notes);
+      }
+    });
+  }
+
+  test("stacks the pane under the list at the largest text, never squeezing the list @wide", async ({
+    adminPage: page,
+    adminApi,
+  }, info) => {
+    onlyOn(info, ["desktop-chromium"]);
+    const { notes } = await seedList(adminApi, info);
+    try {
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.goto("/admin/sessions");
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = "32px";
+      });
+      await page.getByRole("button", { name: "New session" }).click();
+      await page.getByRole("radio", { name: /Follow-up/ }).click();
+      const list = page.getByRole("table", { name: "Households on the follow-up list" });
+      await expect(list).toBeVisible();
+      const create = page.getByRole("button", { name: "Create draft" });
+      // Under the list, not beside it: the list keeps the whole width.
+      expect((await box(create)).y).toBeGreaterThanOrEqual(
+        (await box(list)).y + (await box(list)).height,
+      );
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+      ).toBe(true);
+      expect(
+        await create.evaluate(
+          (el) => getComputedStyle(el.parentElement?.parentElement ?? el).position,
+        ),
+      ).not.toBe("sticky");
     } finally {
       await cleanUp(adminApi, notes);
     }

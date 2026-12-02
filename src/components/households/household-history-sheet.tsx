@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { HouseholdHistoryPanel } from "@/components/households/household-history";
 import { Sheet } from "@/components/ui/sheet";
 import type { HouseholdHistory } from "@/generated/types.gen";
@@ -22,12 +22,15 @@ export function HouseholdHistorySheet({
   door,
   onClose,
   onChanged,
+  returnFocus,
 }: {
   householdId: string;
   /* "Blk 123 · #05-12", what the panel is named for. */
   door: string;
   onClose: () => void;
   onChanged: () => void;
+  /* Where focus goes on close, if that is still on the page. */
+  returnFocus?: RefObject<HTMLElement | null> | undefined;
 }) {
   const [state, setState] = useState<State>({ status: "loading" });
   const active = useActiveSession();
@@ -40,10 +43,8 @@ export function HouseholdHistorySheet({
       const history = await apiFetch<HouseholdHistory>(historyPath(householdId));
       if (mine === generation.current) setState({ status: "ready", history });
     } catch {
-      /* A failed read after a change keeps the history on screen. */
-      if (mine === generation.current) {
-        setState((current) => (current.status === "ready" ? current : { status: "error" }));
-      }
+      /* A failed read after a change keeps the history on screen, whichever read it was. */
+      setState((current) => (current.status === "ready" ? current : { status: "error" }));
     }
   }, [householdId]);
 
@@ -60,6 +61,7 @@ export function HouseholdHistorySheet({
       title={door}
       closeLabel="Close"
       presentation="panel"
+      returnFocus={returnFocus}
       onClose={onClose}
     >
       <div className="mt-3">

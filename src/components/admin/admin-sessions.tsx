@@ -195,7 +195,7 @@ function SessionRows({
               {/* Said by the badge under the title until the table has its column. */}
               <td
                 role="cell"
-                className="hidden tabular:table-cell tabular:px-3 tabular:align-middle"
+                className="hidden tabular:table-cell tabular:px-3 tabular:align-middle tabular:whitespace-nowrap"
               >
                 {session.kind === "follow_up" ? <KindBadge kind="follow_up" /> : "Door-to-door"}
               </td>

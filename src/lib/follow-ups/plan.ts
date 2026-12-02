@@ -140,7 +140,10 @@ export function filterPlanRows(rows: readonly PlanRow[], filters: PlanFilters): 
 /* Whether any filter narrows the list. */
 export function filtersSet(filters: PlanFilters): boolean {
   return (
-    filters.q !== "" || filters.blockId !== "" || filters.interest !== "any" || filters.overdueOnly
+    filters.q.trim() !== "" ||
+    filters.blockId !== "" ||
+    filters.interest !== "any" ||
+    filters.overdueOnly
   );
 }
 

@@ -352,6 +352,8 @@ describe("filtersSet", () => {
   it("is false for no filters, and true for each one alone", () => {
     expect(filtersSet(NO_FILTERS)).toBe(false);
     expect(filtersSet({ ...NO_FILTERS, q: "tan" })).toBe(true);
+    // Spaces alone narrow nothing: the search ignores them.
+    expect(filtersSet({ ...NO_FILTERS, q: "   " })).toBe(false);
     expect(filtersSet({ ...NO_FILTERS, blockId: "b" })).toBe(true);
     expect(filtersSet({ ...NO_FILTERS, interest: "high" })).toBe(true);
     expect(filtersSet({ ...NO_FILTERS, overdueOnly: true })).toBe(true);
