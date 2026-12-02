@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { HistoryEntry } from "@/generated/types.gen";
 import {
+  DEFAULT_RECORD_SORT,
   EMPTY_FILTERS,
+  sortRecords,
+  type RecordSort,
   hasAnyFilter,
   hasServerFilter,
   matchesSearch,
@@ -67,6 +70,7 @@ describe("parseFilters", () => {
       teamId: "",
       interestLevel: "high",
       q: "",
+      sort: DEFAULT_RECORD_SORT,
     });
   });
 
@@ -187,5 +191,166 @@ describe("hasServerFilter", () => {
       expect(hasServerFilter(filters({ [key]: "x" }))).toBe(true);
     }
     expect(hasServerFilter(filters({ interestLevel: "high" }))).toBe(true);
+  });
+});
+
+describe("the sort", () => {
+  const sorted = (key: RecordSort["key"], direction: RecordSort["direction"]): RecordSort => ({
+    key,
+    direction,
+  });
+
+  it("is the server's order, and nothing is written for it", () => {
+    expect(parseFilters(new URLSearchParams()).sort).toEqual(DEFAULT_RECORD_SORT);
+    expect(toSearchParams(EMPTY_FILTERS)).toBe("");
+    expect(toSearchParams(filters({ blockId: "b1" }))).toBe("blockId=b1");
+  });
+
+  it("is written with the filters, with a direction only when it is not the key's first", () => {
+    expect(toSearchParams(filters({ sort: sorted("door", "ascending") }))).toBe("sort=door");
+    expect(toSearchParams(filters({ sort: sorted("door", "descending") }))).toBe(
+      "sort=door&dir=desc",
+    );
+    expect(toSearchParams(filters({ sort: sorted("interest", "ascending") }))).toBe(
+      "sort=interest&dir=asc",
+    );
+    expect(toSearchParams(filters({ blockId: "b1", sort: sorted("member", "ascending") }))).toBe(
+      "blockId=b1&sort=member",
+    );
+    expect(toSearchParams(filters({ sort: sorted("recorded", "ascending") }))).toBe(
+      "sort=recorded&dir=asc",
+    );
+  });
+
+  it.each(["recorded", "door", "interest", "member"] as const)(
+    "round-trips %s both ways",
+    (key) => {
+      for (const direction of ["ascending", "descending"] as const) {
+        const original = filters({ sort: sorted(key, direction) });
+        expect(parseFilters(new URLSearchParams(toSearchParams(original)))).toEqual(original);
+      }
+    },
+  );
+
+  it("reads an edited address's unknown key or direction as the default's", () => {
+    expect(parseFilters(new URLSearchParams("sort=colour")).sort).toEqual(DEFAULT_RECORD_SORT);
+    expect(parseFilters(new URLSearchParams("sort=door&dir=up")).sort).toEqual(
+      sorted("door", "ascending"),
+    );
+    expect(parseFilters(new URLSearchParams("dir=asc")).sort).toEqual(
+      sorted("recorded", "ascending"),
+    );
+  });
+
+  it("is not a filter, so it is not asked of the server and not cleared with them", () => {
+    expect(hasAnyFilter(filters({ sort: sorted("door", "ascending") }))).toBe(false);
+    expect(toHistoryQuery(filters({ sort: sorted("door", "ascending") }), "s1", 100)).toBe(
+      "sessionId=s1&limit=100",
+    );
+  });
+});
+
+describe("sortRecords", () => {
+  function at(
+    unit: string,
+    options: {
+      block?: string;
+      street?: string;
+      member?: string | null;
+      level?: "low" | "medium" | "high" | "no_response";
+      when?: string;
+    } = {},
+  ): HistoryEntry {
+    const base = entry(unit);
+    return {
+      ...base,
+      block: { ...base.block, name: options.block ?? "123", street: options.street ?? "Test Ave" },
+      visit: {
+        ...base.visit,
+        id: `${unit}-${options.when ?? AT}`,
+        member: {
+          id: "u",
+          name: options.member === undefined ? "Alice" : options.member,
+          image: null,
+        },
+        interestLevel: options.level ?? "low",
+        createdAt: options.when ?? AT,
+      },
+    } as HistoryEntry;
+  }
+  const units = (rows: HistoryEntry[]) => rows.map((row) => row.household.unitNumber);
+  const by = (key: RecordSort["key"], direction: RecordSort["direction"]) => ({ key, direction });
+
+  it("orders by when it was recorded either way, ties keeping the server's order", () => {
+    const rows = [
+      at("#01", { when: "2026-03-03T10:00:00Z" }),
+      at("#02", { when: "2026-03-02T10:00:00Z" }),
+      at("#03", { when: "2026-03-02T10:00:00Z" }),
+    ];
+    expect(units(sortRecords(rows, by("recorded", "descending")))).toEqual(["#01", "#02", "#03"]);
+    expect(units(sortRecords(rows, by("recorded", "ascending")))).toEqual(["#02", "#03", "#01"]);
+  });
+
+  it("orders by door in natural order: block, street, then unit", () => {
+    const rows = [
+      at("#10-5", { block: "10" }),
+      at("#2-5", { block: "9" }),
+      at("#2-5", { block: "10", street: "Beta St" }),
+      at("#2-5", { block: "10", street: "Alpha St" }),
+      at("#2-10", { block: "9" }),
+    ];
+    expect(
+      sortRecords(rows, by("door", "ascending")).map(
+        (row) => `${row.block.name} ${row.block.street} ${row.household.unitNumber}`,
+      ),
+    ).toEqual([
+      "9 Test Ave #2-5",
+      "9 Test Ave #2-10",
+      "10 Alpha St #2-5",
+      "10 Beta St #2-5",
+      "10 Test Ave #10-5",
+    ]);
+    expect(sortRecords(rows, by("door", "descending")).at(0)?.household.unitNumber).toBe("#10-5");
+  });
+
+  it("orders by interest, high above no answer", () => {
+    const rows = [
+      at("#01", { level: "no_response" }),
+      at("#02", { level: "high" }),
+      at("#03", { level: "low" }),
+      at("#04", { level: "medium" }),
+    ];
+    expect(units(sortRecords(rows, by("interest", "descending")))).toEqual([
+      "#02",
+      "#04",
+      "#03",
+      "#01",
+    ]);
+    expect(units(sortRecords(rows, by("interest", "ascending")))).toEqual([
+      "#01",
+      "#03",
+      "#04",
+      "#02",
+    ]);
+  });
+
+  it("orders by who recorded it, by the name shown, an unnamed member under the fallback", () => {
+    const rows = [
+      at("#01", { member: "Ben" }),
+      at("#02", { member: null }),
+      at("#03", { member: "Alice" }),
+    ];
+    const order = units(sortRecords(rows, by("member", "ascending")));
+    expect(order.indexOf("#03")).toBeLessThan(order.indexOf("#01"));
+    expect(units(sortRecords(rows, by("member", "descending")))).toEqual([...order].reverse());
+  });
+
+  it("leaves the rows it was given as they were", () => {
+    const rows = [
+      at("#02", { when: "2026-03-02T10:00:00Z" }),
+      at("#01", { when: "2026-03-01T10:00:00Z" }),
+    ];
+    sortRecords(rows, by("recorded", "ascending"));
+    expect(units(rows)).toEqual(["#02", "#01"]);
   });
 });

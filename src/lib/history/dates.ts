@@ -13,6 +13,11 @@ export function formatDay(instant: Instant): string {
   return DAY.format(new Date(instant));
 }
 
+/* "3:38 pm" */
+export function formatTime(instant: Instant): string {
+  return TIME.format(new Date(instant));
+}
+
 /* "19 Oct 2026 at 3:38 pm" */
 export function formatDayTime(instant: Instant): string {
   const date = new Date(instant);

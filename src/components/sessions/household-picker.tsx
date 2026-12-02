@@ -3,6 +3,7 @@
 import { type KeyboardEvent, useState } from "react";
 import { OverdueBadge } from "@/components/follow-ups/follow-up-item";
 import { InterestChip } from "@/components/ui/interest-chip";
+import { HEAD_CELL, SortHeader } from "@/components/ui/sort-header";
 import { UnitNumber } from "@/components/ui/unit-number";
 import { pickSummary } from "@/lib/follow-ups/pick";
 import {
@@ -11,7 +12,6 @@ import {
   NO_FILTERS,
   type PlanFilters,
   type PlanRow,
-  type PlanSort,
   type PlanSortKey,
   blocksOf,
   filterPlanRows,
@@ -22,7 +22,7 @@ import {
   tickShown,
 } from "@/lib/follow-ups/plan";
 import { formatDay } from "@/lib/history/dates";
-import { ariaSort, nextSort } from "@/lib/tables/sort";
+import { nextSort } from "@/lib/tables/sort";
 
 /*
  * Households on the follow-up list as tickable rows. Each says what the visit
@@ -46,9 +46,6 @@ const COLUMNS: { key: PlanSortKey; label: string }[] = [
 /* A column new to the phone's list: absent there, a line in a card at lg, a cell in a table. */
 const EXTRA_CELL =
   "hidden basis-full px-4 pb-2 pl-12 text-caption lg:block tabular:table-cell tabular:px-3 tabular:py-2 tabular:text-body tabular:align-middle";
-
-const HEAD_CELL =
-  "tabular:table-cell tabular:sticky tabular:sticky-below-sync tabular:z-10 tabular:border-b tabular:border-border tabular:bg-surface tabular:px-3 tabular:text-start tabular:text-caption tabular:font-semibold tabular:text-foreground-muted";
 
 /* Enter in any field of the picker (a search box, a select, a checkbox) would
    submit the form it sits in, and create a draft nobody asked for. Buttons are
@@ -282,36 +279,6 @@ export function HouseholdPicker({
         </table>
       </div>
     </div>
-  );
-}
-
-function SortHeader({
-  label,
-  sortKey,
-  sort,
-  onSort,
-}: {
-  label: string;
-  sortKey: PlanSortKey;
-  sort: PlanSort;
-  onSort: (key: PlanSortKey) => void;
-}) {
-  const direction = ariaSort(sort, sortKey);
-  return (
-    <th role="columnheader" scope="col" aria-sort={direction} className={HEAD_CELL}>
-      <button
-        type="button"
-        onClick={() => {
-          onSort(sortKey);
-        }}
-        className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 font-semibold"
-      >
-        {label}
-        <span aria-hidden="true">
-          {direction === "ascending" ? "▲" : direction === "descending" ? "▼" : ""}
-        </span>
-      </button>
-    </th>
   );
 }
 
