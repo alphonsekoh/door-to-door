@@ -92,7 +92,12 @@ describe("PageHeader, inline", () => {
       />,
     );
     const cell = () => screen.getByRole("link", { name: "Back to S" }).parentElement;
-    expect(cell()).toHaveClass("row-span-2", "@max-[13em]:row-span-1");
+    expect(cell()).toHaveClass("row-span-2", "@max-[13em]/head:row-span-1");
+    // The 44px hold is the header's width query, not the narrow cell's own,
+    // so side by side the way back keeps its 2.75rem; and the cell is flex.
+    expect(cell()).toHaveClass("flex", "@max-[13em]/head:*:min-h-[44px]");
+    expect(cell()?.className).not.toMatch(/(^|\s)@max-\[13em\]:/);
+    expect(cell()?.closest("header")).toHaveClass("@container/head");
     rerender(<PageHeader title="Blk 123" back={{ href: "/", label: "S" }} inline />);
     expect(cell()).not.toHaveClass("row-span-2");
   });

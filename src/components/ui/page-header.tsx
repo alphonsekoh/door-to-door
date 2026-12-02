@@ -49,17 +49,22 @@ export function PageHeader({
          its chevron needs, or 44px, and no more: held at twice that at the
          largest text, it wrapped "Record a visit" onto a second line.
          The 13em queries are in reader-rems: a container query's em is the
-         container's font size, which is the body's. Stacked, the way back
-         shrinks to a 44px target on the title's row; held at 2.75 reader-rems
-         it alone set that row, and the street's came on top of it. */
-      <header className="@container mb-3">
+         container's font size, which is the body's. They name the header
+         (/head): the way back's cell is a container too, and an unnamed
+         query inside it would measure that narrow cell, not the header.
+         Only while stacked is the way back a 44px target on the title's
+         row; held at 2.75 reader-rems it alone set that row, and the
+         street's came on top of it. Side by side it keeps 2.75rem. The
+         cell is a flex box so the link is not set on a text line, whose
+         spacing would pad the cell and lift the chevron off the title. */
+      <header className="@container/head mb-3">
         <div className="grid min-h-11 grid-cols-[minmax(max(44px,--spacing(7)),1fr)_minmax(0,auto)_minmax(0,1fr)] items-center gap-x-2">
           {/* A container, so the back label gives way to the chevron alone
               when large text leaves the title too little room. */}
           <div
-            className={`@container min-w-0 self-center ${
-              subtitle ? "row-span-2 @max-[13em]:row-span-1" : ""
-            } @max-[13em]:*:min-h-[44px]`}
+            className={`@container flex min-w-0 self-center ${
+              subtitle ? "row-span-2 @max-[13em]/head:row-span-1" : ""
+            } @max-[13em]/head:*:min-h-[44px]`}
           >
             <WayBack back={back} />
           </div>
@@ -76,7 +81,7 @@ export function PageHeader({
               title cannot hold a street of 20 letters, so the street takes
               the row under the title and the way back, in full width. */}
           {subtitle ? (
-            <p className="col-start-2 row-start-2 min-w-0 truncate text-center text-caption text-foreground-muted @max-[13em]:col-span-3 @max-[13em]:col-start-1">
+            <p className="col-start-2 row-start-2 min-w-0 truncate text-center text-caption text-foreground-muted @max-[13em]/head:col-span-3 @max-[13em]/head:col-start-1">
               {subtitle}
             </p>
           ) : null}
