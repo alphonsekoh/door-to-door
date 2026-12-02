@@ -224,9 +224,11 @@
 }
 
 /* The bottom padding of a bar held above-nav: its own 12px, plus the home
-   indicator's room the nav is not there to cover (--nav-inset). */
+   indicator's room the nav is not there to cover (--nav-inset). 12px is
+   0.75 of the reader's text size, as the floating banner's pt-3 is; inside
+   chrome-size --reader-rem is 16px, so the docked bar keeps 12px. */
 @utility dock-pb {
-  padding-bottom: calc(var(--chrome-rem) * 0.75 + env(safe-area-inset-bottom) - var(--nav-inset));
+  padding-bottom: calc(var(--reader-rem) * 0.75 + env(safe-area-inset-bottom) - var(--nav-inset));
 }
 
 /* Scrolled to clear of what stays put: the sync row pinned on top (44px,
@@ -732,10 +734,6 @@
 
 html {
   -webkit-text-size-adjust: 100%;
-  /* The scroll lock hides a classic desktop scrollbar; without the gutter the
-     centred column jumps sideways each time a sheet opens. Zero-width on
-     phones' overlay scrollbars. */
-  scrollbar-gutter: stable;
   /* On the root scroller too: Chrome on Android hangs pull-to-refresh there,
      and a pull while offline is a cold reload (D-77-14). */
   overscroll-behavior-y: none;

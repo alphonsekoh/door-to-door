@@ -255,7 +255,9 @@ describe("travelFor", () => {
     expect(rise.initial).toMatchObject({ y: "100%" });
     expect(rise.exit).toMatchObject({ y: "100%" });
     const out = travelFor({ wide: false, presentation: "sheet", reduce: false, thrown });
-    expect(out.exit).toMatchObject({ y: 400, transition: { velocity: 900 } });
+    expect(out.exit).toMatchObject({ y: 400, transition: { y: { velocity: 900 } } });
+    // Only y is thrown: a velocity on the whole transition would drive scale and x too.
+    expect(out.exit).not.toMatchObject({ transition: { velocity: 900 } });
   });
 
   it("scales a form sheet or confirmation in from lg", () => {

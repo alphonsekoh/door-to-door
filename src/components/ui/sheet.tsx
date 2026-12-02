@@ -158,8 +158,9 @@ export function Sheet({
   const wide = useWideScreen();
   /* How it moves is fixed for the opening: a window resized across lg
      mid-flight would otherwise swap the animation under a sheet half in,
-     and Motion stops the values the new one drops. Only the drag reads the
-     live width. */
+     and Motion stops the values the new one drops. The drag reads the live
+     width, and so does the exit (see `band`): a sheet leaves as the screen
+     now draws it, since a throw or a dialog's fade is judged by that. */
   const [motionWide] = useState(wide);
   const { overlay, panel } = useModal(onClose, initialFocus, present, returnFocus);
   const body = useRef<HTMLDivElement>(null);
@@ -252,13 +253,14 @@ export function Sheet({
     setAsking(discard);
   }
 
-  const travel = travelFor({ wide: motionWide, presentation, reduce, thrown });
+  const band = present ? motionWide : wide;
+  const travel = travelFor({ wide: band, presentation, reduce, thrown });
 
   /* With motion, the scrim follows the sheet's travel below lg, so it rests
      at 1 there; reduced, or from lg where nothing drags, the two cross-fade
      together instead. The keys are the same at every band (see travelFor). */
   const fade =
-    reduce || motionWide
+    reduce || band
       ? {
           initial: { opacity: 0 },
           animate: { opacity: 1 },

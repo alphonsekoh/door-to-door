@@ -232,7 +232,12 @@ test.describe("a screen crossing 1024px while a sheet moves", () => {
     ["narrow to wide", NARROW, WIDE],
     ["wide to narrow", WIDE, NARROW],
   ] as const) {
-    test(`comes to rest, and leaves, ${name} @wide`, async ({ adminPage: page, adminApi }) => {
+    test(`comes to rest, and leaves, ${name} @wide`, async ({
+      adminPage: page,
+      adminApi,
+    }, info) => {
+      // Sets its own viewports, so the foldable would only repeat Chromium.
+      onlyOn(info, ["desktop-chromium", "tablet-webkit"]);
       await withSession(adminApi);
       await page.setViewportSize(from);
       await page.goto("/admin/sessions");
