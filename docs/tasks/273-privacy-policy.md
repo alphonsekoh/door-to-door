@@ -1,8 +1,8 @@
 # #273 · PDPA privacy policy page and footer
 
-- **Status:** In progress (draft PR into `dev`; not to merge until the erasure PR is ready)
+- **Status:** In progress (draft PR #276 into `dev`; #279 merged into this branch through #280, `dev` merged in; waits for #289)
 - **Phase:** Cross-cutting
-- **Depends on:** #279 (erasure and retention), which must merge to `dev` with this PR
+- **Depends on:** #279 (erasure and retention, merged into this branch through #280); #289 (store less for no-answer and declined visits), built on this branch
 
 ## Task
 
@@ -24,8 +24,7 @@ Owner rulings of 2026-11-23:
   The app itself never calls or messages anyone. The team contacts a recorded contact, to
   arrange a visit or to send an invitation, only after asking and getting agreement, which the
   person can withdraw at any time. _Why:_ invitations may be marketing messages under the Do
-  Not Call provisions. **Compliance-review item:** whether consent to messages must be kept in
-  a form that can be evidenced. _Research:_ R-263.
+  Not Call provisions. _Compliance-review item closed by D-273-16._ _Research:_ R-263.
 - **D-273-3 · The PR is a draft, held for the erasure PR.** Both merge to `dev` together, then
   `dev` goes to `stage` and `main` as a whole. _Why:_ retention and erasure are promised in the
   text and enforced by nothing here.
@@ -86,6 +85,21 @@ Builder's decisions:
   them (unsent records stay until sent; signing out does not drop them). _Why:_ the
   reviewers found claims the code did not meet (eaf34e2, 2f28b6b).
 
+Owner rulings of 2026-12-01 (PR #276) and the fix rounds:
+
+- **D-273-16 · Evidence of agreement to calls or messages is kept outside the app.** No app
+  change: the team keeps its own record of a person's agreement, or checks the Do Not Call
+  register, before calling or messaging. The policy wording stands (D-273-2); the withdrawal
+  mark of D-279-18 stays. Closes D-273-2's compliance item. _(owner.)_ _Why:_ the app never
+  calls or messages anyone. _Research:_ R-263.
+- **D-273-17 · A visit where nobody answers, or the person declines, keeps only the unit,
+  the outcome and the date: no notes about the person.** Tracked in #289 and built on this
+  branch. _Why:_ store less, and the policy text and the behaviour ship together. _(owner.)_
+- **D-273-18 · The policy's phone wording says "earlier visits and follow-up notes", and
+  `POLICY_UPDATED` is 2026-12-01.** Refines D-273-15 and the phrase D-275-20 quotes ("the
+  session's units, with their earlier visits, ..."). _Why:_ the phone's copy holds the unit
+  thread's follow-up notes (D-275), which the older text left out.
+
 ## Relies on
 
 D-07-1, D-07-2, D-13-4, D-16-1, D-16-2, D-32-8, D-33-1, D-75-4, D-75-5, D-117-4, D-117-33,
@@ -98,5 +112,4 @@ D-249-10, D-249-11, D-249-22, D-249-36.
   D-123-6 is superseded (D-279-8). D-273-11 stands as written.
 - The builder's list of decisions 1 to 9 was not supplied to this step; D-273-8 to D-273-15
   are taken from the three commits. The builder should check them.
-- The DNC evidence question (D-273-2).
 - Where the real operator name and DPO email go: the owner's production `CONFIG_YAML`.

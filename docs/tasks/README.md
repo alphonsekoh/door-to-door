@@ -54,17 +54,17 @@ Things only the owner can decide. Remove when answered (and record the answer ab
 
 Decisions so load-bearing that every task inherits them. Changing one needs the owner.
 
-| ID     | Invariant                                                                           |
-| ------ | ----------------------------------------------------------------------------------- |
-| D-07-1 | Household = `(block, unit_number)`; identity is latest-known, non-null updates only |
-| D-07-2 | Visit `interest_level` and `description` are never overwritten                      |
-| D-07-3 | `visits.id` is a client-generated UUIDv7 with no database default                   |
-| D-07-4 | One active session app-wide, enforced by a partial unique index                     |
-| D-07-5 | Follow-ups attach to the household, not the session                                 |
-| D-10-1 | `openapi.yaml` is the source of truth; change it first                              |
-| D-12-1 | Every handler is wrapped in `withContract`, validating both directions              |
-| D-16-2 | Authorization is re-checked in every handler; proxy and UI are affordance           |
-| D-13-1 | Sessions are JWTs (forced by the Credentials provider)                              |
+| ID     | Invariant                                                                                                        |
+| ------ | ---------------------------------------------------------------------------------------------------------------- |
+| D-07-1 | Household = `(block, unit_number)`; identity is latest-known, non-null updates only; erasure excepted (D-273-11) |
+| D-07-2 | Visit `interest_level` and `description` are never overwritten; erasure excepted (D-273-11)                      |
+| D-07-3 | `visits.id` is a client-generated UUIDv7 with no database default                                                |
+| D-07-4 | One active session app-wide, enforced by a partial unique index                                                  |
+| D-07-5 | Follow-ups attach to the household, not the session                                                              |
+| D-10-1 | `openapi.yaml` is the source of truth; change it first                                                           |
+| D-12-1 | Every handler is wrapped in `withContract`, validating both directions                                           |
+| D-16-2 | Authorization is re-checked in every handler; proxy and UI are affordance                                        |
+| D-13-1 | Sessions are JWTs (forced by the Credentials provider)                                                           |
 
 ## Index
 
@@ -193,7 +193,7 @@ Decisions so load-bearing that every task inherits them. Changing one needs the 
 | 257 | [Records filters and Show more](257-records-filters.md)                 | In progress; Records, the follow-up tabs and Me / My team move by `useAddressFilters` (supersede D-245-7, D-246-10 in part; owner); Records draws its newest read; All records' Show more waits, pages by rows loaded                                                                                   |
 | 258 | [Date labels](258-date-labels.md)                                       | In progress; All records' From and To are visible, named by `aria-label` "Recorded from" / "Recorded to"; open: names that start with the visible word                                                                                                                                                  |
 | 272 | [Follow-up session: anyone records](272-follow-up-session-recording.md) | In progress; anyone records at any unit in its blocks, off the list is a one-off; supersedes D-117-15/18/58, D-117-16 in part; refines D-117-24/26/40/45/47, D-251-3 (owner, 2026-11-23)                                                                                                                |
-| 273 | [Privacy policy](273-privacy-policy.md)                                 | In progress; draft held for the erasure PR; public `/privacy`, footer on sign-in, waiting and Account; D-117-4/33 superseded in part, D-07-1/2 excepted (D-273-11, owner); open: none (D-29-3, D-33-2 in part, D-123-6 superseded by #279)                                                              |
+| 273 | [Privacy policy](273-privacy-policy.md)                                 | In progress; draft PR #276 holds #279 and #289; public `/privacy`, footer on sign-in, waiting and Account; D-117-4/33 superseded in part, D-07-1/2 excepted (D-273-11, owner); D-273-16/17: owner rulings 2026-12-01; open: none (D-29-3, D-33-2 in part, D-123-6 superseded by #279)                   |
 | 275 | [Follow-up session: unit thread](275-follow-up-unit-thread.md)          | In progress; a thread of earlier visits above Interest level at a listed unit, stored in LocalCopy v3; supersedes D-196-4, D-35-6, D-160-8 in part (owner); late arrival a known limit (answer A)                                                                                                       |
 | 278 | [Offline shell: every block](278-offline-shell-every-block.md)          | In progress; a follow-up session's shell offers every block it has, LocalCopy v4; supersedes D-117-48 in part, D-272-21, D-275-20 in part (owner)                                                                                                                                                       |
-| 279 | [Erasure and retention](279-erasure.md)                                 | In progress; erasure on request and by a daily job; supersedes D-29-3, D-33-2 in part, D-33-8, D-34-8, D-123-6 (owner); applies D-273-11 to D-117-4/33, D-07-1/2                                                                                                                                        |
+| 279 | [Erasure and retention](279-erasure.md)                                 | Merged into #276's branch; erasure on request and by a daily job; supersedes D-29-3, D-33-2 in part, D-33-8, D-34-8, D-123-6 (owner); applies D-273-11 to D-117-4/33, D-07-1/2                                                                                                                          |
