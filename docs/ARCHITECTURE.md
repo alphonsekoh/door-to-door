@@ -518,7 +518,9 @@ look for the same names. Only the plain-http runs, E2E and Compose, turn it off
   Online-only, re-read from the server after each change; only a queued visit's own
   marking happens later, on the server (D-117-73).
 - Follow-up session: created with households picked from the follow-up list
-  (`household-picker.tsx`, `src/lib/follow-ups/pick.ts`); its admin page lists the picks
+  (`household-picker.tsx`, `src/lib/follow-ups/pick.ts`; from 1024px a two-pane planner over
+  `GET /households/listed`, sorted and filtered on the device by `src/lib/follow-ups/plan.ts`,
+  with a history panel, D-283-13 to D-283-18); its admin page lists the picks
   (`GET /sessions/{id}/households`, `session-households.tsx`) with read-only blocks. The
   member's session screen is "Households to revisit" (`GET /sessions/{id}/revisits`,
   re-read on its 30s poll); the block screen shows listed units as chips and reads the

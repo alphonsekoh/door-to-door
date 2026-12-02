@@ -17,7 +17,7 @@ schema or server change.
 ### As planned
 
 - **D-246-1 · The search runs on the device over the loaded rows (owner, 2026-11-21,
-  plan Q1 (a)).** Nothing is sent, and there is no debounce. The issue's API `q` and
+  plan Q1 (a)).** _Extended by D-283-17:_ the planner filters its list the same way. Nothing is sent, and there is no debounce. The issue's API `q` and
   debounce came from a brief that misread All records, which has neither. Extends D-29-5
   and D-30-6 to this list. _Why:_ it is what All records does, and a `q` on the API
   would put names and numbers in request URLs and the server's logs, against D-129-7 and

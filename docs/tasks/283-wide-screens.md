@@ -1,6 +1,6 @@
 # #283 · Wide screens: the website layout, foldables and iPads
 
-- **Status:** In progress; slice 1 (the app frame at every width) built on `feat/283-wide-screens`, slices 2 and 3 not yet
+- **Status:** In progress; slices 1 (the app frame) and 2 (the desktop session planner, `feat/283-desktop-planner`) built, slice 3 not yet
 - **Phase:** 7 - Hardening
 - **Depends on:** #111, #117, #77, #32, #37
 
@@ -31,8 +31,8 @@ Slice 1 (D-283-1 to D-283-11). The code cites D-283-1, 2, 3, 5, 6, 7, 9 and 11.
   (`--rail-width`, 80px at every text size). `--breakpoint-sm` and `--breakpoint-lg` are
   stated in `@theme`. `--shadow-sheet`, `--shadow-dialog` and `--shadow-panel` replace the
   sheet's one-off shadow literal (same values as before). `screen-(sm|md|lg|xl)` and
-  `max-w-screen-sm` leave `src` (`widths.test.ts` scans for them). The plan's `plan-pane`
-  token comes with slice 2. Extends D-111-5, D-111-10. _Why:_ columns keep their measure
+  `max-w-screen-sm` leave `src` (`widths.test.ts` scans for them). `--container-plan-pane`
+  (`w-plan-pane`) comes with slice 2, at 16 reader-rems (D-283-16). Extends D-111-5, D-111-10. _Why:_ columns keep their measure
   as text grows; Tailwind's own `screen-sm` is 640px of nothing in particular.
 - **D-283-4 · 640-1023px keeps the bottom tab bar.** The `ul` is capped at `max-w-column`.
   _Why:_ unfolded phones are used one-handed at the door, and one nav switch point keeps
@@ -98,10 +98,93 @@ Slice 1 (D-283-1 to D-283-11). The code cites D-283-1, 2, 3, 5, 6, 7, 9 and 11.
   check sets the offline shell's custom properties directly, the shell setting them is
   unit-tested).
 
-Slices 2 and 3: not yet built. Their decisions (the planner, `GET /households/listed`,
-tables, the history panel, part 3's scope) will be added here as D-283-12 onward.
+Slice 2 (D-283-12 to D-283-19). The code cites D-283-14 to D-283-18.
+
+- **D-283-12 · `GET /sessions` rows carry `blockCount` and `visitCount`** (`SessionListEntry`
+  over `SessionFields`, as `Visit` over `VisitFields`; additive). Both come from grouped
+  subqueries joined on, with distinct aliases (a correlated count hit a 42702 ambiguity),
+  so the page and its total still run together: depth 1, two statements, pinned per
+  D-252-3. Follows D-20-3, D-252-1. _Known limit:_ `listSessions` aggregates every visit on
+  each call; fine at today's size, later a lateral join or subqueries limited to the page's
+  ids.
+- **D-283-13 · `GET /households/listed`: the follow-up list by household, for the
+  planner (admin).** One predicate, `owedOnList`, in `list-rule.ts` beside `onRevisitList`,
+  shared with the pick check (D-117-38) and proved by an agreement test: every id it
+  returns is accepted by `POST /sessions`, and an unreturned household with a note is
+  `409`. `GET /follow-ups` unchanged (D-22-1); counts households (D-117-56). The server
+  orders by block name as text; the device re-sorts numerically. An entry whose notes
+  vanished between the page and the notes read (a resolving visit, an erasure) is dropped,
+  not answered as `500` for breaking `minItems`: a page may come back one short and
+  `hasMore` may be true before an empty page. _Why dropped, not REPEATABLE READ:_ it keeps
+  the two parallel reads and the pinned round trips (D-252-3). _To do:_ after #276 lands,
+  add an erased household to the agreement test's `OFF_LIST`. _Why the endpoint:_ interest
+  and last visit without a read per household (D-252).
+- **D-283-14 · Tables are one semantic `<table>` per list, a table only where `lg` and its
+  container are at least 36rem (`tabular`), otherwise today's cards.** Every element has an
+  explicit `role` (WebKit drops table semantics when `display` changes). Columns new to a
+  screen are absent below lg. _Why:_ the container query is in root rems, so large text
+  falls back to cards and phones stay as they are. Sort headers are `th[aria-sort]` holding
+  a button, at least 44px wide and high (D-283-8); logic in `src/lib/tables/sort.ts`. Phone
+  rows: a tap anywhere toggles the row (the checkbox cell's label fills its cell), tinted
+  by `has-[label:active]`, a `globals.css` utility replacing `press-row` on the door label
+  (refines D-111-11 for table rows). Sticky heads sit below the pinned sync bar: only the
+  pinned button carries `data-sync-pinned`, `:root:has([data-sync-pinned])` sets
+  `--sync-row`, so sticky is banner-top plus `--sync-row`, 0 inside a sheet body; rows and
+  the elements focus scrolls to (checkbox, its label, History) carry scroll-margin-top.
+  The ungrouped `tbody`'s key is constant, so a change of first row does not remount it
+  (focus returns to History). Status chip and Last visit dates stay on one line in table
+  mode.
+- **D-283-15 · Sessions is a table from lg; order and the first 25 unchanged, no sort.**
+  The Kind column reads "Door-to-door" for a regular session, in the table only (card mode
+  hides the Kind cell): refines D-117-20, which put a badge on follow-up sessions alone,
+  because a column needs a value in every row.
+- **D-283-16 · The planner is the New session form, two panes from lg; no new route.**
+  D-117-39 kept (everything starts ticked); its summary now reads "Visiting N of M
+  households" so it does not collide with the picker's `role="status"` line. The plan pane
+  is 16 reader-rems (18 left the table under 36rem at 1024px). The container threshold is
+  55rem with `gap-x-4` and `p-3` at planner width, so two panes hold at 1024px with a
+  17px classic scrollbar while the table keeps at least 36rem. The sticky pane reads the
+  count, then Create draft and Cancel, then the blocker and failure, then the by-block
+  list, so Create draft is in view with a long list. A block heading shows "Blk N" on
+  phones and "Blk N · street" from 1024px. `PickedSummary`'s list is focusable
+  (`tabIndex` 0) so it scrolls by keyboard. At large text the panes stack. Enter in the
+  planner's search, Overdue only and every row checkbox is swallowed; Enter in the session
+  name still submits. Refines D-117-39.
+- **D-283-17 · The planner sorts by block (grouped, default), interest, last visit and
+  due, and filters by search, block, interest and overdue, on the device; filters and sort
+  are form state, not the address.** Extends D-246-1, D-246-2; D-246-3 and D-257-1 do not
+  apply (a form, never left by a navigation); block options come from the list, not
+  `/blocks` (unlike D-246-5). _Tick all acts on the rows shown (orchestrator's decision
+  after review; the owner can override):_ while any filter is set (a search of only spaces
+  is not one) the buttons read "Tick shown" / "Untick shown"; "N ticked households are
+  hidden by filters" with Show all at every width; the phone's "N households hidden" line
+  only when none of the hidden rows is ticked. Show all also resets the sort to Door
+  (orchestrator's choice; the owner can override). A block filter whose last household
+  leaves the list is cleared. Refines D-117-39 (Tick all / Untick all) and D-117-22.
+- **D-283-18 · From the planner, a household's history opens in a right-hand panel
+  (`HouseholdHistorySheet`); changes in it re-read the list, quietly.** Quiet means sort,
+  filters, the open panel and the ticks are kept. After a `409`, Create draft stays
+  disabled while the list is read again and focus stays on the page, as D-221-15 (owner)
+  requires, which is kept; a failed re-read shows "Could not load the follow-up list."
+  with Try again and keeps Create draft disabled. Refines D-221-6 and D-117-38 (the 409
+  path). Keeps D-160-7, D-90-9, D-252-12.
+- **D-283-19 · Add households reads the same list through the same picker, without
+  History, and from lg is also a sortable, filterable table inside its dialog.** Keeps
+  D-117-42, D-117-43.
+
+Slice 3: not yet built. Its decisions (the admin lists' tables, part 3's scope) will be
+added here from D-283-20.
 
 ## Evidence
+
+Slice 2 (fix round 3, d3bf879): coverage thresholds met; native E2E on five projects 232
+passed, 35 project skips. Device checks rounds 1 and 2 (`scratchpad/board/verify-283s2-r1.md`,
+`-r2.md`) and two review rounds. The planner E2E seeds its own blocks `P{C|W}{n}` on
+"Planner Test Street" through sync and the follow-ups API and leaves a draft session
+(sessions cannot be deleted; blocks are not cleaned up; the E2E database is reset per run,
+D-37-4, D-37-7). The integration helper is `test/listed-page.ts`.
+
+Slice 1:
 
 - Coverage after fix round 2: 316 files, 5784 tests.
 - Native E2E, five projects: 218 passed, 16 project-gated skips. Earlier rounds: 212 at
@@ -111,6 +194,18 @@ tables, the history panel, part 3's scope) will be added here as D-283-12 onward
   minor one D-283-9. Report: `scratchpad/board/verify-283s1-r1.md`.
 
 ## Known limits
+
+Slice 2:
+
+- A 240px page scroll in Chromium when focus goes to the picker after the household left
+  the list (cause not found).
+- Units run into the row's padding at 320px and 32px text (better than `dev`).
+- Screen readers: the door is read twice (checkbox name, then rowheader); block heading
+  rows count as rows; at phone width the picker and the Sessions list are tables without
+  column headers, where they were lists; the hidden-ticks line is not a live region.
+- `listSessions` aggregates every visit on each call (D-283-12).
+
+Slice 1:
 
 - Desktops with always-visible scrollbars (Windows, Linux): the centred column shifts by
   the scrollbar's width when a sheet's scroll lock hides it. `scrollbar-gutter: stable`
@@ -125,8 +220,11 @@ tables, the history panel, part 3's scope) will be added here as D-283-12 onward
 
 ## Relies on
 
-D-111-5, D-111-10, D-111-18, D-111-48, D-90-1 to D-90-11, D-25-4, D-77-12, D-30-8, D-37-6.
+D-111-5, D-111-10, D-111-18, D-111-48, D-90-1 to D-90-11, D-25-4, D-77-12, D-30-8, D-37-6;
+slice 2 also D-117-22, D-117-38, D-117-39, D-117-40, D-221-6, D-221-15, D-246-1 to D-246-3,
+D-252-3, D-257-1.
 
 ## Open questions
 
-Owner question A (part 3's scope) blocks slice 3 only; recorded with slice 3.
+Owner question A (part 3's scope) blocks slice 3 only; recorded with slice 3. Two slice 2
+choices the owner can override: D-283-17's "Tick shown" and Show all resetting the sort.
