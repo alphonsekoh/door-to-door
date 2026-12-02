@@ -55,7 +55,7 @@ flowchart LR
 | `drizzle/`            | Generated migrations and their checksums                        | excluded | From `npm run db:generate` only, which appends `checksums.sha256` (D-131-9).          |
 | `scripts/`            | migrate, seed, create-admin, check-blank-text, icons, stage-*   | excluded | Glue over `src/db` and `src/server`; `check-standalone.ts` runs as npm's `postbuild`. |
 | `src/app/sw.ts`       | Service worker source (Serwist)                                 | —        | Served at `/serwist/sw.js` by `src/app/serwist/[path]/route.ts`.                      |
-| `e2e/`                | Playwright specs                                                | —        | Pixel 5 and iPhone 13 profiles, standalone production build.                          |
+| `e2e/`                | Playwright specs                                                | —        | Pixel 5 and iPhone 13 profiles, plus three `@wide` ones, standalone production build. |
 | `test/`               | Vitest setup, global setup and shared test helpers              | —        | Migrates the test database and makes the run's config folder (D-109-1).               |
 
 ## Domain model
@@ -414,7 +414,7 @@ look for the same names. Only the plain-http runs, E2E and Compose, turn it off
   approved below. The Admin tab's badge and the landing page's card read
   `src/lib/session/approval-count.ts`, once per document load (D-249-14, D-249-15).
 - Overlay layers: sync status bar `z-20` (sticky while something is unsent), banners
-  `z-30`, bottom nav `z-40`, sheets `z-50`, confirm and Not saved dialogs `z-60`, account
+  `z-30`, bottom nav (a left rail from 1024px) `z-40`, sheets `z-50`, confirm and Not saved dialogs `z-60`, account
   screen `z-70`.
   Guarded by `src/components/overlay-layers.test.ts`, which walks every component folder
   and reads the sheet and dialog layers from `src/components/ui/sheet.tsx`.
@@ -448,7 +448,9 @@ look for the same names. Only the plain-http runs, E2E and Compose, turn it off
     the type scale are multiples of it.
   - `chrome-size` holds the nav, the docked Save bar, the sync row and a sheet's
     `SheetActions` at the 16px base (`--chrome-rem`) at every text size; `--nav-height`
-    is 64px. `reader-size` gives content inside them the reader's size back, such as a
+    is 64px below 1024px and 0 from there, where the nav is a left rail (D-283-5, D-283-6);
+    `--nav-inset` is the home indicator's room the bottom nav covers, 0 where none is
+    drawn, and `dock-pb` pads a docked bar to fill it. `reader-size` gives content inside them the reader's size back, such as a
     sheet's note on why Send is grey. `bleed-x` lines them up with the page's margin
     (`--page-gutter`). `scroll-clear-chrome` scrolls clear of the page's chrome, and
     `scroll-clear-sheet-actions` clears a sheet's bar by the height `SheetActions`
@@ -491,7 +493,10 @@ look for the same names. Only the plain-http runs, E2E and Compose, turn it off
   `src/lib/session/screen-trail.ts`, fed by `ScreenTrailKeeper` in `AppShell` (D-111-28).
   Every date goes through `src/lib/history/dates.ts` (D-111-29).
 - The bottom nav does not render on public routes (its prefetches poisoned the
-  router cache before sign-in) nor on the offline shell.
+  router cache before sign-in) nor on the offline shell. From 1024px it is an 80px left rail and the page and fixed
+  banners clear it by `--rail-offset`, set with `:has()` only while it is drawn (D-283-5).
+  Sheets are a bottom sheet, a capped centred sheet from 640px and a centred dialog or
+  right panel from 1024px (D-283-7).
 - Active-session screen: "Join this session" (shown until the caller is in the server's
   participants list) and a "Your team" card (`outing-team.tsx`, `team-sheet.tsx`, texts in
   `src/lib/teams/team-ui.ts`). Online-only: controls disable offline and nothing is queued or
@@ -754,12 +759,12 @@ another member's visit (D-21-5) has a team exception (D-74-22), not a way around
 
 ## Testing
 
-| Layer       | Tool                             | Runs against                                                           |
-| ----------- | -------------------------------- | ---------------------------------------------------------------------- |
-| unit        | Vitest (`*.test.ts`)             | node                                                                   |
-| integration | Vitest (`*.integration.test.ts`) | real PostgreSQL (`db-test`, 5433)                                      |
-| components  | Vitest (`*.test.tsx`)            | jsdom + Testing Library                                                |
-| e2e         | Playwright (`e2e/`)              | standalone production build, Pixel 5 (Chromium) and iPhone 13 (WebKit) |
+| Layer       | Tool                             | Runs against                                                                                            |
+| ----------- | -------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| unit        | Vitest (`*.test.ts`)             | node                                                                                                    |
+| integration | Vitest (`*.integration.test.ts`) | real PostgreSQL (`db-test`, 5433)                                                                       |
+| components  | Vitest (`*.test.tsx`)            | jsdom + Testing Library                                                                                 |
+| e2e         | Playwright (`e2e/`)              | standalone production build, Pixel 5 (Chromium), iPhone 13 (WebKit) and three @wide profiles (D-283-11) |
 
 The E2E browser runs at UTC+14 and its server at UTC−12, and every page a fixture hands
 out fails its test on a hydration mismatch, attributes included (D-117-64), or on any
