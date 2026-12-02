@@ -1,5 +1,5 @@
-import type { OutingSession, SessionBlock } from "@/generated/types.gen";
-import type { SessionBlockRow, SessionRow } from "@/server/sessions/service";
+import type { OutingSession, SessionBlock, SessionListEntry } from "@/generated/types.gen";
+import type { SessionBlockRow, SessionListRow, SessionRow } from "@/server/sessions/service";
 
 /*
  * Maps database rows to the contract's shapes. Kept apart from the service so
@@ -18,6 +18,10 @@ export function toOutingSession(row: SessionRow): OutingSession {
     createdBy: { id: row.createdById, name: row.createdByName, image: row.createdByImage },
     createdAt: row.createdAt.toISOString(),
   };
+}
+
+export function toSessionListEntry(row: SessionListRow): SessionListEntry {
+  return { ...toOutingSession(row), blockCount: row.blockCount, visitCount: row.visitCount };
 }
 
 export function toSessionBlock(row: SessionBlockRow): SessionBlock {

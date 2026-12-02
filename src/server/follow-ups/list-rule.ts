@@ -18,6 +18,18 @@ import { blocks, followUps, households, outingSessions, sessionHouseholds } from
 /* A note nobody has removed. Removal is soft, so every ordinary read needs it. */
 export const liveFollowUp = isNull(followUps.deletedAt);
 
+/*
+ * A note that puts its household on the follow-up list: listed by an admin,
+ * not removed, still owed. A suggestion, a resolved note or a removed one
+ * never does. One predicate behind both the list of households an admin may
+ * pick and the check that a pick is on it, so they cannot disagree.
+ */
+export const owedOnList = and(
+  eq(followUps.status, "listed"),
+  liveFollowUp,
+  isNull(followUps.doneAt),
+);
+
 export type RevisitSession = { id: string; kind: SessionKind; startedAt: Date | null };
 
 /*

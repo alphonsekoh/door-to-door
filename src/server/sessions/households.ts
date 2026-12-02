@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { Database } from "@/db/client";
 import type { SessionKind, SessionStatus } from "@/db/schema";
 import {
@@ -18,6 +18,7 @@ import {
   byNoteOwedThenResolved,
   liveFollowUp,
   onRevisitList,
+  owedOnList,
   type RevisitSession,
 } from "@/server/follow-ups/list-rule";
 import { ConflictError, NotFoundError } from "@/server/http/errors";
@@ -121,14 +122,7 @@ export async function pickHouseholds(
   const owed = await tx
     .selectDistinct({ householdId: followUps.householdId })
     .from(followUps)
-    .where(
-      and(
-        inArray(followUps.householdId, unique),
-        eq(followUps.status, "listed"),
-        liveFollowUp,
-        isNull(followUps.doneAt),
-      ),
-    );
+    .where(and(inArray(followUps.householdId, unique), owedOnList));
   if (owed.length !== unique.length) {
     throw new ConflictError(
       "not_on_follow_up_list",

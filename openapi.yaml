@@ -369,9 +369,12 @@ components:
         name: { type: [string, "null"] }
         image: { type: [string, "null"], format: uri }
 
-    OutingSession:
+    SessionFields:
+      description: |
+        Every field of a session, shared by the two shapes a session is
+        answered in: `OutingSession` is exactly these, and `SessionListEntry`
+        these and its counts.
       type: object
-      additionalProperties: false
       required: [id, title, kind, status, startedAt, endedAt, createdBy, createdAt]
       properties:
         id: { type: string, format: uuid }
@@ -385,6 +388,33 @@ components:
         endedAt: { type: [string, "null"], format: date-time }
         createdBy: { $ref: "#/components/schemas/UserSummary" }
         createdAt: { type: string, format: date-time }
+
+    OutingSession:
+      allOf:
+        - $ref: "#/components/schemas/SessionFields"
+      unevaluatedProperties: false
+
+    SessionListEntry:
+      description: |
+        A session as `GET /sessions` lists it: every field of the session,
+        and how big it is, so a list can show that without a read per
+        session.
+      allOf:
+        - $ref: "#/components/schemas/SessionFields"
+        - type: object
+          required: [blockCount, visitCount]
+          properties:
+            blockCount:
+              type: integer
+              minimum: 0
+              description: |
+                Blocks attached to the session now. A follow-up session's
+                blocks are its picked households' blocks.
+            visitCount:
+              type: integer
+              minimum: 0
+              description: Visits recorded in this session, by every member.
+      unevaluatedProperties: false
 
     ActiveSession:
       description: The active session together with the blocks a member can pick.
@@ -1262,7 +1292,7 @@ components:
       properties:
         data:
           type: array
-          items: { $ref: "#/components/schemas/OutingSession" }
+          items: { $ref: "#/components/schemas/SessionListEntry" }
         pagination: { $ref: "#/components/schemas/PaginationMeta" }
 
     BlockList:
@@ -1476,6 +1506,44 @@ components:
           items: { $ref: "#/components/schemas/HouseholdAttention" }
         pagination: { $ref: "#/components/schemas/PaginationMeta" }
 
+    FollowUpHousehold:
+      description: |
+        One household on the follow-up list, with what a session planner
+        weighs: the notes still owed there, its block and its latest visit.
+      type: object
+      additionalProperties: false
+      required: [household, block, notes, latestVisit]
+      properties:
+        household: { $ref: "#/components/schemas/Household" }
+        block: { $ref: "#/components/schemas/Block" }
+        notes:
+          type: array
+          minItems: 1
+          description: |
+            Its `listed`, not removed, outstanding notes, the reason it is on
+            the list: soonest due first, undated last, then oldest first.
+          items: { $ref: "#/components/schemas/FollowUp" }
+        latestVisit:
+          description: |
+            The most recent visit here in any session, by `createdAt` (ties
+            broken by `id`), or null.
+          oneOf:
+            - $ref: "#/components/schemas/Visit"
+            - type: "null"
+
+    FollowUpHouseholdList:
+      type: object
+      additionalProperties: false
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          description: |
+            Ordered by block name, then street (two blocks may share a name),
+            then unit number, so a block's households are always together.
+          items: { $ref: "#/components/schemas/FollowUpHousehold" }
+        pagination: { $ref: "#/components/schemas/PaginationMeta" }
+
   parameters:
     Limit:
       name: limit
@@ -1557,7 +1625,7 @@ paths:
       description: |
         **Requires: admin.** Newest first: by `createdAt`, then `id`, both
         descending, so sessions created at the same instant keep one order
-        across pages.
+        across pages. Each session comes with its block and visit counts.
       parameters:
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Offset"
@@ -2380,6 +2448,37 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/HouseholdAttentionList" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /households/listed:
+    get:
+      tags: [Households]
+      operationId: listHouseholdsOnFollowUpList
+      summary: The follow-up list, a household at a time
+      description: |
+        **Requires: admin.** Every household with at least one `listed`, not
+        removed, outstanding note: exactly the households a follow-up
+        session may pick (`POST /sessions` with `kind: follow_up`, and
+        `POST /sessions/{id}/households`); any other is
+        `409 not_on_follow_up_list` there. Each comes with its owed notes,
+        its block and its latest visit, so a planner can show, sort and
+        filter by interest, last visit and due day without a read per
+        household.
+
+        A household with two owed notes is one entry. Suggestions, notes
+        already resolved and removed notes never put a household here.
+        A planner reads every page (see "Paging").
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: Households on the follow-up list.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FollowUpHouseholdList" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }

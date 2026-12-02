@@ -242,7 +242,13 @@ export type UserSummary = {
     image?: string | null;
 };
 
-export type OutingSession = {
+/**
+ * Every field of a session, shared by the two shapes a session is
+ * answered in: `OutingSession` is exactly these, and `SessionListEntry`
+ * these and its counts.
+ *
+ */
+export type SessionFields = {
     id: string;
     title: string;
     kind: SessionKind;
@@ -254,6 +260,27 @@ export type OutingSession = {
     endedAt: string | null;
     createdBy: UserSummary;
     createdAt: string;
+};
+
+export type OutingSession = SessionFields;
+
+/**
+ * A session as `GET /sessions` lists it: every field of the session,
+ * and how big it is, so a list can show that without a read per
+ * session.
+ *
+ */
+export type SessionListEntry = SessionFields & {
+    /**
+     * Blocks attached to the session now. A follow-up session's
+     * blocks are its picked households' blocks.
+     *
+     */
+    blockCount: number;
+    /**
+     * Visits recorded in this session, by every member.
+     */
+    visitCount: number;
 };
 
 /**
@@ -956,7 +983,7 @@ export type TeamList = {
 };
 
 export type SessionList = {
-    data: Array<OutingSession>;
+    data: Array<SessionListEntry>;
     pagination: PaginationMeta;
 };
 
@@ -1118,6 +1145,38 @@ export type HouseholdAttention = {
 
 export type HouseholdAttentionList = {
     data: Array<HouseholdAttention>;
+    pagination: PaginationMeta;
+};
+
+/**
+ * One household on the follow-up list, with what a session planner
+ * weighs: the notes still owed there, its block and its latest visit.
+ *
+ */
+export type FollowUpHousehold = {
+    household: Household;
+    block: Block;
+    /**
+     * Its `listed`, not removed, outstanding notes, the reason it is on
+     * the list: soonest due first, undated last, then oldest first.
+     *
+     */
+    notes: Array<FollowUp>;
+    /**
+     * The most recent visit here in any session, by `createdAt` (ties
+     * broken by `id`), or null.
+     *
+     */
+    latestVisit: Visit | null;
+};
+
+export type FollowUpHouseholdList = {
+    /**
+     * Ordered by block name, then street (two blocks may share a name),
+     * then unit number, so a block's households are always together.
+     *
+     */
+    data: Array<FollowUpHousehold>;
     pagination: PaginationMeta;
 };
 
@@ -2674,6 +2733,60 @@ export type ListHouseholdsNeedingAttentionResponses = {
 };
 
 export type ListHouseholdsNeedingAttentionResponse = ListHouseholdsNeedingAttentionResponses[keyof ListHouseholdsNeedingAttentionResponses];
+
+export type ListHouseholdsOnFollowUpListData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Rows per page.
+         */
+        limit?: number;
+        /**
+         * Rows to skip. Past 10,000 is `400`; narrow the filter instead.
+         */
+        offset?: number;
+    };
+    url: '/households/listed';
+};
+
+export type ListHouseholdsOnFollowUpListErrors = {
+    /**
+     * The request failed validation against this contract.
+     */
+    400: Error;
+    /**
+     * No valid session. Also returned for a valid token whose account no
+     * longer exists, or whose sign-in has ended (signed out, ended by an
+     * admin, or ended by a deactivation since reversed): the account and
+     * the sign-in are looked up on every request, so such a cookie is
+     * treated as signed out.
+     *
+     */
+    401: Error;
+    /**
+     * Authenticated, but not permitted. Returned to members calling
+     * admin-only operations, to members amending another member's record,
+     * to any account deactivated after its session was issued
+     * (`account_deactivated`), and to an account waiting for approval
+     * (`account_pending`) or rejected (`account_blocked`; see "Approval").
+     * Also returned to a write sent from another origin (see "Same origin
+     * only").
+     *
+     */
+    403: Error;
+};
+
+export type ListHouseholdsOnFollowUpListError = ListHouseholdsOnFollowUpListErrors[keyof ListHouseholdsOnFollowUpListErrors];
+
+export type ListHouseholdsOnFollowUpListResponses = {
+    /**
+     * Households on the follow-up list.
+     */
+    200: FollowUpHouseholdList;
+};
+
+export type ListHouseholdsOnFollowUpListResponse = ListHouseholdsOnFollowUpListResponses[keyof ListHouseholdsOnFollowUpListResponses];
 
 export type GetHouseholdHistoryData = {
     body?: never;
