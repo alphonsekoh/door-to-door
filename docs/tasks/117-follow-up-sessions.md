@@ -170,7 +170,7 @@ well." (D-117-62 onwards).
 - **D-117-20 · The kind is chosen once, at creation, from two cards with plain hints**
   ("You can't change this later"). A "Follow-up" badge marks follow-up sessions wherever
   sessions are named; door-to-door carries none. _Why:_ the badge is news only on the
-  unusual kind. _Refined by D-117-39:_ Follow-up also picks the households.
+  unusual kind. _Refined by D-117-39:_ Follow-up also picks the households. _Refined by D-283-15:_ the Sessions table's Kind column says "Door-to-door".
 - **D-117-21 · `/admin/follow-ups`: To review, On the list, Dismissed, in `?tab=`.**
   Unknown values read as the default (D-29-4); members get `404` (D-28-5). Dismissed is
   read-only and says who removed each note, how, when and why. On `/admin/sessions` a
@@ -185,7 +185,7 @@ well." (D-117-62 onwards).
   follow-up list". `GET /households/attention` now also leaves out households with a
   pending suggestion, and removed notes don't count. Refines D-30-1. _Why:_ the note members read is an
   instruction, not a history fact; a door in the review queue is already being handled.
-  _Refined by D-117-46:_ each place also offers "Also add to {session}".
+  _Refined by D-117-46:_ each place also offers "Also add to {session}". _Refined by D-283-17:_ the follow-up list by household is `GET /households/listed`, which the planner shows.
 - ~~**D-117-23 · A follow-up session's admin page shows "Households to revisit (N)".**
   Listed households in blocks the session does not cover are named, with "Add Blk N".
   The list is computed live, so an ended session's list says it is today's. _Why:_ the
@@ -287,13 +287,13 @@ well." (D-117-62 onwards).
   household to visit."; `blockIds` on it, or `householdIds` on a regular one, is `400`.
   Each pick needs a listed, live, outstanding note: unknown `404`, unlisted
   `409 not_on_follow_up_list`, all or nothing. _Why:_ the owner's rule, held by the
-  server whatever a stale screen sent.
+  server whatever a stale screen sent. _Refined by D-283-13:_ the check is `owedOnList`.
 - **D-117-39 · Creating one offers the whole follow-up list, all ticked.** Grouped by
   block, each household with its first note ("+N more"), "N of M households ticked" and
   Untick all / Tick all. Create draft waits and says why beside it; with nothing on the
   list the Follow-up card links to it. Refines D-117-20. _Why:_ the list is usually the
   session, so unticking is the exception; a held button says what it waits for.
-  _Refined by D-137-1:_ that link opens On the list.
+  _Refined by D-137-1:_ that link opens On the list. _Refined by D-283-16, D-283-17:_ from 1024px a two-pane planner, "Visiting N of M households", and Tick/Untick shown while filtered.
 - **D-117-40 · The list rule: picked for the session, with a listed, live note owed or
   resolved since it started (a draft: owed only).** Still one predicate, `onRevisitList`,
   behind the revisits list, the recording refusal (D-117-15) and the member-edit check
@@ -303,7 +303,8 @@ well." (D-117-62 onwards).
   disagree. _Refined by D-117-55:_ a resolution counts from the later of the start and
   the pick; the mirror reads `ActiveSession.picks`. _Refined by D-272-4 and D-272-15:_
   recording is no longer a use of the rule; the agreement test compares the revisits list,
-  the marking (`done_visit_id`) and the note check.
+  the marking (`done_visit_id`) and the note check. _Refined by D-283-13:_ the follow-up
+  list's predicate, `owedOnList`, also lives in `list-rule.ts`.
 - **D-117-41 · Picks are sticky.** Resolving or removing a note never changes picks, and
   removing a note is never refused because a session picked it: the household leaves
   that session's list, and returns if it is listed or reopened again. _Why:_ the

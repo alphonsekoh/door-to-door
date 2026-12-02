@@ -152,7 +152,13 @@ export const zSessionBlock = z.object({
     activeMembers: z.array(zUserSummary)
 });
 
-export const zOutingSession = z.object({
+/**
+ * Every field of a session, shared by the two shapes a session is
+ * answered in: `OutingSession` is exactly these, and `SessionListEntry`
+ * these and its counts.
+ *
+ */
+export const zSessionFields = z.object({
     id: z.uuid(),
     title: z.string().min(1).max(160),
     kind: zSessionKind,
@@ -162,6 +168,19 @@ export const zOutingSession = z.object({
     createdBy: zUserSummary,
     createdAt: z.iso.datetime()
 });
+
+export const zOutingSession = zSessionFields;
+
+/**
+ * A session as `GET /sessions` lists it: every field of the session,
+ * and how big it is, so a list can show that without a read per
+ * session.
+ *
+ */
+export const zSessionListEntry = zSessionFields.and(z.object({
+    blockCount: z.int().gte(0),
+    visitCount: z.int().gte(0)
+}));
 
 export const zSessionPick = z.object({
     householdId: z.uuid(),
@@ -566,7 +585,7 @@ export const zTeamList = z.object({
 });
 
 export const zSessionList = z.object({
-    data: z.array(zOutingSession),
+    data: z.array(zSessionListEntry),
     pagination: zPaginationMeta
 });
 
@@ -685,6 +704,23 @@ export const zHouseholdAttention = z.object({
 
 export const zHouseholdAttentionList = z.object({
     data: z.array(zHouseholdAttention),
+    pagination: zPaginationMeta
+});
+
+/**
+ * One household on the follow-up list, with what a session planner
+ * weighs: the notes still owed there, its block and its latest visit.
+ *
+ */
+export const zFollowUpHousehold = z.object({
+    household: zHousehold,
+    block: zBlock,
+    notes: z.array(zFollowUp).min(1),
+    latestVisit: zVisit.nullable()
+});
+
+export const zFollowUpHouseholdList = z.object({
+    data: z.array(zFollowUpHousehold),
     pagination: zPaginationMeta
 });
 
@@ -968,6 +1004,16 @@ export const zListHouseholdsNeedingAttentionQuery = z.object({
  * Households worth a return visit.
  */
 export const zListHouseholdsNeedingAttentionResponse = zHouseholdAttentionList;
+
+export const zListHouseholdsOnFollowUpListQuery = z.object({
+    limit: z.int().gte(1).lte(100).optional().default(50),
+    offset: z.int().gte(0).lte(10000).optional().default(0)
+});
+
+/**
+ * Households on the follow-up list.
+ */
+export const zListHouseholdsOnFollowUpListResponse = zFollowUpHouseholdList;
 
 export const zGetHouseholdHistoryPath = z.object({
     id: z.uuid()

@@ -5,11 +5,13 @@ import type { SessionKind } from "@/db/schema";
 import { blocks, followUps, households, outingSessions, sessionHouseholds } from "@/db/schema";
 
 /*
- * A follow-up session's list: what the session screen shows, which
- * households' notes a visit marks done, and whether a member may change a
- * listed note. One rule, written once, behind the revisits endpoint, the
- * marking and that right, so they cannot disagree. It never decides where
- * a visit may be recorded (D-272-2).
+ * Two rules, each written once. The follow-up list (`owedOnList`): which
+ * households an admin may pick for a follow-up session, behind both the
+ * picker's list and the check on a pick. A follow-up session's list
+ * (`onRevisitList`): what the session screen shows, which households' notes
+ * a visit marks done, and whether a member may change a listed note, behind
+ * the revisits endpoint, the marking and that right, so they cannot
+ * disagree. Neither decides where a visit may be recorded (D-272-2).
  *
  * Kept apart from revisits.ts, which reads visits, so the visit service can
  * use the rule without importing itself back.
@@ -17,6 +19,18 @@ import { blocks, followUps, households, outingSessions, sessionHouseholds } from
 
 /* A note nobody has removed. Removal is soft, so every ordinary read needs it. */
 export const liveFollowUp = isNull(followUps.deletedAt);
+
+/*
+ * A note that puts its household on the follow-up list: listed by an admin,
+ * not removed, still owed. A suggestion, a resolved note or a removed one
+ * never does. One predicate behind both the list of households an admin may
+ * pick and the check that a pick is on it, so they cannot disagree.
+ */
+export const owedOnList = and(
+  eq(followUps.status, "listed"),
+  liveFollowUp,
+  isNull(followUps.doneAt),
+);
 
 export type RevisitSession = { id: string; kind: SessionKind; startedAt: Date | null };
 

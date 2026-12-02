@@ -33,7 +33,8 @@ change. Owner rulings of 2026-11-23: Q1 = A (a visit off the list is a one-off),
   note changes.** The recording-only helpers (`listBinds`, `assertMayRecordHere`,
   `unitsOffRevisitList`, `isUnitOnRevisitList`, `offRevisitList`) are deleted.
   `onRevisitList` is kept. Refines D-117-40, whose agreement test now compares those
-  three. _Why:_ the rest would be unreachable code.
+  three. _Extended by D-283-13:_ `owedOnList` joins the file, as the follow-up list's
+  predicate. _Why:_ the rest would be unreachable code.
 - **D-272-5 · The session lock stays; under it only the session and the block are
   judged.** Refines D-117-45 and D-251-3. _Why:_ the lock still orders a record against a
   pick change, for the marking, D-117-42's visited check and `block_in_use`.

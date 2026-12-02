@@ -119,6 +119,13 @@ function labelOf(field: HTMLElement): HTMLLabelElement | undefined {
  * since `nearest` lines up the foot of a label taller than the room.
  */
 function bringIntoView(field: HTMLElement): void {
+  const box = field.getBoundingClientRect();
+  if (box.height > window.innerHeight) {
+    // Too tall to fit: `nearest` would line its foot up with the screen's,
+    // however much of it is already showing. Only when none of it is, go to its top.
+    if (box.bottom <= 0 || box.top >= window.innerHeight) field.scrollIntoView({ block: "start" });
+    return;
+  }
   field.scrollIntoView({ block: "nearest" });
   const label = labelOf(field);
   if (label === undefined) return;
@@ -143,6 +150,11 @@ function giveFocusBack(
     bringIntoView(named);
   } else if (trigger instanceof HTMLElement && trigger.isConnected) {
     trigger.focus({ preventScroll: true });
+    // Not scrolled while it is whole on screen, so a list does not jump; but
+    // a row that moved while the modal was up can have left it far off screen.
+    const box = trigger.getBoundingClientRect();
+    if (box.top < 0 || box.bottom > window.innerHeight)
+      trigger.scrollIntoView({ block: "nearest" });
   }
 }
 

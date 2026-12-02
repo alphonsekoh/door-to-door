@@ -26,7 +26,7 @@ export function InterestChip({ level }: { level: InterestLevel }) {
   };
   return (
     <span
-      className={`shrink-0 rounded-md border px-2 py-0.5 text-caption font-medium ${chip.className}`}
+      className={`shrink-0 rounded-md border px-2 py-0.5 text-caption font-medium whitespace-nowrap ${chip.className}`}
     >
       {chip.label}
     </span>

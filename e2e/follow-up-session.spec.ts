@@ -230,10 +230,21 @@ test("an admin picks the households for a follow-up session, and a member is sen
   await expect(create).toHaveAccessibleDescription("Tick at least one household to visit.");
   await door.check();
 
+  /* The whole row is the tap: the row's left edge, level with the foot of the
+     card and well below the box, toggles it, as it did before it was a table. */
+  const pick = picker
+    .getByRole("row")
+    .filter({ has: adminPage.getByRole("checkbox", { name: `Blk 123 · ${LISTED_UNIT}` }) });
+  const card = await pick.boundingBox();
+  if (card === null) throw new Error("row not drawn");
+  await pick.click({ position: { x: 3, y: card.height - 4 } });
+  await expect(door).not.toBeChecked();
+  await door.check();
+
   /* Below a long list, Create draft is still what a tap lands on. */
   await expectTappable(create);
   await create.click();
-  const row = adminPage.getByRole("listitem").filter({ hasText: title });
+  const row = adminPage.getByRole("row").filter({ hasText: title });
   await row.getByRole("button", { name: "Start session" }).click();
   await expect(row).toContainText("Running now");
 

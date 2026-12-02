@@ -5,10 +5,10 @@ import { type ReactNode, startTransition, useCallback, useEffect, useRef, useSta
 import { CreateSessionForm } from "@/components/sessions/create-session-form";
 import { KindBadge } from "@/components/sessions/kind-badge";
 import { SessionActionButton } from "@/components/sessions/session-action-button";
-import type { OutingSession, SessionList, SessionStatus } from "@/generated/types.gen";
+import type { SessionList, SessionListEntry, SessionStatus } from "@/generated/types.gen";
 import { apiFetch } from "@/lib/api-client";
 import { failureLine } from "@/lib/failure-line";
-import { sessionAction, statusLabel } from "@/lib/session/sessions";
+import { sessionAction, sessionDates, statusLabel } from "@/lib/session/sessions";
 
 const PAGE_SIZE = 25;
 
@@ -22,7 +22,7 @@ const ADMIN_SCREENS = [
 
 type State =
   | { status: "loading" }
-  | { status: "ready"; sessions: OutingSession[] }
+  | { status: "ready"; sessions: SessionListEntry[] }
   | { status: "error"; message: string };
 
 /* Keyed by SessionStatus rather than string, so every status is covered and
@@ -37,7 +37,8 @@ const STATUS_STYLE: Record<SessionStatus, string> = {
  * The admin landing page's body. New session comes first and stays put: below
  * the notices and four links, it sat behind the bottom nav on a 664px iPhone.
  * `notices` (what waits for a decision, what is overdue) follow it, and only
- * the list waits for the sessions to load.
+ * the list waits for the sessions to load. From lg the list is a table of
+ * dates and sizes, and the page is as wide as a table wants (D-283-15).
  */
 export function AdminSessions({ notices }: { notices?: ReactNode }) {
   const [state, setState] = useState<State>({ status: "loading" });
@@ -80,13 +81,16 @@ export function AdminSessions({ notices }: { notices?: ReactNode }) {
   }, [load]);
 
   return (
-    <div className="space-y-4">
+    <div data-wide="" className="space-y-4">
       <CreateSessionForm onCreated={() => void load()} />
       {notices}
 
       {/* Two a row while each has 12ch, one a row past that: squeezed, "All
           records" was set a word a line at the largest text. */}
-      <nav aria-label="Admin screens" className="flex flex-wrap gap-2">
+      <nav
+        aria-label="Admin screens"
+        className="flex flex-wrap gap-2 lg:grid lg:grid-cols-[repeat(auto-fit,minmax(12ch,1fr))]"
+      >
         {ADMIN_SCREENS.map((screen) => (
           <Link
             key={screen.href}
@@ -118,12 +122,18 @@ export function AdminSessions({ notices }: { notices?: ReactNode }) {
   );
 }
 
+const NEW_COLUMN =
+  "hidden basis-full order-2 text-caption text-foreground-muted lg:block wide-table:table-cell wide-table:px-3 wide-table:py-3 wide-table:text-body wide-table:text-foreground wide-table:align-middle";
+
+const HEAD_CELL =
+  "wide-table:table-cell wide-table:border-b wide-table:border-border wide-table:px-3 wide-table:py-2 wide-table:text-start wide-table:text-caption wide-table:font-semibold wide-table:text-foreground-muted";
+
 function SessionRows({
   sessions,
   read,
   onChanged,
 }: {
-  sessions: OutingSession[];
+  sessions: SessionListEntry[];
   read: number;
   onChanged: () => void;
 }) {
@@ -135,43 +145,113 @@ function SessionRows({
       </p>
     </div>
   ) : (
-    <ul className="space-y-2">
-      {sessions.map((session) => (
-        <li key={session.id} className="rounded-xl border border-border bg-surface p-4">
-          {/* At large text the action drops under the title rather than
-              squeeze it to a sliver that paints over the button. */}
-          <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
-            <Link href={`/admin/sessions/${session.id}`} className="min-w-0 flex-[1_1_12ch]">
-              <span className="block text-title font-semibold break-words">{session.title}</span>
-              <span className="mt-1 flex flex-wrap gap-2">
-                <span
-                  className={`inline-block rounded-md border px-2 py-0.5 text-caption font-medium ${STATUS_STYLE[session.status]}`}
-                >
-                  {statusLabel(session.status)}
-                </span>
-                <KindBadge kind={session.kind} />
-              </span>
-            </Link>
+    /* A real table with its roles said outright, a table only where there is
+       room for one, and the cards below that (D-283-14). */
+    <div className="@container/data-table">
+      <table
+        role="table"
+        aria-label="Sessions"
+        className="block w-full wide-table:table wide-table:border-collapse"
+      >
+        <thead role="rowgroup" className="hidden wide-table:table-header-group">
+          <tr role="row" className="wide-table:table-row">
+            {["Session", "Kind", "Status", "Dates", "Blocks", "Visits"].map((label) => (
+              <th key={label} role="columnheader" scope="col" className={HEAD_CELL}>
+                {label}
+              </th>
+            ))}
+            <th role="columnheader" scope="col" className={HEAD_CELL}>
+              <span className="sr-only">Action</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody
+          role="rowgroup"
+          className="block space-y-2 wide-table:table-row-group wide-table:space-y-0"
+        >
+          {sessions.map((session) => (
+            /* At large text the action drops under the title rather than
+               squeeze it to a sliver that paints over the button. */
+            <tr
+              key={session.id}
+              role="row"
+              className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2 rounded-xl border border-border bg-surface p-4 wide-table:table-row wide-table:rounded-none wide-table:border-0 wide-table:border-b wide-table:p-0"
+            >
+              <th
+                role="rowheader"
+                scope="row"
+                className="block min-w-0 flex-[1_1_12ch] text-start font-normal wide-table:table-cell wide-table:px-3 wide-table:py-3 wide-table:align-middle"
+              >
+                <Link href={`/admin/sessions/${session.id}`} className="block min-w-0">
+                  <span className="block text-title font-semibold wrap-anywhere">
+                    {session.title}
+                  </span>
+                  {/* The table has these as columns of their own. */}
+                  <span className="mt-1 flex flex-wrap gap-2 wide-table:hidden">
+                    <StatusChip status={session.status} />
+                    <KindBadge kind={session.kind} />
+                  </span>
+                </Link>
+              </th>
+              {/* Said by the badge under the title until the table has its column. */}
+              <td
+                role="cell"
+                className="hidden wide-table:table-cell wide-table:px-3 wide-table:align-middle wide-table:whitespace-nowrap"
+              >
+                {session.kind === "follow_up" ? <KindBadge kind="follow_up" /> : "Door-to-door"}
+              </td>
+              <td
+                role="cell"
+                className="hidden wide-table:table-cell wide-table:px-3 wide-table:align-middle"
+              >
+                <StatusChip status={session.status} />
+              </td>
+              <td role="cell" className={NEW_COLUMN}>
+                {sessionDates(session)}
+              </td>
+              <td role="cell" className={`${NEW_COLUMN} wide-table:tabular-nums`}>
+                <span className="wide-table:hidden">Blocks: </span>
+                {session.blockCount}
+              </td>
+              <td role="cell" className={`${NEW_COLUMN} wide-table:tabular-nums`}>
+                <span className="wide-table:hidden">Visits: </span>
+                {session.visitCount}
+              </td>
+              {/*
+                The action sits on the row, not behind the detail screen.
+                Reopening a session ended by mistake has to be two taps from
+                here, because a member mid-amendment is locked out until it is.
+                One slot, keyed by nothing that changes with the status: when a
+                refused End reads the session back as ended, the same button
+                turns into Reopen, keeping its failure and its focus.
+              */}
+              <td
+                role="cell"
+                className="order-1 block wide-table:table-cell wide-table:px-3 wide-table:py-2 wide-table:align-middle"
+              >
+                <SessionActionButton
+                  sessionId={session.id}
+                  spec={sessionAction(session.status)}
+                  read={read}
+                  primary={false}
+                  onDone={onChanged}
+                  onStale={onChanged}
+                />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
 
-            {/*
-              The action sits on the row, not behind the detail screen.
-              Reopening a session ended by mistake has to be two taps from
-              here, because a member mid-amendment is locked out until it is.
-              One slot, keyed by nothing that changes with the status: when a
-              refused End reads the session back as ended, the same button
-              turns into Reopen, keeping its failure and its focus.
-            */}
-            <SessionActionButton
-              sessionId={session.id}
-              spec={sessionAction(session.status)}
-              read={read}
-              primary={false}
-              onDone={onChanged}
-              onStale={onChanged}
-            />
-          </div>
-        </li>
-      ))}
-    </ul>
+function StatusChip({ status }: { status: SessionStatus }) {
+  return (
+    <span
+      className={`inline-block rounded-md border px-2 py-0.5 text-caption font-medium whitespace-nowrap ${STATUS_STYLE[status]}`}
+    >
+      {statusLabel(status)}
+    </span>
   );
 }
