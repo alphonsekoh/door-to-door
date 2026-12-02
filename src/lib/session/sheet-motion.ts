@@ -205,7 +205,11 @@ export function travelFor({
     exit:
       thrown === null
         ? { ...REST, y: "100%" }
-        : { ...REST, y: thrown.to, transition: throwSpring(thrown.velocity) },
+        : {
+            ...REST,
+            y: thrown.to,
+            transition: { ...SHEET_SPRING, y: throwSpring(thrown.velocity) },
+          },
     transition: SHEET_SPRING,
   };
 }

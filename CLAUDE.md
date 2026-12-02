@@ -76,7 +76,9 @@ are enforced per-glob: **100%** for `src/server/**`, `src/lib/**`, `src/app/api/
 `src/db/**`, `src/auth/**`, root-level `src/*.ts`; **90%** for `src/components/**` and `src/app/**`.
 
 **[CI]** A Playwright suite (`e2e/`) runs against the production build in a real browser
-at phone viewports, on Chromium (Pixel 5) and WebKit (iPhone 13): signing in (Google
+at phone viewports, on Chromium (Pixel 5) and WebKit (iPhone 13), and three wider
+projects (a Galaxy Fold unfolded, a desktop, an iPad sideways) that run only the tests
+titled `@wide` (D-283-11): signing in (Google
 through a local stand-in, never the real one), ending sign-ins, recording a visit online
 and offline, a session's lifecycle, a follow-up session, teams, the account screen, the
 PWA, the largest text, and the admin lists' address (an old `?q=` link, Needs a return
@@ -148,7 +150,8 @@ be the only thing preventing an admin action.
 **[convention]** Colours, control edges, press states and the glass come from the tokens
 and utilities in `src/app/globals.css`, never a one-off colour, blur or size (D-111-5,
 D-111-10). Every sheet and confirmation is built on `Sheet` (`src/components/ui/sheet.tsx`),
-which keeps the modal rules of D-90 and the motion of D-111-13 to D-111-18.
+which keeps the modal rules of D-90 and the motion of D-111-13 to D-111-18. A sheet's
+`presentation` is `"sheet"` or `"panel"` (a full-height right panel from 1024px, D-283-7).
 
 **[CI]** Motion stays out of the first load: the root layout, sign-in and not-found must
 not import it statically (`src/app/first-load.test.ts`).

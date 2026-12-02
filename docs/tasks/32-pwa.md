@@ -70,7 +70,7 @@ Make the app installable and the shell load with no network.
   D-37-2.** Safari is covered by E2E except the offline-fallback navigation, which
   Playwright WebKit cannot exercise (owner-approved). _Research:_ R-22. _Extended by
   D-166-5:_ WebKit fails a routed request before the worker too, so the retry test, which
-  now routes rather than goes offline, still skips it (R-165).
+  now routes rather than goes offline, still skips it (R-165). _Extended by D-283-11:_ three wide projects join, `@wide` only.
 
 ### Decisions from PR #93 (CI flake fix, no issue)
 

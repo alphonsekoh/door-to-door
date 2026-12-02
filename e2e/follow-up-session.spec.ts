@@ -233,7 +233,7 @@ test("an admin picks the households for a follow-up session, and a member is sen
   /* Below a long list, Create draft is still what a tap lands on. */
   await expectTappable(create);
   await create.click();
-  const row = adminPage.getByRole("listitem").filter({ hasText: title });
+  const row = adminPage.getByRole("row").filter({ hasText: title });
   await row.getByRole("button", { name: "Start session" }).click();
   await expect(row).toContainText("Running now");
 

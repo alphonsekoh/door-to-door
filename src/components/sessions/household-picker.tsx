@@ -331,7 +331,7 @@ function PickRow({
       <th
         role="rowheader"
         scope="row"
-        className="block min-w-0 flex-1 text-start font-normal tabular:table-cell tabular:align-middle"
+        className="block min-w-0 flex-[1_1_12ch] text-start font-normal tabular:table-cell tabular:align-middle"
       >
         <label
           htmlFor={boxId}
