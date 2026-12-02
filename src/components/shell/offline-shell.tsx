@@ -227,7 +227,7 @@ export function OfflineShell({
   }, [pickedId]);
 
   return (
-    <DockHost className="space-y-5">
+    <DockHost className="space-y-compact">
       {/*
         Once a block is open it is the title, inline with the way back to the
         blocks, as the online recording screen is: with the page's own title
