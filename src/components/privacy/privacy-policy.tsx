@@ -38,8 +38,12 @@ function bodies({ organisation, dpoEmail }: PrivacyContact): Record<SectionId, R
             is sensitive, so we record it only if you chose to tell us.
           </li>
           <li>
-            For each visit: how interested you seemed, the member&apos;s notes, the date and who
-            recorded it.
+            For each visit where you talked with us: how interested you seemed, the member&apos;s
+            notes, the date and who recorded it.
+          </li>
+          <li>
+            For a visit where nobody answered, or you declined to talk: only the unit, that outcome,
+            the date and who recorded it. No notes, and nothing about you.
           </li>
           <li>
             For a follow-up: notes, a due date, and who added, listed, completed or removed it, with
@@ -98,10 +102,11 @@ function bodies({ organisation, dpoEmail }: PrivacyContact): Record<SectionId, R
           Members agree by joining and signing in, and this policy is linked from the sign-in page.
         </P>
         <P>
-          If we visit you, you choose whether to tell the member anything. A member says what they
-          would record and why. If you then tell them, we take that as your agreement to what they
-          said. The app does not record that agreement. Religion is sensitive personal data: you
-          never need to tell us yours.
+          If we visit you, you choose whether to tell the member anything. If you do not answer, or
+          you decline, we record only that, with the unit, the date and who visited, and nothing
+          about you. A member says what they would record and why. If you then tell them, we take
+          that as your agreement to what they said. The app does not record that agreement. Religion
+          is sensitive personal data: you never need to tell us yours.
         </P>
       </>
     ),

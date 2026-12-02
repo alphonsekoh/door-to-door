@@ -153,12 +153,13 @@ export const seedHouseholds: readonly SeedHousehold[] = [
     religion: "hindu",
   },
   {
+    // Only ever a no answer, so nothing is known (D-289).
     id: H_03_45,
     blockId: BLOCK_125,
     unitNumber: "#03-45",
-    name: "Ms Ng",
+    name: null,
     contact: null,
-    religion: "freethinker",
+    religion: null,
   },
   {
     id: H_11_88,
@@ -261,7 +262,7 @@ export const seedVisits: readonly SeedVisit[] = [
     sessionId: JUNE,
     memberId: CARA,
     interestLevel: "no_response",
-    description: "Second time with no answer.",
+    description: "",
     recordedAt: at("2026-06-20T11:20:00Z"),
   },
   {
