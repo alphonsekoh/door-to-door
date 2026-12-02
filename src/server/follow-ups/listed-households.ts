@@ -68,13 +68,19 @@ export async function listHouseholdsOnFollowUpList(
     (await attachTeams(db, latest)).map((visit) => [visit.householdId, visit]),
   );
 
-  return {
-    rows: places.map(({ household, block }) => ({
+  /*
+   * The page and its notes are separate reads, so a note resolved between
+   * them can leave a household with none, which the contract forbids. It is
+   * left out, and a page one short is fine, rather than a repeatable-read
+   * transaction on every read of a list nobody edits in bulk.
+   */
+  const rows = places
+    .map(({ household, block }) => ({
       household,
       block,
       notes: notes.filter((note) => note.householdId === household.id),
       latestVisit: latestByHousehold.get(household.id) ?? null,
-    })),
-    total,
-  };
+    }))
+    .filter((row) => row.notes.length > 0);
+  return { rows, total };
 }

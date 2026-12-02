@@ -512,9 +512,33 @@
   }
 }
 
-/* Where a sticky pane sticks: under the pinned sync row and any banner. */
+/*
+ * The sync row's height, while it is pinned (the bar marks itself
+ * data-sync-pinned). Quiet, it scrolls away with the page and holds nothing.
+ */
+:root:has([data-sync-pinned]) {
+  --sync-row: calc(var(--chrome-rem) * 3.5);
+}
+
+/*
+ * Where a sticky pane sticks: under the pinned sync row, if there is one, and
+ * any banner. A sheet's body is its own scroller, past all of that.
+ */
 @utility sticky-below-sync {
-  top: calc(var(--banner-top, 0px) + var(--chrome-rem) * 3.5);
+  top: calc(var(--banner-top, 0px) + var(--sync-row, 0px));
+
+  [data-sheet-body] & {
+    top: 0;
+  }
+}
+
+/* A row brought into view clears a sticky table header (44px at the reader's size). */
+@utility scroll-clear-table-head {
+  scroll-margin-top: calc(var(--banner-top, 0px) + var(--sync-row, 0px) + var(--reader-rem) * 2.75);
+
+  [data-sheet-body] & {
+    scroll-margin-top: calc(var(--reader-rem) * 2.75);
+  }
 }
 
 /* The sync bar, pinned under any banner and beneath every sheet. */

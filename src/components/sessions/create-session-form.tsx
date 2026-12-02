@@ -76,8 +76,12 @@ export function CreateSessionForm({ onCreated }: { onCreated: (session: OutingSe
       answer = { load: "error" };
     }
     if (mine !== generation.current) return;
-    /* A quiet read that fails keeps what is shown. */
-    if (quiet && answer.load === "error") return;
+    /* A quiet read that fails keeps what is shown, and the refused press still
+       gets its focus back. */
+    if (quiet && answer.load === "error") {
+      if (afterRefusal) refused();
+      return;
+    }
     startTransition(() => {
       setListed(answer);
       if (afterRefusal) {
@@ -122,9 +126,9 @@ export function CreateSessionForm({ onCreated }: { onCreated: (session: OutingSe
     } catch (error) {
       setFailure(failureLine(error, "Could not create the session."));
       /* A household left the list since it was read: read it again, keeping
-         what was unticked. */
+         what was unticked, and the sort and filters (D-283-18). */
       if (error instanceof ApiRequestError && error.code === "not_on_follow_up_list") {
-        void loadList({ afterRefusal: true });
+        void loadList({ afterRefusal: true, quiet: true });
       } else {
         refused();
       }

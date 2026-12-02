@@ -102,6 +102,7 @@ export function SyncStatusBar() {
       ) : (
         <button
           type="button"
+          data-sync-pinned=""
           onClick={() => {
             if (Queue !== null) {
               setOpen(true);

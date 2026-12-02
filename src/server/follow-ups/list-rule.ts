@@ -5,11 +5,13 @@ import type { SessionKind } from "@/db/schema";
 import { blocks, followUps, households, outingSessions, sessionHouseholds } from "@/db/schema";
 
 /*
- * A follow-up session's list: what the session screen shows, which
- * households' notes a visit marks done, and whether a member may change a
- * listed note. One rule, written once, behind the revisits endpoint, the
- * marking and that right, so they cannot disagree. It never decides where
- * a visit may be recorded (D-272-2).
+ * Two rules, each written once. The follow-up list (`owedOnList`): which
+ * households an admin may pick for a follow-up session, behind both the
+ * picker's list and the check on a pick. A follow-up session's list
+ * (`onRevisitList`): what the session screen shows, which households' notes
+ * a visit marks done, and whether a member may change a listed note, behind
+ * the revisits endpoint, the marking and that right, so they cannot
+ * disagree. Neither decides where a visit may be recorded (D-272-2).
  *
  * Kept apart from revisits.ts, which reads visits, so the visit service can
  * use the rule without importing itself back.

@@ -180,35 +180,39 @@ describe("HouseholdHistorySheet", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("lets only the newest of two reads land", async () => {
-    let releaseFirst: (value: HouseholdHistory) => void = () => undefined;
-    let failFirst: (reason: unknown) => void = () => undefined;
-    serve((call) => {
-      if (call === 1) return { ...history, followUps: [owed] };
-      if (call === 2) {
-        return new Promise<HouseholdHistory>((resolve, reject) => {
-          releaseFirst = resolve;
-          failFirst = reject;
-        });
-      }
-      return { ...history, household: { ...history.household, name: "Mrs Lee" }, followUps: [] };
-    });
-    render(<Opener />);
-    fireEvent.click(screen.getByRole("button", { name: "History" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Mark done" }));
-    await waitFor(() => {
-      expect(apiFetch).toHaveBeenCalledTimes(3);
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Mark done" }));
-    expect(await screen.findByText("Mrs Lee")).toBeInTheDocument();
+  it.each(["answers", "fails"] as const)(
+    "lets only the newest of two reads land, though the older one %s late",
+    async (lateWay) => {
+      let late: { resolve: (value: HouseholdHistory) => void; reject: (reason: unknown) => void } =
+        {
+          resolve: () => undefined,
+          reject: () => undefined,
+        };
+      serve((call) => {
+        if (call === 1) return { ...history, followUps: [owed] };
+        if (call === 2) {
+          return new Promise<HouseholdHistory>((resolve, reject) => {
+            late = { resolve, reject };
+          });
+        }
+        return { ...history, household: { ...history.household, name: "Mrs Lee" }, followUps: [] };
+      });
+      render(<Opener />);
+      fireEvent.click(screen.getByRole("button", { name: "History" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Mark done" }));
+      await waitFor(() => {
+        expect(apiFetch).toHaveBeenCalledTimes(3);
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Mark done" }));
+      expect(await screen.findByText("Mrs Lee")).toBeInTheDocument();
 
-    releaseFirst({ ...history, followUps: [owed] });
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(screen.getByText("Mrs Lee")).toBeInTheDocument();
-    failFirst(new TypeError("late"));
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(screen.queryByRole("alert")).toBeNull();
-  });
+      if (lateWay === "answers") late.resolve({ ...history, followUps: [owed] });
+      else late.reject(new TypeError("late"));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(screen.getByText("Mrs Lee")).toBeInTheDocument();
+      expect(screen.queryByRole("alert")).toBeNull();
+    },
+  );
 
   it("closes on Escape and gives focus back to the button that opened it", async () => {
     const user = userEvent.setup();

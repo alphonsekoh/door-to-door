@@ -692,6 +692,21 @@ describe("the Sessions table", () => {
     ).toEqual(["Session", "Kind", "Status", "Dates", "Blocks", "Visits", "Action"]);
   });
 
+  /* jsdom reads no stylesheet, so which copy is drawn is the class's to say. */
+  it("draws the Kind cell only as a column, the badge under the title saying it before", async () => {
+    apiFetch.mockResolvedValue(page([session("s1", "June outing", "active")]));
+    render(<AdminSessions />);
+    await screen.findByText("June outing");
+
+    const [row] = rows();
+    if (row === undefined) throw new Error("expected a row");
+    const cell = within(row).getByText("Door-to-door").closest("td");
+    if (cell === null) throw new Error("expected a cell");
+    expect(cell).toHaveClass("hidden", "tabular:table-cell");
+    expect(cell).not.toHaveClass("lg:block");
+    expect(within(cell).queryByText(/^Kind:/)).toBeNull();
+  });
+
   it("gives each session its kind, dates and size", async () => {
     apiFetch.mockResolvedValue(
       page([

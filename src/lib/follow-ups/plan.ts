@@ -137,6 +137,13 @@ export function filterPlanRows(rows: readonly PlanRow[], filters: PlanFilters): 
   });
 }
 
+/* Whether any filter narrows the list. */
+export function filtersSet(filters: PlanFilters): boolean {
+  return (
+    filters.q !== "" || filters.blockId !== "" || filters.interest !== "any" || filters.overdueOnly
+  );
+}
+
 /* Tick all and Untick all touch only the rows shown, never one a filter hides. */
 export function tickShown(
   ticked: ReadonlySet<string>,

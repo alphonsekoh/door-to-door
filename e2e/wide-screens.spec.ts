@@ -425,7 +425,7 @@ test.describe("the session planner", () => {
         .getByRole("searchbox", { name: "Search households" })
         .fill(door.high.slice(0, 4));
       await expect(doorsShown(list)).toHaveCount(3);
-      await picker.getByRole("button", { name: "Tick all" }).click();
+      await picker.getByRole("button", { name: "Tick shown" }).click();
       await expect(picker.getByRole("status")).toContainText("3 of");
 
       // The keenest first, and the header says so.
@@ -466,9 +466,83 @@ test.describe("the session planner", () => {
         .first()
         .click();
       await expect(page.getByRole("heading", { name: /Households to revisit/ })).toBeVisible();
-      await expect(page.getByText(door.high)).toBeVisible();
-      await expect(page.getByText(door.medium)).toBeVisible();
-      await expect(page.getByText(door.low)).toBeHidden();
+      await expect(page.getByText(door.high, { exact: true })).toBeVisible();
+      await expect(page.getByText(door.medium, { exact: true })).toBeVisible();
+      await expect(page.getByText(door.low, { exact: true })).toBeHidden();
+    } finally {
+      await cleanUp(adminApi, notes);
+    }
+  });
+
+  /* A short window, so the page has to scroll to bring the table's foot up. */
+  const SHORT = { width: 1280, height: 300 };
+
+  /* What a tap just under the screen's top edge, over the table's header, lands on. */
+  async function topmostAtHeader(page: Page, header: Locator) {
+    const at = await box(header);
+    return page.evaluate(
+      ([x, y]) => {
+        const top = document.elementFromPoint(x ?? 0, y ?? 0);
+        return top === null ? "nothing" : (top.closest("thead")?.tagName ?? top.tagName);
+      },
+      [at.x + at.width / 2, 3],
+    );
+  }
+
+  test("keeps the table's header at the top of the screen when the sync row has scrolled away @wide", async ({
+    adminPage: page,
+    adminApi,
+  }, info) => {
+    onlyOn(info, ["desktop-chromium"]);
+    const { notes } = await seedList(adminApi, info);
+    try {
+      await page.setViewportSize(SHORT);
+      const list = await openPlanner(page, "Planner sticky");
+      // Quiet queue: the sync row is not pinned, so nothing stands above the header.
+      await expect(page.locator("[data-sync-pinned]")).toHaveCount(0);
+      // The table's foot a little below the top, its header scrolled past.
+      await list.evaluate((table) => {
+        window.scrollTo(0, table.getBoundingClientRect().bottom + window.scrollY - 120);
+      });
+      const header = list.getByRole("columnheader", { name: /Last visit/ });
+      await expect.poll(async () => Math.abs((await box(header)).y)).toBeLessThanOrEqual(1);
+      expect(await topmostAtHeader(page, header)).toBe("THEAD");
+    } finally {
+      await cleanUp(adminApi, notes);
+    }
+  });
+
+  test("keeps the header at the top of Add households' own scroll @wide", async ({
+    adminPage: page,
+    adminApi,
+  }, info) => {
+    onlyOn(info, ["desktop-chromium"]);
+    const { notes } = await seedList(adminApi, info);
+    try {
+      const listed = (await (await adminApi.get("/api/households/listed?limit=100")).json()) as {
+        data: { household: { id: string } }[];
+      };
+      const first = listed.data[0]?.household.id;
+      if (first === undefined) throw new Error("nothing on the list");
+      const made = await adminApi.post("/api/sessions", {
+        data: { title: "Planner adding", kind: "follow_up", householdIds: [first] },
+      });
+      expect(made.status()).toBe(201);
+      const { id } = (await made.json()) as { id: string };
+
+      await page.setViewportSize(SHORT);
+      await page.goto(`/admin/sessions/${id}`);
+      await page.getByRole("button", { name: "Add households" }).click();
+      const adding = page.getByRole("dialog", { name: "Add households" });
+      const header = adding.getByRole("columnheader", { name: /Last visit/ });
+      await expect(header).toBeVisible();
+      const body = adding.locator("[data-sheet-body]");
+      await body.evaluate((element) => {
+        element.scrollTop = element.scrollHeight;
+      });
+      await expect
+        .poll(async () => Math.abs((await box(header)).y - (await box(body)).y))
+        .toBeLessThanOrEqual(1);
     } finally {
       await cleanUp(adminApi, notes);
     }

@@ -1,11 +1,14 @@
+import { drizzle } from "drizzle-orm/node-postgres";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { resetDatabase } from "@/db/client";
+import { resetDatabase, type Database } from "@/db/client";
+import * as schema from "@/db/schema";
 import { createTestPool, signedInAs, truncateAll } from "@/db/testing";
 
 const { auth } = vi.hoisted(() => ({ auth: vi.fn() }));
 vi.mock("@/auth", () => ({ auth }));
 
 const { GET } = await import("./route");
+const { listHouseholdsOnFollowUpList } = await import("@/server/follow-ups/listed-households");
 const sessions = await import("@/app/api/sessions/route");
 
 /*
@@ -17,17 +20,17 @@ const pool = createTestPool();
 const ADMIN = "d2832832-0000-4000-8000-000000000001";
 const ALICE = "d2832832-0000-4000-8000-000000000002";
 const BEN = "d2832832-0000-4000-8000-000000000003";
-const BLOCK_9 = "d2832832-0000-4000-8001-000000000001";
-const BLOCK_10_ELM = "d2832832-0000-4000-8001-000000000002";
-const BLOCK_10_OAK = "d2832832-0000-4000-8001-000000000003";
+const BLOCK_11 = "d2832832-0000-4000-8001-000000000001";
+const BLOCK_12_ELM = "d2832832-0000-4000-8001-000000000002";
+const BLOCK_12_OAK = "d2832832-0000-4000-8001-000000000003";
 const SESSION = "d2832832-0000-4000-8002-000000000001";
 const TEAM = "d2832832-0000-4000-8003-000000000001";
 
 /* Listed and owed: on the list. */
-const NINE_2 = "d2832832-0000-4000-8004-000000000001";
-const NINE_10 = "d2832832-0000-4000-8004-000000000002";
-const TEN_ELM = "d2832832-0000-4000-8004-000000000003";
-const TEN_OAK = "d2832832-0000-4000-8004-000000000004";
+const ELEVEN_02 = "d2832832-0000-4000-8004-000000000001";
+const ELEVEN_10 = "d2832832-0000-4000-8004-000000000002";
+const TWELVE_ELM = "d2832832-0000-4000-8004-000000000003";
+const TWELVE_OAK = "d2832832-0000-4000-8004-000000000004";
 /* Not on the list, each for its own reason. */
 const SUGGESTED = "d2832832-0000-4000-8004-000000000005";
 const RESOLVED = "d2832832-0000-4000-8004-000000000006";
@@ -71,24 +74,24 @@ beforeEach(async () => {
   await pool.query(
     `INSERT INTO blocks (id, name, street) VALUES
       ($1,'11','Test Ave'), ($2,'12','Elm Rd'), ($3,'12','Oak Rd')`,
-    [BLOCK_9, BLOCK_10_ELM, BLOCK_10_OAK],
+    [BLOCK_11, BLOCK_12_ELM, BLOCK_12_OAK],
   );
   await pool.query(
     `INSERT INTO households (id, block_id, unit_number) VALUES
       ($1,$9,'#02-01'), ($2,$9,'#10-01'), ($3,$10,'#01-01'), ($4,$11,'#01-01'),
       ($5,$9,'#03-01'), ($6,$9,'#04-01'), ($7,$9,'#05-01'), ($8,$9,'#06-01')`,
     [
-      NINE_2,
-      NINE_10,
-      TEN_ELM,
-      TEN_OAK,
+      ELEVEN_02,
+      ELEVEN_10,
+      TWELVE_ELM,
+      TWELVE_OAK,
       SUGGESTED,
       RESOLVED,
       REMOVED,
       NO_NOTE,
-      BLOCK_9,
-      BLOCK_10_ELM,
-      BLOCK_10_OAK,
+      BLOCK_11,
+      BLOCK_12_ELM,
+      BLOCK_12_OAK,
     ],
   );
   await pool.query(
@@ -103,7 +106,7 @@ beforeEach(async () => {
       ($5,$9,'suggested','Only suggested', null, null, null),
       ($6,$8,'listed','Resolved', now() - interval '3 days', null, null),
       ($7,$8,'listed','Removed', null, now(), null)`,
-    [NINE_2, NINE_10, TEN_ELM, TEN_OAK, SUGGESTED, RESOLVED, REMOVED, ADMIN, ALICE],
+    [ELEVEN_02, ELEVEN_10, TWELVE_ELM, TWELVE_OAK, SUGGESTED, RESOLVED, REMOVED, ADMIN, ALICE],
   );
   vi.clearAllMocks();
 });
@@ -134,20 +137,19 @@ describe("GET /api/households/listed", () => {
 
   it("orders by block name, street, then unit, two blocks sharing a name apart", async () => {
     asAdmin();
-    expect(ids(await page(await call()))).toEqual([NINE_2, NINE_10, TEN_ELM, TEN_OAK]);
+    expect(ids(await page(await call()))).toEqual([ELEVEN_02, ELEVEN_10, TWELVE_ELM, TWELVE_OAK]);
   });
 
   it("lists only households with an owed, listed, live note", async () => {
     asAdmin();
     const list = await page(await call());
-    expect(ids(list)).not.toEqual(expect.arrayContaining(OFF_LIST));
     for (const id of OFF_LIST) expect(ids(list)).not.toContain(id);
   });
 
   it("gives a household with several notes one entry, owed notes soonest due first, undated last", async () => {
     asAdmin();
     const list = await page(await call());
-    expect(list.data.filter((entry) => entry.household.id === NINE_2)).toHaveLength(1);
+    expect(list.data.filter((entry) => entry.household.id === ELEVEN_02)).toHaveLength(1);
     expect(list.data[0]?.notes.map((note) => note.note)).toEqual(["Soonest", "Later", "Undated"]);
     expect(list.pagination.total).toBe(4);
   });
@@ -176,7 +178,7 @@ describe("GET /api/households/listed", () => {
         ('01960000-0000-7000-8283-000000000001',$1,$2,$3,null,'low','2026-03-01T10:00:00Z'),
         ('01960000-0000-7000-8283-000000000002',$1,$2,$3,$4,'high','2026-03-01T10:00:00Z'),
         ('01960000-0000-7000-8283-000000000003',$5,$2,$3,null,'medium','2026-02-01T10:00:00Z')`,
-      [NINE_2, SESSION, ALICE, TEAM, NINE_10],
+      [ELEVEN_02, SESSION, ALICE, TEAM, ELEVEN_10],
     );
     asAdmin();
     const list = await page(await call());
@@ -192,10 +194,10 @@ describe("GET /api/households/listed", () => {
   it("pages, and counts households rather than notes", async () => {
     asAdmin();
     const first = await page(await call("?limit=3&offset=0"));
-    expect(ids(first)).toEqual([NINE_2, NINE_10, TEN_ELM]);
+    expect(ids(first)).toEqual([ELEVEN_02, ELEVEN_10, TWELVE_ELM]);
     expect(first.pagination).toMatchObject({ total: 4, hasMore: true });
     const second = await page(await call("?limit=3&offset=3"));
-    expect(ids(second)).toEqual([TEN_OAK]);
+    expect(ids(second)).toEqual([TWELVE_OAK]);
     expect(second.pagination).toMatchObject({ total: 4, hasMore: false });
   });
 
@@ -235,10 +237,62 @@ describe("agreement with a follow-up session's picks", () => {
   });
 
   it("drops a household from the list the moment its last note is resolved", async () => {
-    await pool.query(`update follow_ups set done_at = now() where household_id = $1`, [TEN_ELM]);
+    await pool.query(`update follow_ups set done_at = now() where household_id = $1`, [TWELVE_ELM]);
     asAdmin();
     const listed = ids(await page(await call()));
-    expect(listed).not.toContain(TEN_ELM);
-    expect((await createFollowUp([TEN_ELM])).status).toBe(409);
+    expect(listed).not.toContain(TWELVE_ELM);
+    expect((await createFollowUp([TWELVE_ELM])).status).toBe(409);
+  });
+});
+
+/*
+ * Runs `before` ahead of the query a builder sends, however it was chained,
+ * so a test can change the data between two of a service's reads.
+ */
+function pausedBefore<T extends object>(builder: T, before: () => Promise<unknown>): T {
+  return new Proxy(builder, {
+    get(target, property) {
+      const value: unknown = Reflect.get(target, property, target);
+      if (property === "then" && typeof value === "function") {
+        return (resolve: unknown, reject: unknown) =>
+          before().then((): unknown => Reflect.apply(value, target, [resolve, reject]));
+      }
+      if (typeof value !== "function") return value;
+      return (...args: unknown[]) => {
+        const result: unknown = Reflect.apply(value, target, args);
+        return typeof result === "object" && result !== null
+          ? pausedBefore(result, before)
+          : result;
+      };
+    },
+  });
+}
+
+describe("a note resolved between the page and its notes", () => {
+  it("leaves the household out rather than answer it with no notes", async () => {
+    const real = drizzle(pool, { schema }) as unknown as Database;
+    let selects = 0;
+    const racing = new Proxy(real, {
+      get(target, property) {
+        const value: unknown = Reflect.get(target, property, target);
+        if (property !== "select" || typeof value !== "function") return value;
+        return (...args: unknown[]) => {
+          const builder = Reflect.apply(value, target, args) as object;
+          selects += 1;
+          /* The third select is the notes': after the page and the total. */
+          return selects === 3
+            ? pausedBefore(builder, () =>
+                pool.query(`update follow_ups set done_at = now() where household_id = $1`, [
+                  ELEVEN_10,
+                ]),
+              )
+            : builder;
+        };
+      },
+    });
+    const { rows } = await listHouseholdsOnFollowUpList(racing, { limit: 100, offset: 0 });
+    expect(selects).toBeGreaterThanOrEqual(3);
+    expect(rows.map((row) => row.household.id)).toEqual([ELEVEN_02, TWELVE_ELM, TWELVE_OAK]);
+    expect(rows.every((row) => row.notes.length > 0)).toBe(true);
   });
 });

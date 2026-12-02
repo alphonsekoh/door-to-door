@@ -462,9 +462,9 @@ describe("creating a follow-up session", () => {
     expect(picker().queryByRole("checkbox", { name: "Blk 125 · #01-01" })).toBeNull();
   });
 
-  /* Create draft stays disabled from the refused press until the list is read
-     again, so focus comes back only then (#221). Both are held, as real ones
-     are (D-208-6). */
+  /* The list is read again without being cleared, so Create draft is enabled
+     at once; focus, dropped by the press, comes back when the read lands
+     (#221). Both are held, as real ones are (D-208-6). */
   it("gives focus back to Create draft once the list is read again after a household left it", async () => {
     let reread: (value: unknown) => void = () => undefined;
     let refuse: (reason: unknown) => void = () => undefined;
@@ -489,8 +489,7 @@ describe("creating a follow-up session", () => {
     const { scrolled, focusAtScroll } = watchScrolls();
     refuse(leftTheList());
     const alert = await screen.findByRole("alert");
-    expect(button).toBeDisabled();
-    expect(button).toHaveAccessibleDescription("Loading the follow-up list…");
+    expect(button).toBeEnabled();
     expect(document.body).toHaveFocus();
     const actions = alert.parentElement;
     expect(scrolled.mock.contexts).toEqual([actions]);
@@ -508,9 +507,7 @@ describe("creating a follow-up session", () => {
     expect(focusAtScroll).toEqual([document.body, button]);
   });
 
-  /* A disabled button cannot take focus, so it is left on the page; the
-     admin's way on is Try again, beside Create draft. */
-  it("says when the list cannot be read again after a household left it, leaving focus on the page", async () => {
+  it("keeps the list, and gives focus back, when it cannot be read again after a household left it", async () => {
     let refuse: (reason: unknown) => void = () => undefined;
     server({
       list: rereadList(() => Promise.reject(new TypeError("offline"))),
@@ -526,11 +523,34 @@ describe("creating a follow-up session", () => {
     await focusDropped();
 
     refuse(leftTheList());
-    expect(await screen.findByRole("button", { name: "Try again" })).toBeVisible();
-    expect(screen.getByRole("alert")).toHaveTextContent("no longer on the follow-up list");
-    expect(button).toBeDisabled();
-    expect(button).toHaveAccessibleDescription("Could not load the follow-up list.");
-    expect(document.body).toHaveFocus();
+    expect(await screen.findByRole("alert")).toHaveTextContent("no longer on the follow-up list");
+    await waitFor(() => {
+      expect(button).toHaveFocus();
+    });
+    expect(picker().getByRole("status")).toHaveTextContent("3 of 3 households ticked");
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("keeps the sort and the filters when a household left the list", async () => {
+    server({
+      list: rereadList(() => Promise.resolve(page(LIST.filter((n) => n.householdId !== "h2")))),
+      create: () => Promise.reject(leftTheList()),
+    });
+    const user = await followUp();
+    await user.click(
+      within(picker().getByRole("columnheader", { name: /Interest/ })).getByRole("button"),
+    );
+    await user.type(picker().getByRole("searchbox", { name: "Search households" }), "05");
+    await user.click(create());
+    await screen.findByRole("alert");
+    await waitFor(() => {
+      expect(picker().getByRole("status")).toHaveTextContent("2 of 2 households ticked");
+    });
+    expect(picker().getByRole("columnheader", { name: /Interest/ })).toHaveAttribute(
+      "aria-sort",
+      "descending",
+    );
+    expect(picker().getByRole("searchbox", { name: "Search households" })).toHaveValue("05");
   });
 
   it("starts the next session as door-to-door again", async () => {
@@ -585,6 +605,21 @@ describe("planning a follow-up session", () => {
   it("does not sum up a door-to-door session, which picks nothing", async () => {
     await open();
     expect(screen.queryByText(/^Visiting/)).toBeNull();
+  });
+
+  it("does not create a draft when Enter is pressed in the search box or on a checkbox", async () => {
+    const user = await followUp();
+    await user.type(picker().getByRole("searchbox", { name: "Search households" }), "05{Enter}");
+    picker().getByRole("checkbox", { name: "Blk 123 · #05-123" }).focus();
+    await user.keyboard("{Enter}");
+    picker().getByRole("checkbox", { name: "Overdue only" }).focus();
+    await user.keyboard("{Enter}");
+    expect(creates()).toEqual([]);
+    // The name field still submits, as a form's does.
+    await user.type(screen.getByLabelText("Name this session"), "{Enter}");
+    await waitFor(() => {
+      expect(creates()).toHaveLength(1);
+    });
   });
 
   it("opens a household's history beside the list, and closes it again", async () => {

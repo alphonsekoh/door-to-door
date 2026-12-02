@@ -20,7 +20,11 @@ export function PickedSummary({
       <p className="text-body font-medium tabular-nums">
         Visiting {chosen.length} of {rows.length} {rows.length === 1 ? "household" : "households"}
       </p>
-      <ul aria-label="Households ticked, by block" className="mt-1 max-h-[50dvh] overflow-y-auto">
+      <ul
+        aria-label="Households ticked, by block"
+        tabIndex={0}
+        className="mt-1 max-h-[50dvh] overflow-y-auto"
+      >
         {groups.map((group) => (
           <li key={group.blockId} className="py-1 text-caption text-foreground-muted">
             <span className="font-semibold">

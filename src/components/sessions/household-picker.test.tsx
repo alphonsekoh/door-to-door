@@ -101,13 +101,13 @@ const ROWS: PlanRow[] = toPlanRows(
 function Planner({
   onHistory,
   rows = ROWS,
+  start = rows.map((r) => r.householdId),
 }: {
   onHistory?: (row: PlanRow) => void;
   rows?: PlanRow[];
+  start?: string[];
 }) {
-  const [ticked, setTicked] = useState<ReadonlySet<string>>(
-    new Set(rows.map((r) => r.householdId)),
-  );
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set(start));
   return (
     <HouseholdPicker
       rows={rows}
@@ -268,9 +268,9 @@ describe("HouseholdPicker", () => {
     expect(screen.queryByText(/hidden by filters/)).toBeNull();
 
     await user.selectOptions(screen.getByRole("combobox", { name: "Block" }), "b123");
-    expect(screen.getByText(/2 households hidden by filters\./)).toBeInTheDocument();
+    expect(screen.getByText(/2 ticked households are hidden by filters\./)).toBeInTheDocument();
     await user.selectOptions(screen.getByRole("combobox", { name: "Interest" }), "high");
-    expect(screen.getByText(/3 households hidden by filters\./)).toBeInTheDocument();
+    expect(screen.getByText(/3 ticked households are hidden by filters\./)).toBeInTheDocument();
     // The count is of the whole list, never only what is shown.
     expect(status()).toHaveTextContent("4 of 4 households ticked");
 
@@ -279,11 +279,33 @@ describe("HouseholdPicker", () => {
     expect(screen.queryByText(/hidden by filters/)).toBeNull();
   });
 
-  it("says one when one is hidden", async () => {
+  it("says one when one ticked household is hidden", async () => {
     const user = userEvent.setup();
     render(<Planner rows={ROWS.slice(0, 2)} />);
     await user.type(screen.getByRole("searchbox", { name: "Search households" }), "0202");
-    expect(screen.getByText(/1 household hidden by filters\./)).toBeInTheDocument();
+    expect(screen.getByText(/1 ticked household is hidden by filters\./)).toBeInTheDocument();
+  });
+
+  it("counts the households hidden when none of them is ticked, and clears the sort with the filters", async () => {
+    const user = userEvent.setup();
+    render(<Planner start={[]} />);
+    await user.click(within(header("Interest")).getByRole("button"));
+    await user.type(screen.getByRole("searchbox", { name: "Search households" }), "tan");
+    expect(screen.getByText(/3 households hidden by filters\./)).toBeInTheDocument();
+    expect(screen.queryByText(/ticked households? (is|are) hidden/)).toBeNull();
+    await user.type(screen.getByRole("searchbox", { name: "Search households" }), "zzz");
+    expect(screen.getByText(/4 households hidden by filters\./)).toBeInTheDocument();
+
+    await user.click(only(screen.getAllByRole("button", { name: "Show all" })));
+    expect(header("Door")).toHaveAttribute("aria-sort", "ascending");
+    expect(header("Interest")).toHaveAttribute("aria-sort", "none");
+  });
+
+  it("says nothing of hidden ticks while every tick is shown", async () => {
+    const user = userEvent.setup();
+    render(<Planner start={["b"]} />);
+    await user.type(screen.getByRole("searchbox", { name: "Search households" }), "tan");
+    expect(screen.queryByText(/ticked households? (is|are) hidden/)).toBeNull();
   });
 
   it("ticks and unticks one household", async () => {
@@ -307,9 +329,11 @@ describe("HouseholdPicker", () => {
     const user = userEvent.setup();
     render(<Planner />);
     await user.selectOptions(screen.getByRole("combobox", { name: "Block" }), "b125");
-    await user.click(screen.getByRole("button", { name: "Untick all" }));
+    expect(screen.getByRole("button", { name: "Untick shown" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Untick all" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Untick shown" }));
     expect(status()).toHaveTextContent("2 of 4 households ticked");
-    expect(screen.getByRole("button", { name: "Tick all" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Tick shown" })).toBeInTheDocument();
 
     await user.selectOptions(screen.getByRole("combobox", { name: "Block" }), "");
     expect(doors().filter((_, index) => index < 2)).toHaveLength(2);
@@ -320,12 +344,32 @@ describe("HouseholdPicker", () => {
     expect(status()).toHaveTextContent("4 of 4 households ticked");
   });
 
-  it("offers Tick all, not Untick all, with nothing shown", async () => {
+  it("offers Tick shown, not Untick shown, with nothing shown", async () => {
     const user = userEvent.setup();
     render(<Planner />);
     await user.selectOptions(screen.getByRole("combobox", { name: "Interest" }), "high");
     await user.selectOptions(screen.getByRole("combobox", { name: "Block" }), "b125");
-    expect(screen.getByRole("button", { name: "Tick all" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Tick shown" })).toBeInTheDocument();
+  });
+
+  it("is not submitted by Enter in the search box or on a checkbox", async () => {
+    const user = userEvent.setup();
+    const submit = vi.fn((event: { preventDefault: () => void }) => {
+      event.preventDefault();
+    });
+    render(
+      <form onSubmit={submit}>
+        <Planner />
+        <button type="submit">Create</button>
+      </form>,
+    );
+    await user.type(screen.getByRole("searchbox", { name: "Search households" }), "tan{Enter}");
+    expect(submit).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("checkbox", { name: "Overdue only" }));
+    await user.keyboard("{Enter}");
+    screen.getByRole("checkbox", { name: "Blk 123 · #02-02" }).focus();
+    await user.keyboard("{Enter}");
+    expect(submit).not.toHaveBeenCalled();
   });
 
   it("has a History button for each household only when it can open one", async () => {

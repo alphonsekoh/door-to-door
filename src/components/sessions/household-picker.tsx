@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { type KeyboardEvent, useState } from "react";
 import { OverdueBadge } from "@/components/follow-ups/follow-up-item";
 import { InterestChip } from "@/components/ui/interest-chip";
 import { UnitNumber } from "@/components/ui/unit-number";
@@ -15,6 +15,7 @@ import {
   type PlanSortKey,
   blocksOf,
   filterPlanRows,
+  filtersSet,
   groupByBlock,
   moreNotes,
   sortPlanRows,
@@ -49,6 +50,11 @@ const EXTRA_CELL =
 const HEAD_CELL =
   "tabular:table-cell tabular:sticky tabular:sticky-below-sync tabular:z-10 tabular:border-b tabular:border-border tabular:bg-surface tabular:px-3 tabular:text-start tabular:text-caption tabular:font-semibold tabular:text-foreground-muted";
 
+/* Enter in a search box or on a checkbox would submit the form the picker sits in. */
+const keepEnterFromSubmitting = (event: KeyboardEvent<HTMLInputElement>) => {
+  if (event.key === "Enter") event.preventDefault();
+};
+
 function interestFilter(value: string): PlanFilters["interest"] {
   return value === "high" || value === "medium" ? value : "any";
 }
@@ -71,6 +77,11 @@ export function HouseholdPicker({
   const hidden = rows.length - shown.length;
   const count = rows.filter((row) => ticked.has(row.householdId)).length;
   const everything = shown.length > 0 && shown.every((row) => ticked.has(row.householdId));
+  const shownIds = new Set(shown.map((row) => row.householdId));
+  const hiddenTicked = rows.filter(
+    (row) => ticked.has(row.householdId) && !shownIds.has(row.householdId),
+  ).length;
+  const narrowed = filtersSet(filters);
   /* Sorted by block, the table is grouped as the cards are; any other sort is one run of rows. */
   const grouped = sort.key === "block";
   const groups = grouped
@@ -82,6 +93,8 @@ export function HouseholdPicker({
   };
   const showAll = () => {
     setFilters(NO_FILTERS);
+    /* A sort chosen at lg has no headers to undo it where they are folded away. */
+    setSort(DEFAULT_PLAN_SORT);
   };
   const sortBy = (key: PlanSortKey) => {
     setSort((current) => nextSort(current, key, FIRST_DIRECTION[key]));
@@ -101,7 +114,7 @@ export function HouseholdPicker({
           }}
           className="min-h-11 shrink-0 text-body font-medium btn-text"
         >
-          {everything ? "Untick all" : "Tick all"}
+          {everything ? "Untick" : "Tick"} {narrowed ? "shown" : "all"}
         </button>
       </div>
 
@@ -112,6 +125,7 @@ export function HouseholdPicker({
           onChange={(event) => {
             set({ q: event.target.value });
           }}
+          onKeyDown={keepEnterFromSubmitting}
           aria-label="Search households"
           placeholder="Search a unit, name or number"
           className="min-h-11 field min-w-[12ch] flex-[2_1_12ch]"
@@ -150,14 +164,25 @@ export function HouseholdPicker({
             onChange={(event) => {
               set({ overdueOnly: event.target.checked });
             }}
+            onKeyDown={keepEnterFromSubmitting}
             className="size-5 accent-primary"
           />
           Overdue only
         </label>
       </div>
 
+      {/* Ticks a filter hides still count, and are still sent. */}
+      {hiddenTicked === 0 ? null : (
+        <p className="text-caption text-foreground-muted">
+          {hiddenTicked} ticked {hiddenTicked === 1 ? "household is" : "households are"} hidden by
+          filters.{" "}
+          <button type="button" onClick={showAll} className="min-h-11 font-medium btn-text">
+            Show all
+          </button>
+        </p>
+      )}
       {/* Filters set at lg are still set at phone width, where nothing shows them. */}
-      {hidden === 0 ? null : (
+      {hidden === 0 || hiddenTicked > 0 ? null : (
         <p className="text-caption text-foreground-muted lg:hidden">
           {hidden} {hidden === 1 ? "household" : "households"} hidden by filters.{" "}
           <button type="button" onClick={showAll} className="min-h-11 font-medium btn-text">
@@ -214,7 +239,7 @@ export function HouseholdPicker({
                 <tr role="row" className="mb-1 block tabular:table-row">
                   <th
                     role="rowheader"
-                    scope="colgroup"
+                    scope="rowgroup"
                     colSpan={columns}
                     className="block text-start text-caption font-semibold whitespace-nowrap text-foreground-muted tabular:table-cell tabular:bg-surface-muted tabular:px-3 tabular:py-1"
                   >
@@ -305,15 +330,16 @@ function PickRow({
   return (
     <tr
       role="row"
-      className={`flex flex-wrap overflow-hidden border-x border-b border-border bg-surface tabular:table-row tabular:overflow-visible tabular:rounded-none tabular:border-x-0 tabular:border-t-0 ${corners}`}
+      className={`flex scroll-clear-table-head flex-wrap overflow-hidden border-x border-b border-border bg-surface has-[label:active]:bg-(--app-surface-muted) tabular:table-row tabular:overflow-visible tabular:rounded-none tabular:border-x-0 tabular:border-t-0 ${corners}`}
     >
       <td
         role="cell"
-        className="block shrink-0 pt-3 pl-4 tabular:table-cell tabular:w-14 tabular:p-0 tabular:pl-3 tabular:align-middle"
+        className="flex shrink-0 tabular:table-cell tabular:w-14 tabular:pl-3 tabular:align-middle"
       >
+        {/* Fills its cell, so a tap beside or under the box toggles it too. */}
         <label
           htmlFor={boxId}
-          className="flex size-5 cursor-pointer items-center justify-center tabular:size-11"
+          className="flex flex-1 cursor-pointer items-start pt-3 pl-4 tabular:size-11 tabular:flex-none tabular:items-center tabular:justify-center tabular:p-0"
         >
           <input
             id={boxId}
@@ -322,6 +348,7 @@ function PickRow({
             onChange={(event) => {
               onTick(event.target.checked);
             }}
+            onKeyDown={keepEnterFromSubmitting}
             aria-label={door}
             aria-describedby={noteId}
             className="size-5 shrink-0 accent-primary"
@@ -335,7 +362,7 @@ function PickRow({
       >
         <label
           htmlFor={boxId}
-          className="block min-h-14 cursor-pointer press-row py-2 pr-4 pl-3 tabular:min-h-11 tabular:px-3 tabular:py-1"
+          className="block min-h-14 cursor-pointer py-2 pr-4 pl-3 tabular:min-h-11 tabular:px-3 tabular:py-1"
         >
           {showBlock ? (
             <span className="block text-caption text-foreground-muted">Blk {row.blockName}</span>
