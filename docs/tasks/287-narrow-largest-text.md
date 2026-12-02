@@ -59,6 +59,17 @@ block in the offline shell announced nothing to a screen reader.
   member-screens test's race is intact; the 320px step runs on a fresh load after the
   amend sheet. _Why:_ the layout cannot be seen by jsdom; one existing file already owns
   the largest text.
+- **D-287-6 · On a short screen the offline shell's stack closes its gaps
+  (`space-y-compact`).** A new utility in `globals.css` sets the gap between the shell's
+  parts to the same clamp as `space-under-tabs`: 0.5 reader-rem on a short screen, otherwise
+  `space-y-5`. `DockHost`'s stack uses it. _Why:_ CI's Linux run (DejaVu Sans) failed
+  D-287-5's first-line check at 320x568 and 32px: the banner "Offline. Records save on this
+  phone." sets on three lines there (two in Apple's fonts), so the field's top sat at 474px
+  and its first line under the docked Save at 488px. `origin/dev` measured the same in the
+  container (an older fault the stricter check exposed, not a regression of this branch).
+  Compacting only the banner's gap left the first line about 10px under Save; the whole
+  stack clears it. The check is unchanged. Refines D-287-4: the shell's figure at 320x568
+  and 32px is now higher than 58px (not re-measured). At normal heights nothing changes.
 
 ## Relies on
 
