@@ -541,6 +541,22 @@
   }
 }
 
+/*
+ * space-y-5 between a screen's parts, or 0.5 reader-rem on a short screen:
+ * the offline shell's banner can wrap to three lines, and 1.25 reader-rems
+ * above and below it left the unit field's first line under the docked Save
+ * at 320x568 and 32px.
+ */
+@utility space-y-compact {
+  :where(& > :not(:last-child)) {
+    margin-bottom: clamp(
+      calc(var(--reader-rem) * 0.5),
+      calc(var(--reader-rem) * 1.25 - var(--short-by)),
+      calc(var(--reader-rem) * 1.25)
+    );
+  }
+}
+
 /* The sync bar, pinned under any banner and beneath every sheet. */
 @utility sync-pinned {
   position: sticky;

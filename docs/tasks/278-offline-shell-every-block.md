@@ -76,6 +76,7 @@ shell offers every block the session has, including one pinned by an off-list vi
 - **D-278-13 · The shell scrolls to the top whenever it moves between the home and a
   block,** keyed on the open block's id, so a list re-read does not jump the page. Plain
   `window.scrollTo(0, 0)`, not `{ behavior: "instant" }`, and no first-render skip.
+  _Refined by D-287-1:_ the heading's focus runs in a passive effect beside it.
   _Why:_ verifier S1: a block opened from the home kept its scroll position (at 320x568
   and 32px on WebKit the unit field was at -554px, the title at -906px). It matches online
   navigation (Next 16 resets scroll; the block's way back is a link to `/`) and also fixes
@@ -104,9 +105,10 @@ reviewer rounds 1 and 2 passed.
   session). The unlisted-block path is covered by Vitest only.
 - The stairwell test's check of "All visits sent" is weak: it can show offline before
   anything is sent. The verifier confirmed sending through the API and IndexedDB instead.
-- Older than #278, tracked in #287: opening a block in the shell announces nothing to a
+- ~~Older than #278, tracked in #287: opening a block in the shell announces nothing to a
   screen reader (online, the route announcer reads the title); at 320px and 32px the block
-  header cuts the street short; the block tabs have no side padding.
+  header cuts the street short; the block tabs have no side padding.~~ Resolved by
+  D-287-1 to D-287-3.
 - D-278-9, above.
 
 ## Owner checks

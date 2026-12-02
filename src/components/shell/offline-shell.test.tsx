@@ -1192,6 +1192,56 @@ describe("OfflineShell, a follow-up session's blocks", () => {
     expect(scrolled).toHaveBeenCalledTimes(2);
   });
 
+  it("reads out the block it opens by focusing its heading, and the list on the way back, without scrolling", async () => {
+    const focused = vi.spyOn(HTMLElement.prototype, "focus");
+    onTestFinished(() => {
+      focused.mockRestore();
+    });
+    mount({ copy: sessionOnly() });
+    expect(focused).not.toHaveBeenCalled();
+    await continueAsAlice();
+    expect(screen.getByRole("heading", { level: 1, name: "Offline" })).not.toHaveFocus();
+    focused.mockClear();
+    const u = user();
+    await u.click(within(here()).getByRole("button", { name: /Blk 456/ }));
+    const heading = screen.getByRole("heading", { level: 1, name: "Blk 456" });
+    expect(heading).toHaveFocus();
+    expect(focused).toHaveBeenLastCalledWith({ preventScroll: true });
+    await u.click(screen.getByRole("button", { name: "The list" }));
+    expect(screen.getByRole("heading", { level: 1, name: "Offline" })).toHaveFocus();
+    expect(focused).toHaveBeenLastCalledWith({ preventScroll: true });
+  });
+
+  it("focuses the list's heading after Leave only once the page is no longer inert", async () => {
+    // jsdom ignores inert for focus, so the condition is recorded, not the outcome.
+    const calls: { target: string; inert: boolean }[] = [];
+    type Focus = (this: HTMLElement, options?: FocusOptions) => void;
+    const real = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "focus")?.value as Focus;
+    const focused = vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(function (
+      this: HTMLElement,
+      options,
+    ) {
+      calls.push({ target: this.textContent, inert: this.closest("[inert]") !== null });
+      real.call(this, options);
+    });
+    onTestFinished(() => {
+      focused.mockRestore();
+    });
+    mount({ copy: sessionOnly() });
+    await continueAsAlice();
+    const u = user();
+    await u.click(within(here()).getByRole("button", { name: /Blk 456/ }));
+    await u.type(screen.getByLabelText("Unit number"), "#05-02");
+    await u.click(screen.getByRole("button", { name: "The list" }));
+    calls.length = 0;
+    await u.click(screen.getByRole("button", { name: "Leave" }));
+
+    expect(screen.getByRole("heading", { level: 1, name: "Offline" })).toHaveFocus();
+    expect(calls.filter((call) => call.target === "Offline")).toEqual([
+      { target: "Offline", inert: false },
+    ]);
+  });
+
   it("still offers every block when the list is empty", async () => {
     mount({ copy: sessionOnly([]) });
     await continueAsAlice();
