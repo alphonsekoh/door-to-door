@@ -1,6 +1,7 @@
 import type { FollowUp, FollowUpHousehold, Household, InterestLevel } from "@/generated/types.gen";
 import { isOverdue } from "@/lib/history/follow-ups";
 import { matchesHouseholdSearch } from "@/lib/households/search";
+import { INTEREST_OUTCOMES } from "@/lib/visits/outcome-only";
 import { type Sort, type SortDirection } from "@/lib/tables/sort";
 
 /*
@@ -70,12 +71,10 @@ export const FIRST_DIRECTION: Record<PlanSortKey, SortDirection> = {
   due: "ascending",
 };
 
-const INTEREST_RANK: Record<InterestLevel, number> = {
-  no_response: 0,
-  low: 1,
-  medium: 2,
-  high: 3,
-};
+/* From the one best-first list, so a new outcome cannot be left unranked. */
+const INTEREST_RANK = Object.fromEntries(
+  INTEREST_OUTCOMES.map((outcome, index) => [outcome.value, INTEREST_OUTCOMES.length - 1 - index]),
+) as Record<InterestLevel, number>;
 
 const numeric = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
 

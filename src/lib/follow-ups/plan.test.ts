@@ -200,6 +200,21 @@ describe("sortPlanRows", () => {
     expect(sorted("interest", "ascending")).toEqual(["e", "a", "c", "b", "d"]);
   });
 
+  it("ranks a declined door above one nobody answered and below a low one", () => {
+    const levels: Spec[] = (["no_response", "declined", "low", "medium"] as const).map(
+      (interest) => ({ id: interest, block: "1", unit: "#01-01", interest }),
+    );
+    expect(ids(sortPlanRows(rows(levels), { key: "interest", direction: "descending" }))).toEqual([
+      "medium",
+      "low",
+      "declined",
+      "no_response",
+    ]);
+    expect(ids(filterPlanRows(rows(levels), { ...NO_FILTERS, interest: "medium" }))).toEqual([
+      "medium",
+    ]);
+  });
+
   it("puts the longest unvisited first, then the latest, nulls last both ways", () => {
     expect(sorted("lastVisit", "ascending")).toEqual(["e", "b", "a", "c", "d"]);
     expect(sorted("lastVisit", "descending")).toEqual(["c", "a", "b", "e", "d"]);
