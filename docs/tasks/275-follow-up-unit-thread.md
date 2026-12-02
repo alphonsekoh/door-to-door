@@ -22,7 +22,7 @@ question (2026-11-24) is D-275-5.
   D-160-1).
 - **D-275-2 · The thread is the history panel in thread mode.** Thread mode is on only at
   a unit on the running follow-up session's list, and the panel is never drawn twice.
-  _Why:_ one view, reusing notes, suggestions and paging (D-160).
+  _Why:_ one view, reusing notes, suggestions and paging (D-160). _Refined by D-279-27: in thread mode its privacy buttons sit at the form's foot._
 - **D-275-3 · Placement. Supersedes D-196-4 in part (owner ruling 2, 2026-11-23).** At a
   unit on the running follow-up session's list, the panel sits under the unit field, the
   notice and the list's chips, above Interest level. Every other unit, and every
@@ -146,7 +146,7 @@ question (2026-11-24) is D-275-5.
 - **D-275-20 · Kept: D-74-13, D-117-48, D-272-21, D-27-4.** _Superseded in part by D-278-1:_ D-117-48 and D-272-21 are no longer kept; D-74-13 and D-27-4 stand. ~~#278 is untouched; the shell
   still offers only the list's blocks, where every thread lives.~~ _Why:_ changing it needs
   the owner to supersede both. The one-phrase change to #276's privacy policy ("the
-  session's units, with their earlier visits, for 12 hours or until sign-out") is made on
+  session's units, with their earlier visits and follow-up notes, for 12 hours or until sign-out", D-273-18) is made on
   #276, not on this branch.
 
 ## Relies on

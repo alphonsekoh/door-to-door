@@ -1,8 +1,8 @@
 # #279 · Erasure and retention (PDPA)
 
-- **Status:** In progress (PR into `feat/273-privacy-policy`; merges to `dev` together with #276)
+- **Status:** Merged into `feat/273-privacy-policy` through #280; ships to `dev` with PR #276 (dev merged in; waits for #289)
 - **Phase:** Cross-cutting
-- **Depends on:** #273 (the policy this makes true)
+- **Depends on:** #273 (the policy this makes true); #289 (the policy's "store less" for no-answer and declined visits, D-273-17)
 
 ## Task
 
@@ -80,7 +80,7 @@ _(owner)_.
   kept" stub at once,** kept 24 hours. The stub is state `synced` with `lastError.code`
   `household_erased`, recognised by `isErased`; there is no new `RecordState` and no
   `isSettled`. It carries only id, block, unit, session and times. Carves out D-33-2 (the
-  erased stub). _(owner, Q2.)_
+  erased stub). _Refined by D-279-29, D-279-30._ _(owner, Q2.)_
 - **D-279-17 · App start purges for every owner, signed in or not** (`purge-on-start.ts`,
   from `SyncProvider`'s mount): sent records and stubs older than 24 hours; any record
   still unsent 30 days after it was saved, held, stopped and unreadable ones included (or
@@ -94,7 +94,7 @@ _(owner)_.
   contract field is optional so older phone copies still validate. _(owner, Q6.)_
 - **D-279-19 · "Erase by" is 10 weekdays after the request,** Monday to Friday in the
   device's time zone, no holidays: the stricter of the policy's two response times.
-- **D-279-20 · Placement.** Members pass on a household's request and mark a withdrawal
+- **D-279-20 · Placement.** _Refined by D-279-27: in thread mode the unit panel's buttons sit at the form's foot._ Members pass on a household's request and mark a withdrawal
   from the unit panel; admins log either kind, erase from the unit page, from
   `/admin/privacy` (Erasure requests) and from a member's page, and clear a withdrawal. A
   member asks for their own account's erasure by email to the operator or via an admin;
@@ -118,14 +118,38 @@ _(owner)_.
 - **D-279-26 · Code comments cite "D-279" with no number.** Numbering them means editing
   those comments later.
 
+Fix rounds on PR #276, after `dev` was merged in:
+
+- **D-279-27 · In thread mode the privacy buttons sit at the form's foot,** after the interest
+  picker and notes, not inside the thread panel (`privacy={false}` on the panel; the form
+  draws `PrivacyActions`). Refines D-279-20 and D-275-2. _Why:_ they follow everything a
+  member taps at every door, so a slip toward the interest level cannot reach them.
+- **D-279-28 · Each saved block in the phone's copy expires 12 h after its own `savedAt`**
+  (`liveBlocks`, applied in `noteOuting` and `loadLocalCopy`); `LocalCopy` stays v4. Refines
+  D-77-5, D-77-4 and D-273-15. _Why:_ the copy's write moves on with every poll, and must not
+  keep an erased unit's name and notes on a phone through a multi-day session.
+- **D-279-29 · `stateOnPhone` ignores erased stubs.** Refines D-279-16. _Why:_ a "not kept"
+  stub holds nothing of a visit, so it cannot count a unit as recorded.
+- **D-279-30 · An erased stub stays out of the unit thread (`queuedInThread`), and the visit
+  form says "Not kept #unit." for it.** Closes #280's known limit "form still says Saved".
+  Refines D-279-16. _Why:_ nothing of the visit exists to list or to call saved.
+- **D-279-31 · The shell's note for a block with no saved rows is "Its earlier units are not
+  on this phone. Open it with signal to save them."** Supersedes D-278-7's string. _Why:_ a
+  block can lack rows because it was never opened or because its rows expired (D-279-28); the
+  old text claimed only the first.
+- **D-279-32 · Merge of `origin/dev` (#272, #275, #278, #146, #284).** The `POST /visits` 409
+  text combines #272's wording with the `household_erased` clause. This branch's research
+  entry on Do Not Call was renumbered R-259 to R-263 (dev's R-259 is the #275 measurement).
+
 ## Supersedes
 
 - **D-29-3** by D-279-11, D-279-12.
 - **D-33-2** in part by D-279-16, D-279-17; **D-33-8** and **D-34-8** by D-279-17.
 - **D-123-6** by D-279-8.
+- **D-278-7** (its string) by D-279-31.
 - **Applies D-273-11:** D-117-4, D-117-33 (a removal's reason is erased with its note),
   D-07-1 and D-07-2 (visits and identity erased; marked in their files).
-- **Refined:** D-33-9, D-77-5 (D-279-17); D-125-7 (D-279-12); D-251-2 (D-279-7); D-196-20
+- **Refined:** D-279-20 and D-275-2 (D-279-27); D-77-4, D-77-5, D-273-15 (D-279-28); D-279-16 (D-279-29, D-279-30); D-33-9, D-77-5 (D-279-17); D-125-7 (D-279-12); D-251-2 (D-279-7); D-196-20
   (D-279-22); D-13-4, D-16-1, D-273-9 (D-279-15); D-273-15 (D-279-21).
 
 ## Known limits
@@ -138,6 +162,11 @@ _(owner)_.
 - A request cannot be withdrawn.
 - Vercel's log retention is unverified (R-260).
 - An All records export walked by offset during an erasure can skip a row.
+- An erased household's cached thread can show offline ("as last read with signal") until 12
+  h after that read. The next list read with signal drops it: `GET /households/{id}` answers
+  200 with nulls for an erased household, and erasure removes it from the follow-up list.
+- The follow-up list in the phone's copy has no 12-hour limit of its own: `noteOuting`
+  keeps `base.revisits` while moving `savedAt`. In practice it is re-read on every poll.
 
 ## Relies on
 
