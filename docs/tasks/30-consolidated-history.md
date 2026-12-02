@@ -32,4 +32,4 @@ never revisited.
 ## Device-pass decisions (same PR)
 
 - **D-30-7 · Layers:** nav `z-40`, sheets `z-50`, dialogs `z-60`; guarded by a test.
-- **D-30-8 · Tap targets at least 44px (`min-h-11`).** _Extended by D-283-8:_ the rule holds at every width, and hover only under `(hover: hover)`.
+- **D-30-8 · Tap targets at least 44px (`min-h-11`).** _Extended by D-283-8, D-283-14:_ the rule holds at every width, sort header buttons are 44px wide too, and hover only under `(hover: hover)`.

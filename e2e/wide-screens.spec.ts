@@ -1,4 +1,6 @@
 import { type APIRequestContext, type Locator, type Page, type TestInfo } from "@playwright/test";
+import { uuidv7 } from "../src/lib/uuid";
+import { SEED_BLOCK, SEED_BLOCK_125 } from "./accounts";
 import { endActiveSession, ensureActiveSession, expect, adminRequest, test } from "./fixtures";
 
 /*
@@ -303,5 +305,553 @@ test.describe("with a home indicator", () => {
     expect(await bar.evaluate((element) => getComputedStyle(element).paddingBottom)).toBe("32px");
     const save = await box(page.getByRole("button", { name: "Save and next" }));
     expect(height - (save.y + save.height)).toBeGreaterThanOrEqual(20);
+  });
+});
+
+/*
+ * The session planner (#283, D-283-16): New session, Follow-up, from 1024px.
+ * Three households are put on the follow-up list through the API, two in one
+ * block and one in another, so what is sorted, filtered and ticked here is
+ * known whatever the other specs left on the list. Each browser has its own
+ * three units, so the two wide projects never meet.
+ */
+test.describe("the session planner", () => {
+  type Seeded = { door: Record<"high" | "medium" | "low", string>; notes: string[] };
+
+  /* `crowd` more households, listed too, so the list has the length a real one has:
+     what the three above cannot show is what a long list pushes down the page. */
+  async function seedList(
+    api: APIRequestContext,
+    info: TestInfo,
+    crowd = 0,
+    extraBlocks = 0,
+  ): Promise<Seeded> {
+    const own = info.project.name.includes("webkit") ? "92" : "91";
+    const door = { high: `#${own}-11`, medium: `#${own}-12`, low: `#${own}-13` };
+    await endActiveSession(api);
+    const sessionId = await ensureActiveSession(api);
+    expect(
+      (
+        await api.post(`/api/sessions/${sessionId}/blocks`, {
+          data: { blockIds: [SEED_BLOCK_125] },
+        })
+      ).ok(),
+    ).toBe(true);
+
+    /* Blocks of this browser's own, found again when a rerun meets them: a real
+       list spans many blocks, and each is a group in the pane's by-block list. */
+    const tag = info.project.name.includes("webkit") ? "W" : "C";
+    const spread: string[] = [SEED_BLOCK, SEED_BLOCK_125];
+    if (extraBlocks > 0) {
+      const attached: string[] = [];
+      for (let index = 0; index < extraBlocks; index += 1) {
+        const name = `P${tag}${String(index)}`;
+        const made = await api.post("/api/blocks", {
+          data: { name, street: "Planner Test Street" },
+        });
+        const found = made.ok()
+          ? ((await made.json()) as { id: string })
+          : (
+              (await (await api.get(`/api/blocks?search=${name}`)).json()) as {
+                data: { id: string; name: string }[];
+              }
+            ).data.find((block) => block.name === name);
+        if (found === undefined) throw new Error(`block ${name} is neither made nor found`);
+        attached.push(found.id);
+      }
+      spread.push(...attached);
+      expect(
+        (
+          await api.post(`/api/sessions/${sessionId}/blocks`, { data: { blockIds: attached } })
+        ).ok(),
+      ).toBe(true);
+    }
+
+    const now = new Date().toISOString();
+    const visit = (blockId: string, unitNumber: string, interestLevel: string) => ({
+      id: uuidv7(),
+      blockId,
+      unitNumber,
+      interestLevel,
+      description: "",
+      clientCreatedAt: now,
+      updatedAt: now,
+    });
+    const synced = await api.post("/api/visits/sync", {
+      data: {
+        sentAt: now,
+        items: [
+          visit(SEED_BLOCK, door.high, "high"),
+          visit(SEED_BLOCK, door.medium, "medium"),
+          visit(SEED_BLOCK_125, door.low, "low"),
+          ...Array.from({ length: crowd }, (_, index) =>
+            visit(
+              spread[index % spread.length] ?? SEED_BLOCK,
+              `#81-${String(index + 10)}`,
+              ["high", "medium", "low", "no_response"][index % 4] ?? "low",
+            ),
+          ),
+        ],
+      },
+    });
+    expect(synced.status()).toBe(200);
+    const { results } = (await synced.json()) as {
+      results: { status: string; visit: { householdId: string } | null }[];
+    };
+    expect(results.map((result) => result.status)).toEqual(
+      Array.from({ length: 3 + crowd }, () => "applied"),
+    );
+
+    const notes: string[] = [];
+    const due = ["2020-01-01T00:00:00.000Z", "2999-01-01T00:00:00.000Z", null];
+    const dueOf = (index: number) => (index < 3 ? due[index] : due[index % 3]);
+    for (const [index, result] of results.entries()) {
+      const added = await api.post("/api/follow-ups", {
+        data: {
+          householdId: result.visit?.householdId,
+          note: `Planner ${String(index)}`,
+          dueDate: dueOf(index),
+        },
+      });
+      expect(added.status()).toBe(201);
+      notes.push(((await added.json()) as { id: string }).id);
+    }
+    return { door, notes };
+  }
+
+  async function cleanUp(api: APIRequestContext, notes: string[]) {
+    for (const id of notes) {
+      await api.post(`/api/follow-ups/${id}/remove`, { data: { reason: "E2E clean-up" } });
+    }
+  }
+
+  async function openPlanner(page: Page, title: string) {
+    await page.goto("/admin/sessions");
+    await page.getByRole("button", { name: "New session" }).click();
+    await page.getByRole("radio", { name: /Follow-up/ }).click();
+    await page.getByLabel("Name this session").fill(title);
+    const list = page.getByRole("table", { name: "Households on the follow-up list" });
+    await expect(list).toBeVisible();
+    return list;
+  }
+
+  const doorsShown = (list: Locator) => list.getByRole("checkbox", { name: /^Blk / });
+  const pickerOf = (page: Page) => page.getByRole("group", { name: "Households to visit" });
+
+  test("plans a follow-up session from a sortable list beside the session being built @wide", async ({
+    adminPage: page,
+    adminApi,
+  }, info) => {
+    onlyOn(info, ["desktop-chromium", "tablet-webkit"]);
+    const { door, notes } = await seedList(adminApi, info);
+    const title = `Planner ${door.high}`;
+    try {
+      await page.goto("/admin/sessions");
+      const sessions = page.getByRole("table", { name: "Sessions" });
+      await expect(sessions.getByRole("columnheader", { name: "Dates" })).toBeVisible();
+      await expect(sessions.getByRole("columnheader", { name: "Visits" })).toBeVisible();
+
+      const list = await openPlanner(page, title);
+      const picker = pickerOf(page);
+      // Side by side: the session being built, with Create draft, is right of the list.
+      const create = page.getByRole("button", { name: "Create draft" });
+      const listBox = await box(list);
+      const createBox = await box(create);
+      expect(createBox.x).toBeGreaterThanOrEqual(listBox.x + listBox.width);
+      expect(
+        await create.evaluate(
+          (el) => getComputedStyle(el.parentElement?.parentElement ?? el).position,
+        ),
+      ).toBe("sticky");
+      expect(await list.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+
+      // Only these three: untick everything, then tick what the search leaves.
+      await picker.getByRole("button", { name: "Untick all" }).click();
+      await picker
+        .getByRole("searchbox", { name: "Search households" })
+        .fill(door.high.slice(0, 4));
+      await expect(doorsShown(list)).toHaveCount(3);
+      await picker.getByRole("button", { name: "Tick shown" }).click();
+      await expect(picker.getByRole("status")).toContainText("3 of");
+
+      // The keenest first, and the header says so.
+      await list.getByRole("button", { name: "Interest" }).click();
+      await expect(list.getByRole("columnheader", { name: /Interest/ })).toHaveAttribute(
+        "aria-sort",
+        "descending",
+      );
+      await expect(doorsShown(list).first()).toHaveAccessibleName(`Blk 123 · ${door.high}`);
+
+      // Overdue only leaves the one with a past due day.
+      await picker.getByRole("checkbox", { name: "Overdue only" }).check();
+      await expect(doorsShown(list)).toHaveCount(1);
+      await picker.getByRole("checkbox", { name: "Overdue only" }).uncheck();
+      await expect(doorsShown(list)).toHaveCount(3);
+
+      await list.getByRole("checkbox", { name: `Blk 125 · ${door.low}` }).uncheck();
+
+      // A household's history opens at the right edge, the screen's full height.
+      const history = list.getByRole("button", { name: `History for Blk 123 · ${door.high}` });
+      await history.press("Enter");
+      const panel = page.getByRole("dialog", { name: `History of Blk 123 · ${door.high}` });
+      await expect(panel).toBeVisible();
+      const { width, height } = await viewport(page);
+      const at = await settledBox(panel);
+      expect(at.x + at.width).toBeCloseTo(width, 0);
+      expect(at.y).toBeCloseTo(0, 0);
+      expect(at.height).toBeCloseTo(height, 0);
+      await page.keyboard.press("Escape");
+      await expect(panel).toBeHidden();
+      await expect(history).toBeFocused();
+      await expect(list.getByRole("checkbox", { name: `Blk 125 · ${door.low}` })).not.toBeChecked();
+
+      await create.click();
+      await expect(page.getByRole("button", { name: "New session" })).toBeVisible();
+      await page
+        .getByRole("link", { name: new RegExp(title) })
+        .first()
+        .click();
+      await expect(page.getByRole("heading", { name: /Households to revisit/ })).toBeVisible();
+      await expect(page.getByText(door.high, { exact: true })).toBeVisible();
+      await expect(page.getByText(door.medium, { exact: true })).toBeVisible();
+      await expect(page.getByText(door.low, { exact: true })).toBeHidden();
+    } finally {
+      await cleanUp(adminApi, notes);
+    }
+  });
+
+  /* Enter in a picker's field is not a submit: it once created a draft holding every tick. */
+  test("is not submitted by Enter on its Block or Interest filter @wide", async ({
+    adminPage: page,
+    adminApi,
+  }, info) => {
+    onlyOn(info, ["desktop-chromium"]);
+    const { notes } = await seedList(adminApi, info);
+    try {
+      const created: string[] = [];
+      page.on("request", (request) => {
+        if (request.method() === "POST" && request.url().endsWith("/api/sessions")) {
+          created.push(request.url());
+        }
+      });
+      const list = await openPlanner(page, "Planner enter");
+      for (const name of ["Block", "Interest", "Search households"]) {
+        const field = pickerOf(page).getByLabel(name);
+        await field.focus();
+        await page.keyboard.press("Enter");
+      }
+      await expect(list.getByRole("checkbox", { name: /^Blk / }).first()).toBeVisible();
+      await expect(page.getByRole("button", { name: "Create draft" })).toBeVisible();
+      // A beat for a request that would have gone out with the key.
+      await page.waitForTimeout(300);
+      expect(created).toEqual([]);
+    } finally {
+      await cleanUp(adminApi, notes);
+    }
+  });
+
+  /* A real list is long, and what the pane is for (the count, Create draft) must be
+     in the first screen the planner opens on, not a scroll below it. */
+  for (const size of [
+    { width: 1280, height: 800 },
+    { width: 1024, height: 768 },
+  ]) {
+    test(`opens with the count and Create draft in view at ${String(size.width)}px @wide`, async ({
+      adminPage: page,
+      adminApi,
+    }, info) => {
+      onlyOn(info, ["desktop-chromium"]);
+      const { notes } = await seedList(adminApi, info, 16, 5);
+      try {
+        await page.setViewportSize(size);
+        await openPlanner(page, "Planner in view");
+        await page.evaluate(() => {
+          window.scrollTo(0, 0);
+        });
+        const inView = async (target: Locator) => {
+          const at = await box(target);
+          return at.y >= 0 && at.y + at.height <= size.height;
+        };
+        const count = page.getByText(/^Visiting \d+ of \d+ households?$/);
+        await expect(count).toBeVisible();
+        expect(await inView(count)).toBe(true);
+        await expect(page.getByRole("list", { name: "Households ticked, by block" })).toBeVisible();
+        expect(
+          await page
+            .getByRole("list", { name: "Households ticked, by block" })
+            .locator("li")
+            .count(),
+        ).toBeGreaterThanOrEqual(6);
+        expect(await inView(page.getByRole("button", { name: "Create draft" }))).toBe(true);
+      } finally {
+        await cleanUp(adminApi, notes);
+      }
+    });
+  }
+
+  for (const pinned of [false, true]) {
+    test(`keeps the control Shift+Tab reaches clear of the sticky header, ${
+      pinned ? "with the sync row pinned" : "with it quiet"
+    } @wide`, async ({ adminPage: page, adminApi }, info) => {
+      onlyOn(info, ["desktop-chromium"]);
+      const { notes } = await seedList(adminApi, info, 16);
+      try {
+        await page.setViewportSize({ width: 1280, height: 600 });
+        const list = await openPlanner(page, "Planner focus");
+        if (pinned) {
+          // A stand-in for the bar a queue of unsent visits pins: it is what the header reads.
+          await page.evaluate(() => {
+            const bar = document.createElement("div");
+            bar.setAttribute("data-sync-pinned", "");
+            bar.style.cssText = "position:sticky;top:0;z-index:20;height:44px;background:#ccc";
+            document.querySelector("main")?.prepend(bar);
+          });
+        }
+        const header = list.getByRole("columnheader", { name: /Last visit/ });
+        const histories = list.getByRole("button", { name: /^History for/ });
+        await histories.last().focus();
+
+        let stops = 0;
+        for (let i = 0; i < 14; i += 1) {
+          await page.keyboard.press("Shift+Tab");
+          const focused = await page.evaluateHandle(() => document.activeElement);
+          const element = focused.asElement();
+          if (element === null || !(await list.evaluate((el, t) => el.contains(t), element))) {
+            continue;
+          }
+          stops += 1;
+          // Scrolling settles over a frame or two; the focused control is read after it.
+          await page.evaluate(
+            () =>
+              new Promise<void>((done) => {
+                requestAnimationFrame(() => {
+                  requestAnimationFrame(() => {
+                    done();
+                  });
+                });
+              }),
+          );
+          const control = await element.boundingBox();
+          const head = await box(header);
+          if (control === null) throw new Error("focus is not drawn");
+          expect(control.y).toBeGreaterThanOrEqual(head.y + head.height - 1);
+        }
+        expect(stops).toBeGreaterThanOrEqual(10);
+      } finally {
+        await cleanUp(adminApi, notes);
+      }
+    });
+  }
+
+  test("stacks the pane under the list at the largest text, never squeezing the list @wide", async ({
+    adminPage: page,
+    adminApi,
+  }, info) => {
+    onlyOn(info, ["desktop-chromium"]);
+    const { notes } = await seedList(adminApi, info);
+    try {
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.goto("/admin/sessions");
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = "32px";
+      });
+      await page.getByRole("button", { name: "New session" }).click();
+      await page.getByRole("radio", { name: /Follow-up/ }).click();
+      const list = page.getByRole("table", { name: "Households on the follow-up list" });
+      await expect(list).toBeVisible();
+      const create = page.getByRole("button", { name: "Create draft" });
+      // Under the list, not beside it: the list keeps the whole width.
+      expect((await box(create)).y).toBeGreaterThanOrEqual(
+        (await box(list)).y + (await box(list)).height,
+      );
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+      ).toBe(true);
+      expect(
+        await create.evaluate(
+          (el) => getComputedStyle(el.parentElement?.parentElement ?? el).position,
+        ),
+      ).not.toBe("sticky");
+    } finally {
+      await cleanUp(adminApi, notes);
+    }
+  });
+
+  /* A short window, so the page has to scroll to bring the table's foot up. */
+  const SHORT = { width: 1280, height: 300 };
+
+  /* What a tap just under the screen's top edge, over the table's header, lands on. */
+  async function topmostAtHeader(page: Page, header: Locator) {
+    const at = await box(header);
+    return page.evaluate(
+      ([x, y]) => {
+        const top = document.elementFromPoint(x ?? 0, y ?? 0);
+        return top === null ? "nothing" : (top.closest("thead")?.tagName ?? top.tagName);
+      },
+      [at.x + at.width / 2, 3],
+    );
+  }
+
+  test("keeps the table's header at the top of the screen when the sync row has scrolled away @wide", async ({
+    adminPage: page,
+    adminApi,
+  }, info) => {
+    onlyOn(info, ["desktop-chromium"]);
+    const { notes } = await seedList(adminApi, info);
+    try {
+      await page.setViewportSize(SHORT);
+      const list = await openPlanner(page, "Planner sticky");
+      // Quiet queue: the sync row is not pinned, so nothing stands above the header.
+      await expect(page.locator("[data-sync-pinned]")).toHaveCount(0);
+      // The table's foot a little below the top, its header scrolled past.
+      await list.evaluate((table) => {
+        window.scrollTo(0, table.getBoundingClientRect().bottom + window.scrollY - 120);
+      });
+      const header = list.getByRole("columnheader", { name: /Last visit/ });
+      await expect.poll(async () => Math.abs((await box(header)).y)).toBeLessThanOrEqual(1);
+      expect(await topmostAtHeader(page, header)).toBe("THEAD");
+    } finally {
+      await cleanUp(adminApi, notes);
+    }
+  });
+
+  test("keeps the header at the top of Add households' own scroll @wide", async ({
+    adminPage: page,
+    adminApi,
+  }, info) => {
+    onlyOn(info, ["desktop-chromium"]);
+    const { notes } = await seedList(adminApi, info);
+    try {
+      const listed = (await (await adminApi.get("/api/households/listed?limit=100")).json()) as {
+        data: { household: { id: string } }[];
+      };
+      const first = listed.data[0]?.household.id;
+      if (first === undefined) throw new Error("nothing on the list");
+      const made = await adminApi.post("/api/sessions", {
+        data: { title: "Planner adding", kind: "follow_up", householdIds: [first] },
+      });
+      expect(made.status()).toBe(201);
+      const { id } = (await made.json()) as { id: string };
+
+      await page.setViewportSize(SHORT);
+      await page.goto(`/admin/sessions/${id}`);
+      await page.getByRole("button", { name: "Add households" }).click();
+      const adding = page.getByRole("dialog", { name: "Add households" });
+      const header = adding.getByRole("columnheader", { name: /Last visit/ });
+      await expect(header).toBeVisible();
+      const body = adding.locator("[data-sheet-body]");
+      await body.evaluate((element) => {
+        element.scrollTop = element.scrollHeight;
+      });
+      await expect
+        .poll(async () => Math.abs((await box(header)).y - (await box(body)).y))
+        .toBeLessThanOrEqual(1);
+    } finally {
+      await cleanUp(adminApi, notes);
+    }
+  });
+
+  test("keeps its table, and no sideways scroll, at 1024px @wide", async ({
+    adminPage: page,
+    adminApi,
+  }, info) => {
+    onlyOn(info, ["desktop-chromium"]);
+    const { notes } = await seedList(adminApi, info);
+    const title = "Planner narrow";
+    try {
+      await page.setViewportSize({ width: 1024, height: 768 });
+      await page.goto("/admin/sessions");
+      await expect(page.getByRole("columnheader", { name: "Blocks" })).toBeVisible();
+      const list = await openPlanner(page, title);
+      await expect(list.getByRole("columnheader", { name: /Last visit/ })).toBeVisible();
+      const create = page.getByRole("button", { name: "Create draft" });
+      expect((await box(create)).x).toBeGreaterThanOrEqual(
+        (await box(list)).x + (await box(list)).width,
+      );
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+      ).toBe(true);
+
+      /* A word this short still needs a 44px target to sort by. */
+      for (const name of ["Door", "Interest", "Last visit", "Due"]) {
+        const sorter = await box(list.getByRole("button", { name, exact: true }));
+        expect(sorter.height, `${name} is tall enough`).toBeGreaterThanOrEqual(44);
+        expect(sorter.width, `${name} is wide enough`).toBeGreaterThanOrEqual(44);
+      }
+
+      /* A date keeps to a line, whatever the width of its column: Last visit
+         and Due alike, the overdue one with its chip beside the date. */
+      const lines = await list
+        .getByRole("cell", { name: /\d{4}( Overdue)?$/ })
+        .evaluateAll((cells) =>
+          cells.map((cell) => {
+            const tops = new Set<number>();
+            const words = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+            for (let node = words.nextNode(); node !== null; node = words.nextNode()) {
+              if (!/\d{4}/.test(node.textContent ?? "")) continue;
+              const range = document.createRange();
+              range.selectNodeContents(node);
+              for (const rect of range.getClientRects()) tops.add(Math.round(rect.top));
+            }
+            return tops.size;
+          }),
+        );
+      expect(lines.length).toBeGreaterThan(0);
+      expect(Math.max(...lines)).toBe(1);
+      await expect(list.getByRole("cell", { name: /Overdue$/ }).first()).toBeVisible();
+
+      /* A classic 17px scrollbar takes from the page, not from the screen the
+         panes are judged by: they hold at 1024px wide. */
+      await page.addStyleTag({ content: "html { margin-right: 17px; }" });
+      expect((await box(create)).x).toBeGreaterThanOrEqual(
+        (await box(list)).x + (await box(list)).width,
+      );
+      await expect(list.getByRole("columnheader", { name: /Last visit/ })).toBeVisible();
+    } finally {
+      await cleanUp(adminApi, notes);
+    }
+  });
+});
+
+test.describe("the Sessions table at large text", () => {
+  test("never scrolls sideways, and is cards once it has no room for a table @wide", async ({
+    adminPage: page,
+    adminApi,
+  }, info) => {
+    onlyOn(info, ["desktop-chromium", "tablet-webkit"]);
+    await withSession(adminApi);
+    const root = info.project.name === "desktop-chromium" ? "24px" : "28px";
+    if (info.project.name === "desktop-chromium") {
+      await page.setViewportSize({ width: 1024, height: 768 });
+    }
+    await page.goto("/admin/sessions");
+    const sessions = page.getByRole("table", { name: "Sessions" });
+    await expect(sessions.getByRole("row").nth(1)).toBeVisible();
+
+    for (const size of ["16px", "20px", root, "32px"]) {
+      await page.evaluate((value) => {
+        document.documentElement.style.fontSize = value;
+      }, size);
+      const end = sessions.getByRole("button", { name: /End session/ }).first();
+      await expect(end, `End session at ${size}`).toBeVisible();
+      const { overflow, edge } = await page.evaluate(() => ({
+        overflow: document.documentElement.scrollWidth - window.innerWidth,
+        edge: Math.max(
+          ...[...document.querySelectorAll('table[aria-label="Sessions"] button')].map(
+            (button) => button.getBoundingClientRect().right,
+          ),
+        ),
+      }));
+      expect(overflow, `scrolls sideways at ${size}`).toBeLessThanOrEqual(0);
+      expect(edge, `an action is cut off at ${size}`).toBeLessThanOrEqual(
+        (await viewport(page)).width,
+      );
+    }
+
+    /* At this size it has gone to cards: no header row, the status under the title. */
+    await page.evaluate((value) => {
+      document.documentElement.style.fontSize = value;
+    }, root);
+    await expect(sessions.getByRole("columnheader", { name: "Dates" })).toBeHidden();
   });
 });

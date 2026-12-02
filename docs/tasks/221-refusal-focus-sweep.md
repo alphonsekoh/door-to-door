@@ -48,7 +48,7 @@ and 862ec8a.
   (R-219); an `await` on I/O would split them. Join's test fails without its call.
 - **D-221-6 · A button re-enabled in a transition is refused inside that transition.**
   The record form's Undo and Show earlier visits call `refused()` in the same
-  `startTransition`. Refines D-214-3. _Why:_ called outside, it is drawn first, on a
+  `startTransition`. Refines D-214-3. _Refined by D-283-18:_ the planner's re-read is quiet. _Why:_ called outside, it is drawn first, on a
   button still disabled, and the press is lost (R-219); both tests fail that way.
 - **D-221-7 · A half-done add counts as a refusal.** In the follow-up and promote
   sheets, a door listed whose session step failed (D-117-46) gives focus to the retry,
@@ -86,7 +86,7 @@ and 862ec8a.
   only where focus ends, and pass without the hook, as D-90-9 gives focus back (D-214-7
   found the same for End and Deactivate). The device pass covers them. _Why:_ D-37-6,
   D-214-7.
-- **D-221-15 · Create draft gives focus back once the list is read again (owner).** A
+- **D-221-15 · Create draft gives focus back once the list is read again (owner).** _Kept by D-283-18:_ after a 409 the planner keeps the button disabled during the re-read and focus on the page. A
   `not_on_follow_up_list` refusal reads the list again and keeps Create draft disabled
   meanwhile, so the refusal now goes with that re-read: `refused()` runs inside the
   transition that draws the list, beside `setListed` (D-221-6), on every outcome (55a5a9e).

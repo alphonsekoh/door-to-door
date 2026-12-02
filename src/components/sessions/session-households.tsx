@@ -6,7 +6,6 @@ import { HouseholdPicker } from "@/components/sessions/household-picker";
 import { ConfirmDialog, Sheet, SheetActions, SheetPresence } from "@/components/ui/sheet";
 import { UnitNumber } from "@/components/ui/unit-number";
 import type {
-  FollowUp,
   OutingSession,
   SessionBlock,
   SessionHousehold,
@@ -15,8 +14,9 @@ import type {
 import { apiFetch } from "@/lib/api-client";
 import { failureLine } from "@/lib/failure-line";
 import { useFailureInView } from "@/lib/hooks/use-failure-in-view";
-import { loadAllListed } from "@/lib/follow-ups/listed";
-import { addBlocker, groupForPicking } from "@/lib/follow-ups/pick";
+import { loadAllListedHouseholds } from "@/lib/follow-ups/listed";
+import { addBlocker } from "@/lib/follow-ups/pick";
+import { type PlanRow, toPlanRows } from "@/lib/follow-ups/plan";
 import { groupByBlock } from "@/lib/follow-ups/revisits";
 import {
   REMOVE_BLOCKED,
@@ -295,7 +295,7 @@ function HouseholdRow({
   );
 }
 
-type Listed = { status: "loading" } | { status: "ready"; notes: FollowUp[] } | { status: "error" };
+type Listed = { status: "loading" } | { status: "ready"; rows: PlanRow[] } | { status: "error" };
 
 /*
  * Households on the follow-up list that this session has not picked, none
@@ -331,7 +331,7 @@ function AddHouseholdsSheet({
     const mine = ++generation.current;
     let answer: Listed;
     try {
-      answer = { status: "ready", notes: await loadAllListed() };
+      answer = { status: "ready", rows: toPlanRows(await loadAllListedHouseholds(), new Date()) };
     } catch {
       answer = { status: "error" };
     }
@@ -347,14 +347,11 @@ function AddHouseholdsSheet({
     };
   }, [load]);
 
-  const groups =
+  const rows =
     listed.status === "ready"
-      ? groupForPicking(listed.notes.filter((note) => !pickedIds.includes(note.householdId)))
+      ? listed.rows.filter((row) => !pickedIds.includes(row.householdId))
       : [];
-  const chosen = groups
-    .flatMap((group) => group.households)
-    .filter((household) => ticked.has(household.householdId))
-    .map((household) => household.householdId);
+  const chosen = rows.map((row) => row.householdId).filter((id) => ticked.has(id));
   const blocker = addBlocker(chosen.length);
 
   async function add(): Promise<void> {
@@ -406,7 +403,7 @@ function AddHouseholdsSheet({
               Try again
             </button>
           </div>
-        ) : groups.length === 0 ? (
+        ) : rows.length === 0 ? (
           <div className="rounded-xl border border-dashed border-border bg-surface-muted p-5">
             <p className="text-body">
               Every household on the follow-up list is already in this session.
@@ -419,7 +416,7 @@ function AddHouseholdsSheet({
             </Link>
           </div>
         ) : (
-          <HouseholdPicker groups={groups} ticked={ticked} onChange={setTicked} />
+          <HouseholdPicker rows={rows} ticked={ticked} onChange={setTicked} />
         )}
       </div>
 

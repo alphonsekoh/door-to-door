@@ -161,6 +161,9 @@
   --container-sheet: calc(var(--reader-rem) * 40);
   --container-dialog: calc(var(--reader-rem) * 28);
   --container-panel: calc(var(--reader-rem) * 32);
+  /* The pane beside the planner's table: its table needs 36rem of its own
+     (below) in a 1024px screen, so the pane stays narrow. */
+  --container-plan-pane: calc(var(--reader-rem) * 16);
 
   /* Where a sheet, a centred dialog and a side panel cast theirs. */
   --shadow-sheet: 0 -0.5rem 2rem rgb(0 0 0 / 0.18);
@@ -496,6 +499,91 @@
 }
 
 /*
+ * A table, only where there is room for one: from lg, and when its own box
+ * (a `@container/data-table` wrapper) is 36rem wide. Anywhere else, large
+ * text and the roomier phone included, the rows stay the cards they are on a
+ * phone (D-283-14). In root rems, so the text size moves it.
+ */
+@custom-variant tabular {
+  @media (width >= 64rem) {
+    @container data-table (width >= 36rem) {
+      @slot;
+    }
+  }
+}
+
+/*
+ * The Sessions table, which has six columns and an action: a table from lg
+ * once its box is 46rem wide, where `tabular` asks for 36rem. It needs about
+ * 41rem in the widest font measured (DejaVu Sans, 40.8rem at every size; the
+ * title may wrap anywhere), so 46rem leaves 5rem to spare; at 24px text on a
+ * 1024px screen (about 40rem) and larger it keeps the cards instead.
+ */
+@custom-variant wide-table {
+  @media (width >= 64rem) {
+    @container data-table (width >= 46rem) {
+      @slot;
+    }
+  }
+}
+
+/*
+ * The planner's two panes, only where the list keeps its 36rem table beside
+ * the pane (16 reader-rem), the gap and the form's padding: a `@container/plan`
+ * wrapper 55rem wide, from lg. Under that the pane stacks under the list, as
+ * on a phone, rather than squeeze it narrower than the pane (D-283-16).
+ */
+@custom-variant planner {
+  @media (width >= 64rem) {
+    @container plan (width >= 55rem) {
+      @slot;
+    }
+  }
+}
+
+/*
+ * The pinned bar's drawn height (its 44px minimum, without the margin the
+ * held row has below it), while it is pinned (the bar marks itself
+ * data-sync-pinned). Quiet, it scrolls away with the page and holds nothing.
+ */
+:root:has([data-sync-pinned]) {
+  --sync-row: calc(var(--chrome-rem) * 2.75);
+}
+
+/*
+ * Where a sticky pane sticks: under the pinned sync row, if there is one, and
+ * any banner. A sheet's body is its own scroller, past all of that.
+ */
+@utility sticky-below-sync {
+  top: calc(var(--banner-top, 0px) + var(--sync-row, 0px));
+
+  [data-sheet-body] & {
+    top: 0;
+  }
+}
+
+/* A row brought into view clears a sticky table header (44px at the reader's
+   size). Focus scrolls the control itself, not its row, so they carry it too,
+   but only where the head is sticky: as cards a tile taller than the room
+   left after that margin was lined up by its top, its foot under the bar. */
+@utility scroll-clear-table-head {
+  --head-clear: calc(var(--banner-top, 0px) + var(--sync-row, 0px) + var(--reader-rem) * 2.75);
+  scroll-margin-top: var(--head-clear);
+
+  @media (width >= 64rem) {
+    @container data-table (width >= 36rem) {
+      & :is(input, label, button) {
+        scroll-margin-top: var(--head-clear);
+      }
+    }
+  }
+
+  [data-sheet-body] & {
+    --head-clear: calc(var(--reader-rem) * 2.75);
+  }
+}
+
+/*
  * space-y-5 between a screen's parts, or 0.5 reader-rem on a short screen:
  * the offline shell's banner can wrap to three lines, and 1.25 reader-rems
  * above and below it left the unit field's first line under the docked Save
@@ -589,6 +677,13 @@
     opacity: 1;
     background-color: var(--app-surface-muted);
     transition-duration: 0s;
+  }
+}
+
+/* A row pressed anywhere in a label it holds, as a tap on its tick is. */
+@utility press-row-within {
+  &:has(label:active) {
+    background-color: var(--app-surface-muted);
   }
 }
 

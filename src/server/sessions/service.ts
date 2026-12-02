@@ -35,6 +35,8 @@ export const ACTIVE_SESSION_CONSTRAINT = "one_active_session_idx";
 export const isActiveSessionClash = (error: unknown): boolean =>
   isConstraintViolation(error, ACTIVE_SESSION_CONSTRAINT);
 
+export type SessionListRow = SessionRow & { blockCount: number; visitCount: number };
+
 export type SessionRow = {
   id: string;
   title: string;
@@ -61,30 +63,57 @@ const sessionColumns = {
   createdByImage: users.image,
 };
 
+/*
+ * Each session's size, as grouped subqueries joined on, never a correlated
+ * count: Drizzle renders an interpolated column unqualified, so a correlated
+ * subquery would compare the wrong table's column. The counts have names of
+ * their own for the same reason: both would otherwise render as "count".
+ */
 export async function listSessions(
   db: Database,
   options: { limit: number; offset: number; status?: SessionStatus; kind?: SessionKind },
-): Promise<{ rows: SessionRow[]; total: number }> {
+): Promise<{ rows: SessionListRow[]; total: number }> {
   const filter = and(
     options.status === undefined ? undefined : eq(outingSessions.status, options.status),
     options.kind === undefined ? undefined : eq(outingSessions.kind, options.kind),
   );
 
-  const rows = await db
-    .select(sessionColumns)
-    .from(outingSessions)
-    .innerJoin(users, eq(users.id, outingSessions.createdBy))
-    .where(filter)
-    /* The id keeps sessions created at one instant in one order from page to
-       page (#212). */
-    .orderBy(desc(outingSessions.createdAt), desc(outingSessions.id))
-    .limit(options.limit)
-    .offset(options.offset);
+  const blockCounts = db
+    .select({
+      sessionId: sessionBlocks.sessionId,
+      blocks: sql<number>`count(*)::int`.as("n_blocks"),
+    })
+    .from(sessionBlocks)
+    .groupBy(sessionBlocks.sessionId)
+    .as("block_counts");
+  const visitCounts = db
+    .select({ sessionId: visits.sessionId, visits: sql<number>`count(*)::int`.as("n_visits") })
+    .from(visits)
+    .groupBy(visits.sessionId)
+    .as("visit_counts");
 
-  const counted = await db
-    .select({ total: sql<number>`count(*)::int` })
-    .from(outingSessions)
-    .where(filter);
+  const [rows, counted] = await Promise.all([
+    db
+      .select({
+        ...sessionColumns,
+        blockCount: sql<number>`coalesce(${blockCounts.blocks}, 0)::int`,
+        visitCount: sql<number>`coalesce(${visitCounts.visits}, 0)::int`,
+      })
+      .from(outingSessions)
+      .innerJoin(users, eq(users.id, outingSessions.createdBy))
+      .leftJoin(blockCounts, eq(blockCounts.sessionId, outingSessions.id))
+      .leftJoin(visitCounts, eq(visitCounts.sessionId, outingSessions.id))
+      .where(filter)
+      /* The id keeps sessions created at one instant in one order from page to
+         page (#212). */
+      .orderBy(desc(outingSessions.createdAt), desc(outingSessions.id))
+      .limit(options.limit)
+      .offset(options.offset),
+    db
+      .select({ total: sql<number>`count(*)::int` })
+      .from(outingSessions)
+      .where(filter),
+  ]);
 
   return { rows, total: firstOrThrow(counted, "the session count").total };
 }

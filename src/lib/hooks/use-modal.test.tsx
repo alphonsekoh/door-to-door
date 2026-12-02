@@ -182,6 +182,44 @@ describe("useModal", () => {
     expect(screen.getByRole("button", { name: "Open" })).toHaveFocus();
   });
 
+  describe("when what opened it has moved", () => {
+    async function closeWithTriggerAt(top: number, bottom: number) {
+      const user = userEvent.setup();
+      render(<Page />);
+      const open = screen.getByRole("button", { name: "Open" });
+      await user.click(open);
+      vi.spyOn(open, "getBoundingClientRect").mockImplementation(() =>
+        DOMRect.fromRect({ y: top, height: bottom - top, width: 80 }),
+      );
+      const scrolled = vi
+        .spyOn(Element.prototype, "scrollIntoView")
+        .mockImplementation(() => undefined);
+      await user.keyboard("{Escape}");
+      expect(open).toHaveFocus();
+      return scrolled;
+    }
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it("scrolls it into view when it is below the screen", async () => {
+      const scrolled = await closeWithTriggerAt(984, 1028);
+      expect(scrolled).toHaveBeenCalledWith({ block: "nearest" });
+      expect(scrolled.mock.contexts).toEqual([screen.getByRole("button", { name: "Open" })]);
+    });
+
+    it("scrolls it into view when it is above the screen", async () => {
+      const scrolled = await closeWithTriggerAt(-80, -36);
+      expect(scrolled).toHaveBeenCalledOnce();
+    });
+
+    it("leaves the page where it is while the trigger is on screen", async () => {
+      const scrolled = await closeWithTriggerAt(100, 144);
+      expect(scrolled).not.toHaveBeenCalled();
+    });
+  });
+
   it("leaves an Escape that ends an IME composition to the text field", () => {
     const onClose = vi.fn();
     render(<Sheet label="Sheet" onClose={onClose} />);
@@ -453,6 +491,39 @@ describe("useModal", () => {
         const scrolls = await sendFocusBack("input", 80);
         expect(scrolls).toEqual(["field nearest", "label nearest"]);
         expect(screen.getByText("Unit number").getBoundingClientRect().top).toBe(80);
+      });
+
+      describe("a field taller than the screen", () => {
+        async function sendFocusBackTo(top: number, bottom: number) {
+          const user = userEvent.setup();
+          render(<Labelled kind="radio" />);
+          await user.click(screen.getByRole("button", { name: "Save" }));
+          const field = screen.getByRole("radio", { name: "No response" });
+          vi.spyOn(field, "getBoundingClientRect").mockImplementation(() =>
+            DOMRect.fromRect({ y: top, height: bottom - top, width: 300 }),
+          );
+          const scrolled = vi
+            .spyOn(Element.prototype, "scrollIntoView")
+            .mockImplementation(() => undefined);
+          await user.keyboard("{Escape}");
+          return scrolled;
+        }
+
+        it("is not scrolled to line its foot up when part of it shows", async () => {
+          const scrolled = await sendFocusBackTo(-1200, 400);
+          expect(scrolled).not.toHaveBeenCalled();
+        });
+
+        it("goes to its top when none of it shows", async () => {
+          const scrolled = await sendFocusBackTo(-2000, -100);
+          expect(scrolled).toHaveBeenCalledOnce();
+          expect(scrolled).toHaveBeenCalledWith({ block: "start" });
+        });
+
+        it("goes to its top when it lies wholly below the screen", async () => {
+          const scrolled = await sendFocusBackTo(900, 2900);
+          expect(scrolled).toHaveBeenCalledWith({ block: "start" });
+        });
       });
 
       it("brings only the field into view when it has no label of its own", async () => {
