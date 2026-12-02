@@ -33,8 +33,12 @@ block in the offline shell announced nothing to a screen reader.
   same height (D-181-6 kept and extended). Under 13 reader-em wide (a container query in
   em; the container's font size is the reader-rem) the street takes its own full-width
   row, and while stacked the way back is held to a 44px-tall target (D-111-54) centred on
-  the title. The header is then 88px at 32px at every width (measured 44/66/88 at
-  16/24/32px, 360 to 430px). `row-span-2` only with a subtitle. _Why:_ a street wrapping
+  the title; side by side it keeps dev's 2.75 reader-rem. The header is a named container
+  (`@container/head`) and every 13em query names `/head`, because the way-back cell is a
+  container of its own and an unnamed query asked the cell's width. The way-back cell is
+  `flex`, so the chevron sits on the title's centre, not on a text line. The header is
+  then 88px at 32px at every width (measured 44/66/88 at 16/24/32px, 360 to 430px; 320px
+  is 66/67/68 at 22/23/24px). `row-span-2` only with a subtitle. _Why:_ a street wrapping
   for one and not the other moved the form under a press (#199), and the stacked street
   must not cost the form height at 320px. _Rejected:_ `break-words` (the form jumped 28px
   as the session answered, a #199 regression); the stacked row with the 2.75rem way back
@@ -42,8 +46,10 @@ block in the offline shell announced nothing to a screen reader.
   threshold (nothing for 320, cut long streets at 390 to 430).
 - **D-287-4 · Measured: the offline shell at 320x568 and 32px shows 58px of the unit
   field above Save.** Dev showed about 46 to 64px depending on the session kind; online
-  shows 98px. _Why:_ the figure D-287-3 was held to. Note: 320px at 24px measured 70px
-  against the 66px of the wider phones; verifier r3 had not reported when this was written.
+  shows 98px. _Why:_ the figure D-287-3 was held to. Verifier round 3 matched dev's
+  numbers on both engines (320x568 32px online 86px of the 96px field above the bar;
+  393x727 32px "No response" 79px with its label whole) and found the unnamed container
+  query and the chevron's text-line offset, fixed in faecbd8.
 - **D-287-5 · No new E2E spec; `e2e/large-text.spec.ts` is extended** (D-111-37,
   D-111-65). `expectBlockHeaderAndTabs` at 320px checks the tab label lines (by Range),
   room to the edges, equal widths, a 44px row at 16px, `screenFaults`, and that the unit
