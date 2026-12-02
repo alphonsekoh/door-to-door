@@ -613,8 +613,9 @@ export function AdminRecords() {
 
 /*
  * One record, a card below a table's width and a row in it, in one tree. The
- * card is the whole of it a button, as ever: the Amend button is stretched
- * across the row, and is the column's own button where there is a table. The
+ * card is the whole of it a button, as ever: the Amend button's own box is a
+ * speck and its ::after is stretched across the row (as a card's link is), and
+ * it is the column's own button where there is a table. The
  * door's button, and the columns the card says in its lines, are the table's.
  */
 function RecordRow({
@@ -707,7 +708,7 @@ function RecordRow({
           data-row-action=""
           aria-label={`Amend the record at ${door}`}
           onClick={onAmend}
-          className="size-full list-table:size-auto list-table:min-h-11 list-table:btn-secondary list-table:rounded-lg list-table:px-4 list-table:text-body list-table:font-medium"
+          className="block size-px after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-primary list-table:size-auto list-table:min-h-11 list-table:btn-secondary list-table:rounded-lg list-table:px-4 list-table:text-body list-table:font-medium list-table:after:hidden"
         >
           <span className="sr-only list-table:not-sr-only">Amend</span>
         </button>

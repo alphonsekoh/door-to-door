@@ -343,6 +343,31 @@ describe("GET /api/households/attention", () => {
       expect(streets.map((row) => row?.household.id)).toEqual([home(3), home(4)]);
     });
 
+    it("reads a block's letters as text and its numbers as numbers", async () => {
+      const home = (n: number) => `abababab-0000-4000-8003-${String(n + 40).padStart(12, "0")}`;
+      const visit = (n: number) => `01960000-0000-7000-8023-${String(n).padStart(12, "0")}`;
+      const ids = ["A10", "B2", "A9"].map(
+        (_, i) => `abababab-0000-4000-8001-0000000001${String(i).padStart(2, "0")}`,
+      );
+      await pool.query(
+        `INSERT INTO blocks (id, name, street) VALUES ($1,'A10','Lane'), ($2,'B2','Lane'), ($3,'A9','Lane')`,
+        ids,
+      );
+      await pool.query(
+        `INSERT INTO households (id, block_id, unit_number) VALUES ($1,$4,'#01-01'), ($2,$5,'#01-01'), ($3,$6,'#01-01')`,
+        [home(1), home(2), home(3), ...ids],
+      );
+      await pool.query(
+        `INSERT INTO visits (id, household_id, session_id, member_id, interest_level, created_at)
+         VALUES ($1,$4,$7,$8,'high',now()), ($2,$5,$7,$8,'high',now()), ($3,$6,$7,$8,'high',now())`,
+        [visit(1), visit(2), visit(3), home(1), home(2), home(3), MARCH, ALICE],
+      );
+      asAdmin();
+
+      const found = (await rows(await call("?sort=door&limit=100"))).map((row) => row.block.name);
+      expect(found.filter((name) => /^[AB]/.test(name))).toEqual(["A9", "A10", "B2"]);
+    });
+
     it("keeps each order whole across pages, and ends ties on the visit id", async () => {
       asAdmin();
       for (const sort of ["waiting", "recent", "door", "interest"]) {

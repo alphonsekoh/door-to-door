@@ -369,10 +369,15 @@ const AT_LEAST: Record<"medium" | "high", ("medium" | "high")[]> = {
  * queue. Leaving either here would make the list something to scroll past
  * rather than work through. Removed notes do not count.
  */
-/* The digit runs of a door's text as numbers, so 9 comes before 10 and #05-2
-   before #05-12. The text itself breaks a tie. */
+/* A door's text in natural order, so block 9 comes before block 10, #05-2
+   before #05-12 and A10 before B2: split into its runs of digits and of
+   anything else, the digits padded to one width. The text itself breaks a tie. */
 function naturalKey(text: AnyColumn) {
-  return sql`array(select m[1]::numeric from regexp_matches(${text}, '\\d+', 'g') as m)`;
+  return sql`array(
+    select case when t.m[1] ~ '^\\d' then lpad(t.m[1], 24, '0') else t.m[1] end
+    from regexp_matches(${text}, '(\\d+|\\D+)', 'g') with ordinality as t(m, i)
+    order by t.i
+  )`;
 }
 
 /*
