@@ -119,7 +119,7 @@ beforeEach(async () => {
     `INSERT INTO follow_ups (household_id, author_id, status, note) VALUES ($1,$2,'listed','Call back')`,
     [ERASED, ADMIN],
   );
-  await eraseHousehold(drizzle(pool, { schema }) as unknown as Database, ERASED, new Date());
+  await eraseHousehold(drizzle(pool, { schema }), ERASED, new Date());
   vi.clearAllMocks();
 });
 
