@@ -80,7 +80,7 @@ export function BlockViews({
           onClick={() => {
             setTab("record");
           }}
-          className={`control-compact flex-1 press rounded-lg border font-medium ${
+          className={`control-compact min-w-0 flex-1 press rounded-lg border px-1 font-medium ${
             tab === "record"
               ? "border-primary bg-primary text-primary-foreground"
               : "border-border-strong"
@@ -97,7 +97,7 @@ export function BlockViews({
           onClick={() => {
             setTab("units");
           }}
-          className={`control-compact flex-1 press rounded-lg border font-medium ${
+          className={`control-compact min-w-0 flex-1 press rounded-lg border px-1 font-medium ${
             tab === "units"
               ? "border-primary bg-primary text-primary-foreground"
               : "border-border-strong"

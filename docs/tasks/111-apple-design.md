@@ -425,7 +425,8 @@ and D-111-21; the owner rejected both (D-111-61).
 - **D-111-49 · On a short screen the block's tabs give their height to the form.** They
   take caption text in a control at least 44px tall, so "All units (N)" stays one line,
   with `mb-2` under them instead of `mb-5`. Save is not moved. _Why:_ at 28 to 32px the
-  unit field opened under the docked Save. _Research:_ R-71.
+  unit field opened under the docked Save. _Refined by D-287-2:_ the tabs are `px-1`
+  and equal widths; at 320px and 32px "All units (N)" may take two lines. _Research:_ R-71.
 - ~~**D-111-50 · Proposed: on a short screen the quiet sync row is not held.** "All
   visits sent" takes no height (`held-row`), though a screen reader still reads it, so
   the waiting bar's arrival pushes the form down. Conflicts with D-33-12 and D-111-21.
