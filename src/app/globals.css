@@ -161,6 +161,9 @@
   --container-sheet: calc(var(--reader-rem) * 40);
   --container-dialog: calc(var(--reader-rem) * 28);
   --container-panel: calc(var(--reader-rem) * 32);
+  /* The pane beside the planner's table: its table needs 36rem of its own
+     (below) in a 1024px screen, so the pane stays narrow. */
+  --container-plan-pane: calc(var(--reader-rem) * 16);
 
   /* Where a sheet, a centred dialog and a side panel cast theirs. */
   --shadow-sheet: 0 -0.5rem 2rem rgb(0 0 0 / 0.18);
@@ -491,6 +494,25 @@
     calc(var(--reader-rem) * 1.25 - var(--short-by)),
     calc(var(--reader-rem) * 1.25)
   );
+}
+
+/*
+ * A table, only where there is room for one: from lg, and when its own box
+ * (a `@container/data-table` wrapper) is 36rem wide. Anywhere else, large
+ * text and the roomier phone included, the rows stay the cards they are on a
+ * phone (D-283-14). In root rems, so the text size moves it.
+ */
+@custom-variant tabular {
+  @media (width >= 64rem) {
+    @container data-table (width >= 36rem) {
+      @slot;
+    }
+  }
+}
+
+/* Where a sticky pane sticks: under the pinned sync row and any banner. */
+@utility sticky-below-sync {
+  top: calc(var(--banner-top, 0px) + var(--chrome-rem) * 3.5);
 }
 
 /* The sync bar, pinned under any banner and beneath every sheet. */

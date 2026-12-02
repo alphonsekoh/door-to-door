@@ -17,7 +17,7 @@ export default async function AdminSessionsPage() {
           when there is none. */}
       <AdminSessions
         notices={
-          <div className="space-y-3 empty:hidden">
+          <div className="space-y-3 empty:hidden lg:grid lg:grid-cols-3 lg:gap-3 lg:space-y-0">
             <ApprovalCountCard />
             <ReviewCountCard />
             <OverdueFollowUps />

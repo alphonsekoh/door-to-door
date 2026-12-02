@@ -12,6 +12,7 @@ import type {
 import { ApiRequestError } from "@/lib/api-client";
 import type * as ApiClientModule from "@/lib/api-client";
 import { focusDropped, pressByKey } from "../../../test/focus-dropped";
+import { listedPage as listedHouseholds } from "../../../test/listed-page";
 
 const { apiFetch } = vi.hoisted(() => ({ apiFetch: vi.fn() }));
 vi.mock("@/lib/api-client", async () => {
@@ -94,10 +95,7 @@ function pick(
 
 const PICKS = [pick("h1", "123"), pick("h2", "123"), pick("h3", "125")];
 
-const listedPage = (notes: FollowUp[]) => ({
-  data: notes,
-  pagination: { limit: 100, offset: 0, total: notes.length, hasMore: false },
-});
+const listedPage = (notes: FollowUp[]) => listedHouseholds(notes);
 
 /* The picks, the follow-up list for the add sheet, and the two writes. */
 function server({
@@ -114,7 +112,7 @@ function server({
   apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
     if (init?.method === "DELETE") return remove();
     if (init?.method === "POST") return add();
-    if (path.startsWith("/follow-ups")) return listed();
+    if (path.startsWith("/households/listed")) return listed();
     return picks();
   });
 }
@@ -562,6 +560,8 @@ describe("adding households", () => {
     const box = await sheet.findByRole("checkbox", { name: "Blk 130 · #h4" });
     expect(box).not.toBeChecked();
     expect(sheet.queryByRole("checkbox", { name: /#h1/ })).toBeNull();
+    // A sheet over the screen has no room for a panel of its own.
+    expect(sheet.queryByRole("button", { name: /^History/ })).toBeNull();
     const add = sheet.getByRole("button", { name: "Add 0 households" });
     expect(add).toBeDisabled();
     expect(add).toHaveAccessibleDescription("Tick the households to add.");
@@ -648,7 +648,7 @@ describe("adding households", () => {
     );
     await waitFor(() => {
       expect(
-        apiFetch.mock.calls.filter(([path]) => String(path).startsWith("/follow-ups")),
+        apiFetch.mock.calls.filter(([path]) => String(path).startsWith("/households/listed")),
       ).toHaveLength(2);
     });
   });

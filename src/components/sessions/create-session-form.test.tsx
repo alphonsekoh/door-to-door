@@ -6,6 +6,7 @@ import type { FollowUp } from "@/generated/types.gen";
 import { ApiRequestError } from "@/lib/api-client";
 import type * as ApiClientModule from "@/lib/api-client";
 import { focusDropped, pressByKey } from "../../../test/focus-dropped";
+import { listedPage } from "../../../test/listed-page";
 import { landWhileTyping } from "../../../test/land-while-typing";
 
 const { apiFetch } = vi.hoisted(() => ({ apiFetch: vi.fn() }));
@@ -51,10 +52,7 @@ const LIST = [
   listed("h3", "123", "#02-201", "Call after 7pm"),
 ];
 
-const page = (data: FollowUp[]) => ({
-  data,
-  pagination: { limit: 100, offset: 0, total: data.length, hasMore: false },
-});
+const page = (data: FollowUp[]) => listedPage(data);
 
 /* The follow-up list, read when the form opens, and what a create answers. */
 function server({
@@ -65,7 +63,7 @@ function server({
   create?: () => Promise<unknown>;
 } = {}) {
   apiFetch.mockImplementation((path: string) =>
-    path.startsWith("/follow-ups") ? list() : create(),
+    path.startsWith("/households/listed") ? list() : create(),
   );
 }
 
@@ -120,6 +118,31 @@ function rereadList(reread: () => Promise<unknown>): () => Promise<unknown> {
     return reads === 1 ? Promise.resolve(page(LIST)) : reread();
   };
 }
+
+/* The panel is its own component with its own tests: here it only has to open
+   for the right door and report a change. */
+vi.mock("@/components/households/household-history-sheet", () => ({
+  HouseholdHistorySheet: ({
+    householdId,
+    door,
+    onClose,
+    onChanged,
+  }: {
+    householdId: string;
+    door: string;
+    onClose: () => void;
+    onChanged: () => void;
+  }) => (
+    <div role="dialog" aria-label={`History of ${door}`} data-household={householdId}>
+      <button type="button" onClick={onChanged}>
+        Change
+      </button>
+      <button type="button" onClick={onClose}>
+        Close panel
+      </button>
+    </div>
+  ),
+}));
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -305,7 +328,7 @@ describe("creating a follow-up session", () => {
       ),
     ).toBeVisible();
     expect(group.getByRole("status")).toHaveTextContent("3 of 3 households ticked");
-    const boxes = group.getAllByRole("checkbox");
+    const boxes = group.getAllByRole("checkbox", { name: /^Blk / });
     expect(boxes.map((box) => box.getAttribute("aria-label"))).toEqual([
       "Blk 123 · #02-201",
       "Blk 123 · #05-123",
@@ -515,5 +538,110 @@ describe("creating a follow-up session", () => {
     await user.click(create());
     await user.click(await screen.findByRole("button", { name: "New session" }));
     expect(screen.getByRole("radio", { name: /Door-to-door/ })).toBeChecked();
+  });
+});
+
+describe("planning a follow-up session", () => {
+  it("reads every page of the follow-up list by household", async () => {
+    const [first, ...rest] = LIST;
+    if (first === undefined) throw new Error("expected a note");
+    apiFetch.mockImplementation((path: string) => {
+      if (!path.startsWith("/households/listed")) return Promise.resolve({ id: "s1" });
+      const more = path.includes("offset=0");
+      const entries = listedPage(more ? [first] : rest).data;
+      return Promise.resolve({
+        data: entries,
+        pagination: { limit: 100, offset: 0, total: 3, hasMore: more },
+      });
+    });
+    await followUp();
+    expect(await picker().findByRole("status")).toHaveTextContent("3 of 3 households ticked");
+    expect(
+      apiFetch.mock.calls.filter(([path]) => String(path).startsWith("/households/listed")),
+    ).toHaveLength(2);
+  });
+
+  it("sums up the session being built, its ticks grouped by block", async () => {
+    const user = await followUp();
+    const summary = screen.getByText("Visiting 3 of 3 households");
+    const blocks = within(screen.getByRole("list", { name: "Households ticked, by block" }));
+    expect(summary).toBeInTheDocument();
+    expect(blocks.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      "Blk 123 · Test Ave#02-201, #05-123",
+      "Blk 125 · Test Ave#01-01",
+    ]);
+
+    await user.click(picker().getByRole("checkbox", { name: "Blk 125 · #01-01" }));
+    expect(screen.getByText("Visiting 2 of 3 households")).toBeInTheDocument();
+    expect(blocks.getAllByRole("listitem")).toHaveLength(1);
+  });
+
+  it("keeps Create draft in the same block as the summary, so both stay in view together", async () => {
+    await followUp();
+    const summary = screen.getByText("Visiting 3 of 3 households");
+    expect(summary.closest(".lg\\:sticky")).toContainElement(create());
+  });
+
+  it("does not sum up a door-to-door session, which picks nothing", async () => {
+    await open();
+    expect(screen.queryByText(/^Visiting/)).toBeNull();
+  });
+
+  it("opens a household's history beside the list, and closes it again", async () => {
+    const user = await followUp();
+    await user.click(picker().getByRole("button", { name: "History for Blk 125 · #01-01" }));
+    const panel = screen.getByRole("dialog", { name: "History of Blk 125 · #01-01" });
+    expect(panel).toHaveAttribute("data-household", "h2");
+
+    await user.click(within(panel).getByRole("button", { name: "Close panel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("reads the list again after a change in the panel, keeping the ticks, the sort and the panel", async () => {
+    let reads = 0;
+    server({
+      list: () => {
+        reads += 1;
+        return Promise.resolve(page(LIST));
+      },
+    });
+    const user = await followUp();
+    await user.click(picker().getByRole("checkbox", { name: "Blk 125 · #01-01" }));
+    await user.click(
+      within(picker().getByRole("columnheader", { name: /Interest/ })).getByRole("button"),
+    );
+    await user.click(picker().getByRole("button", { name: "History for Blk 123 · #05-123" }));
+
+    await user.click(screen.getByRole("button", { name: "Change" }));
+    await waitFor(() => {
+      expect(reads).toBe(2);
+    });
+    expect(picker().getByRole("status")).toHaveTextContent("2 of 3 households ticked");
+    expect(picker().getByRole("columnheader", { name: /Interest/ })).toHaveAttribute(
+      "aria-sort",
+      "descending",
+    );
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    // Never the Loading line: the list was not cleared to be read.
+    expect(create()).toBeEnabled();
+  });
+
+  it("keeps the list it has when the read after a change fails", async () => {
+    let reads = 0;
+    server({
+      list: () => {
+        reads += 1;
+        return reads === 1 ? Promise.resolve(page(LIST)) : Promise.reject(new TypeError("offline"));
+      },
+    });
+    const user = await followUp();
+    await user.click(picker().getByRole("button", { name: "History for Blk 123 · #05-123" }));
+    await user.click(screen.getByRole("button", { name: "Change" }));
+    await waitFor(() => {
+      expect(reads).toBe(2);
+    });
+    expect(picker().getByRole("status")).toHaveTextContent("3 of 3 households ticked");
+    expect(create()).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 });
