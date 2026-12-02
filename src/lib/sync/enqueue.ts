@@ -2,6 +2,7 @@ import type { CreateVisitRequest, InterestLevel, Religion } from "@/generated/ty
 import type { QueuedItem, QueuedVisit } from "@/lib/sync/types";
 import { normaliseUnitNumber } from "@/lib/units/unit-number";
 import { uuidv7 } from "@/lib/uuid";
+import { keepOutcomeOnly } from "@/lib/visits/outcome-only";
 
 /* What the recording form collects, as typed. */
 export type VisitFields = {
@@ -33,7 +34,8 @@ export function buildVisitRequest(
   now: number,
   makeId: (now: number) => string = uuidv7,
 ): CreateVisitRequest {
-  return {
+  /* Outcome only (D-289-7): nothing typed for it leaves the phone. */
+  return keepOutcomeOnly({
     id: makeId(now),
     blockId: fields.blockId,
     unitNumber: normaliseUnitNumber(fields.unitNumber),
@@ -43,7 +45,7 @@ export function buildVisitRequest(
     name: learnt(fields.name),
     contact: learnt(fields.contact),
     religion: fields.religion === "" ? null : fields.religion,
-  };
+  });
 }
 
 /* Both stamps are the moment of saving: this is a new visit, so it was

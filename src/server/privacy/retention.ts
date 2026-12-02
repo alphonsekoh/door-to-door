@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import type { Database } from "@/db/client";
 import {
   erasureRequests,
@@ -11,10 +11,12 @@ import {
 } from "@/db/schema";
 import type { Clock } from "@/lib/clock";
 import { RETENTION_PERIODS } from "@/lib/privacy/policy";
+import { OUTCOME_ONLY } from "@/lib/visits/outcome-only";
 import { EXPIRES_AFTER_SECONDS } from "@/server/auth/sign-ins";
 import { firstOrThrow, isConstraintViolation } from "@/server/db-utils";
 import { ConflictError, NotFoundError } from "@/server/http/errors";
 import { eraseAccount, eraseHousehold } from "@/server/privacy/erasure";
+import { clearOutcomeOnly, visitDates } from "@/server/privacy/outcome-only";
 import type { RetentionRunView } from "@/server/privacy/requests";
 import { lockAccountChange } from "@/server/users/service";
 
@@ -42,20 +44,24 @@ function monthsBefore(now: Date, months: number): Date {
 }
 
 /*
- * Households that hold something and whose last activity - a visit stored, or
- * a note added, edited, listed, done, reopened or removed - is before the
- * cutoff. Amends do not count (D-279). Grouped subqueries left joined, not
- * correlated ones: Drizzle renders an interpolated column unqualified.
+ * The one rule for when a household is due, asked of the list and again under
+ * the household's lock, as accountDueWhere is for accounts (D-289-20).
+ *
+ * Personal data is a name, contact or religion, an answered visit (any level
+ * but no_response and declined), or a follow-up note. One that holds some is
+ * erased when its last answered visit, note activity or creation is before
+ * the cutoff; a visit nobody answered, or one declined, never extends that.
+ * One that holds none is only a unit with outcome-only visits: each is
+ * deleted once 24 months old (a prune, D-289-19), so nothing is kept for ever.
+ * Amends do not count (D-279). Grouped subqueries left joined, not correlated
+ * ones: Drizzle renders an interpolated column unqualified.
  */
-async function dueHouseholds(db: Database, cutoff: Date): Promise<string[]> {
-  const lastVisit = db
-    .select({
-      householdId: visits.householdId,
-      at: sql`max(${visits.createdAt})`.mapWith(visits.createdAt).as("last_visit_at"),
-    })
-    .from(visits)
-    .groupBy(visits.householdId)
-    .as("last_visit");
+async function dueHouseholds(
+  db: Database,
+  cutoff: Date,
+  options: { id?: string; limit: number },
+): Promise<{ id: string; erase: boolean }[]> {
+  const dates = visitDates(db);
   const lastNote = db
     .select({
       householdId: followUps.householdId,
@@ -67,85 +73,48 @@ async function dueHouseholds(db: Database, cutoff: Date): Promise<string[]> {
     .groupBy(followUps.householdId)
     .as("last_note");
 
-  /* A unit that holds nothing has nothing to erase, and is never erased again. */
-  const holdsData = or(
+  const personal = sql<boolean>`(${or(
     isNotNull(households.name),
     isNotNull(households.contact),
     isNotNull(households.religion),
-    isNotNull(lastVisit.householdId),
+    isNotNull(dates.lastAnsweredAt),
     isNotNull(lastNote.householdId),
-  );
-  const lastActivity = sql<Date>`greatest(${lastVisit.at}, ${lastNote.at}, "households"."created_at")`;
+  )})`;
+  const lastActivity = sql<Date>`greatest(${dates.lastAnsweredAt}, ${lastNote.at}, "households"."created_at")`;
+  const firstVisit = sql<Date>`${dates.firstVisitAt}`;
+  const cutoffAt = sql`${cutoff.toISOString()}::timestamptz`;
 
   const due = await db
-    .select({ id: households.id })
+    .select({ id: households.id, erase: personal })
     .from(households)
-    .leftJoin(lastVisit, eq(lastVisit.householdId, households.id))
+    .leftJoin(dates, eq(dates.householdId, households.id))
     .leftJoin(lastNote, eq(lastNote.householdId, households.id))
-    .where(and(holdsData, sql`${lastActivity} < ${cutoff.toISOString()}::timestamptz`))
-    .orderBy(asc(lastActivity), asc(households.id))
-    .limit(MAX_ERASURES_PER_RUN + 1);
-  return due.map((row) => row.id);
-}
-
-/* Read under the household's lock, so a write that finished first is seen. */
-async function activeSince(tx: Database, householdId: string, cutoff: Date): Promise<boolean> {
-  /* One at a time: pg deprecates a second query on a client still running one. */
-  const visit = await tx
-    .select({ id: visits.id })
-    .from(visits)
-    .where(and(eq(visits.householdId, householdId), gte(visits.createdAt, cutoff)))
-    .limit(1);
-  if (visit.length > 0) return true;
-  const note = await tx
-    .select({ id: followUps.id })
-    .from(followUps)
     .where(
       and(
-        eq(followUps.householdId, householdId),
-        sql`greatest(${followUps.createdAt}, ${followUps.updatedAt}, ${followUps.listedAt}, ${followUps.doneAt}, ${followUps.deletedAt}) >= ${cutoff.toISOString()}::timestamptz`,
-      ),
-    )
-    .limit(1);
-  return note.length > 0;
-}
-
-async function holdsSomething(tx: Database, householdId: string): Promise<boolean> {
-  const household = await tx
-    .select({ id: households.id })
-    .from(households)
-    .where(
-      and(
-        eq(households.id, householdId),
+        options.id === undefined ? undefined : eq(households.id, options.id),
         or(
-          isNotNull(households.name),
-          isNotNull(households.contact),
-          isNotNull(households.religion),
+          and(personal, sql`${lastActivity} < ${cutoffAt}`),
+          and(sql`not ${personal}`, sql`${firstVisit} < ${cutoffAt}`),
         ),
       ),
     )
-    .limit(1);
-  if (household.length > 0) return true;
-  const visit = await tx
-    .select({ id: visits.id })
-    .from(visits)
-    .where(eq(visits.householdId, householdId))
-    .limit(1);
-  if (visit.length > 0) return true;
-  const note = await tx
-    .select({ id: followUps.id })
-    .from(followUps)
-    .where(eq(followUps.householdId, householdId))
-    .limit(1);
-  return note.length > 0;
+    .orderBy(
+      asc(sql`case when ${personal} then ${lastActivity} else ${firstVisit} end`),
+      asc(households.id),
+    )
+    .limit(options.limit);
+  return due;
 }
 
-async function eraseDueHousehold(
+/* One that is due, erased or pruned; whatever it was, nothing else about it is kept. */
+type Outcome = "erased" | "pruned" | "spared";
+
+async function actOnDueHousehold(
   db: Database,
   id: string,
   cutoff: Date,
   now: Date,
-): Promise<boolean> {
+): Promise<Outcome> {
   return db.transaction(async (tx) => {
     // The household first, as eraseHousehold and every write to it do.
     await tx
@@ -153,28 +122,44 @@ async function eraseDueHousehold(
       .from(households)
       .where(eq(households.id, id))
       .for("update");
-    // Activity that landed after the list was read saves it.
-    if (await activeSince(tx, id, cutoff)) return false;
-    // One an on-request erasure emptied meanwhile has nothing left to erase.
-    if (!(await holdsSomething(tx, id))) return false;
+    // Asked again: an answer or note that landed since the list was read spares it.
+    const [due] = await dueHouseholds(tx, cutoff, { id, limit: 1 });
+    if (due === undefined) return "spared";
+
+    if (!due.erase) {
+      await tx
+        .delete(visits)
+        .where(
+          and(
+            eq(visits.householdId, id),
+            inArray(visits.interestLevel, [...OUTCOME_ONLY]),
+            lt(visits.createdAt, cutoff),
+          ),
+        );
+      return "pruned";
+    }
+
     const open = await tx
       .select({ id: erasureRequests.id })
       .from(erasureRequests)
       .where(and(eq(erasureRequests.householdId, id), isNull(erasureRequests.erasedAt)))
       .limit(1);
     /*
-     * Purely about age, it is stamped at the cutoff: a record saved since then
-     * and synced late is new fieldwork. With a request open the person asked,
-     * so it is stamped now, as an admin's would be: what was saved before the
-     * run is refused.
+     * Purely about age, it is stamped at the cutoff and keeps the outcome-only
+     * visits since then: a record saved since and synced late is new
+     * fieldwork. With a request open the person asked, so it is stamped now,
+     * as an admin's would be, and keeps none: what was saved before the run
+     * is refused.
      */
-    await eraseHousehold(tx, id, now, open.length > 0 ? now : cutoff);
+    await (open.length > 0
+      ? eraseHousehold(tx, id, now, now)
+      : eraseHousehold(tx, id, now, cutoff, { keepOutcomeOnlySince: cutoff }));
     /* The job erased it first, so any open request is carried out too, by nobody. */
     await tx
       .update(erasureRequests)
       .set({ erasedAt: now })
       .where(and(eq(erasureRequests.householdId, id), isNull(erasureRequests.erasedAt)));
-    return true;
+    return "erased";
   });
 }
 
@@ -247,10 +232,16 @@ export async function runRetention(db: Database, clock: Clock): Promise<Retentio
 
   try {
     const householdCutoff = monthsBefore(now, RETENTION_PERIODS.householdMonths);
-    const dueIds = await dueHouseholds(db, householdCutoff);
-    counts.more = dueIds.length > MAX_ERASURES_PER_RUN;
-    for (const id of dueIds.slice(0, MAX_ERASURES_PER_RUN)) {
-      if (await eraseDueHousehold(db, id, householdCutoff, now)) counts.households += 1;
+    const cleared = await clearOutcomeOnly(db, now, MAX_ERASURES_PER_RUN);
+    counts.more = cleared.more;
+
+    const due = await dueHouseholds(db, householdCutoff, { limit: MAX_ERASURES_PER_RUN + 1 });
+    counts.more ||= due.length > MAX_ERASURES_PER_RUN;
+    for (const { id } of due.slice(0, MAX_ERASURES_PER_RUN)) {
+      // A prune is not counted: it erases no one.
+      if ((await actOnDueHousehold(db, id, householdCutoff, now)) === "erased") {
+        counts.households += 1;
+      }
     }
 
     const accountCutoff = monthsBefore(now, RETENTION_PERIODS.accountMonths);

@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq, gte, inArray, sql } from "drizzle-orm";
 import type { Database } from "@/db/client";
 import {
   accounts,
@@ -11,6 +11,7 @@ import {
   visits,
 } from "@/db/schema";
 import { sameUuid } from "@/lib/uuid";
+import { OUTCOME_ONLY } from "@/lib/visits/outcome-only";
 import { firstOrThrow } from "@/server/db-utils";
 import { ConflictError, NotFoundError } from "@/server/http/errors";
 import { lockAccountChange } from "@/server/users/service";
@@ -36,6 +37,7 @@ export async function eraseHousehold(
   now: Date,
   /* Sync refuses records saved before this; the retention job passes its cutoff. */
   erasedAt: Date = now,
+  options: { keepOutcomeOnlySince?: Date } = {},
 ): Promise<void> {
   const locked = await tx
     .select({ id: households.id, erasedAt: households.erasedAt })
@@ -49,7 +51,17 @@ export async function eraseHousehold(
   // Removed notes and their reasons too: erasure is not a soft delete.
   await tx.delete(followUps).where(eq(followUps.householdId, id));
   // Their teammate snapshots go with them (cascade).
-  await tx.delete(visits).where(eq(visits.householdId, id));
+  const { keepOutcomeOnlySince } = options;
+  await tx
+    .delete(visits)
+    .where(
+      keepOutcomeOnlySince === undefined
+        ? eq(visits.householdId, id)
+        : and(
+            eq(visits.householdId, id),
+            sql`not (${inArray(visits.interestLevel, [...OUTCOME_ONLY])} and ${gte(visits.createdAt, keepOutcomeOnlySince)})`,
+          ),
+    );
   await tx
     .update(households)
     .set({
@@ -66,7 +78,8 @@ export async function eraseHousehold(
 
 /*
  * A unit that was erased and has had nothing recorded since holds nothing to
- * erase or follow up. Any visit left at an erased unit was recorded after it.
+ * erase or follow up. Any visit left at an erased unit was recorded after it,
+ * a kept outcome-only one included (its created_at is at or after the cutoff).
  */
 export async function assertHoldsSomething(
   tx: Database,

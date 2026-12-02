@@ -13,6 +13,7 @@ import { recordReason } from "@/lib/sync/sync-ui";
 import { sendBatch } from "@/lib/sync/transport";
 import type { QueuedVisit, Send } from "@/lib/sync/types";
 import { uuidv7 } from "@/lib/uuid";
+import { isOutcomeOnly } from "@/lib/visits/outcome-only";
 import { type SyncItem, syncVisits } from "@/server/visits/sync";
 
 /*
@@ -276,7 +277,7 @@ describe("convergence on the newest updatedAt", () => {
 
   it("ends on the newest version whatever order, repeats and batches the server sees", async () => {
     const owner = await newMember();
-    const levels = ["no_response", "low", "medium", "high"] as const;
+    const levels = ["no_response", "low", "medium", "high", "declined"] as const;
 
     const visits = fc.array(
       fc.record({
@@ -333,7 +334,13 @@ describe("convergence on the newest updatedAt", () => {
           outcomes.forEach((outcome, i) => {
             expect(outcome.status).not.toBe("rejected");
             const version = batch[i];
-            if (outcome.status === "applied" && version?.named) applied.add(version.id);
+            // A no answer or declined version learns no name (D-289-2).
+            if (
+              outcome.status === "applied" &&
+              version?.named &&
+              !isOutcomeOnly(version.interestLevel)
+            )
+              applied.add(version.id);
           });
         }
 

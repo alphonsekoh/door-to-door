@@ -607,3 +607,88 @@ describe("the rate limit on recording (#126)", () => {
     expect((await record("#09-999")).status).toBe(201);
   });
 });
+
+describe("a visit nobody answered, or the person declined, over HTTP (#289)", () => {
+  const notes = { description: "Asked us to leave", name: "Mr Lim", contact: "91234567" };
+  const household = async (unit: string) =>
+    (
+      await pool.query<{ name: string | null; contact: string | null }>(
+        `SELECT name, contact FROM households WHERE unit_number = $1`,
+        [unit],
+      )
+    ).rows[0];
+
+  it.each(["no_response", "declined"])(
+    "answers 201 and keeps only the outcome for %s, applying the notes away",
+    async (level) => {
+      asAlice();
+      const response = await record("#07-01", { interestLevel: level, ...notes });
+      expect(response.status).toBe(201);
+      expect(await response.json()).toMatchObject({ interestLevel: level, description: "" });
+      expect(await household("#07-01")).toEqual({ name: null, contact: null });
+    },
+  );
+
+  it("strips for an admin recording on a member's behalf, and still credits the member", async () => {
+    asAdmin();
+    const response = await record("#07-02", {
+      interestLevel: "declined",
+      memberId: ALICE,
+      ...notes,
+    });
+    expect(response.status).toBe(201);
+    expect(await response.json()).toMatchObject({
+      description: "",
+      member: { id: ALICE },
+    });
+    expect(await household("#07-02")).toEqual({ name: null, contact: null });
+  });
+
+  it("empties the notes when a PATCH leaves the visit outcome only, and refuses nothing", async () => {
+    asAlice();
+    const created = (await (await record("#07-03", notes)).json()) as { id: string };
+    const response = await patch(created.id, { interestLevel: "declined", description: "typed" });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ interestLevel: "declined", description: "" });
+    expect(await household("#07-03")).toEqual({ name: "Mr Lim", contact: "91234567" });
+  });
+
+  it("applies a queued record with notes without them, and answers its replay unchanged", async () => {
+    await pool.query(`UPDATE outing_sessions SET started_at = now() - interval '1 hour'`);
+    asAlice();
+    const at = new Date().toISOString();
+    const send = () =>
+      sync(
+        new Request("https://test.local/api/visits/sync", {
+          method: "POST",
+          body: JSON.stringify({
+            sentAt: new Date().toISOString(),
+            items: [
+              {
+                id: "01960000-0000-7000-8289-0000000000aa",
+                blockId: BLOCK,
+                unitNumber: "#07-04",
+                interestLevel: "declined",
+                clientCreatedAt: at,
+                updatedAt: at,
+                ...notes,
+              },
+            ],
+          }),
+          headers: { "content-type": "application/json" },
+        }),
+      );
+    const first = await send();
+    const [applied] = (
+      (await first.json()) as {
+        results: { status: string; visit: { description: string } }[];
+      }
+    ).results;
+    expect(applied?.status).toBe("applied");
+    expect(applied?.visit.description).toBe("");
+    const again = await send();
+    expect(((await again.json()) as { results: unknown[] }).results).toEqual([
+      expect.objectContaining({ status: "unchanged" }),
+    ]);
+  });
+});
