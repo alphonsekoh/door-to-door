@@ -1480,6 +1480,11 @@ components:
           items: { $ref: "#/components/schemas/SessionHistorySummary" }
         pagination: { $ref: "#/components/schemas/PaginationMeta" }
 
+    AttentionSort:
+      type: string
+      description: How Needs a return visit is ordered.
+      enum: [waiting, recent, door, interest]
+
     HouseholdAttention:
       description: |
         A door that showed interest and has been left alone since. This is the
@@ -2422,7 +2427,8 @@ paths:
         interest and that have no open follow-up.
 
         Ordered by how long they have been left, oldest first, because the
-        cost of this list is a door that said yes and was never revisited.
+        cost of this list is a door that said yes and was never revisited;
+        `sort` asks for another order.
 
         A household with an open follow-up — an unresolved `listed` note, or a
         suggestion waiting for review — is deliberately absent: it is already on
@@ -2440,6 +2446,24 @@ paths:
         - name: blockId
           in: query
           schema: { type: string, format: uuid }
+        - name: sort
+          in: query
+          description: |
+            The order of the whole list, so a later page continues it. Every
+            order ends on the latest visit's id, so doors that tie keep one
+            place from page to page.
+
+            - `waiting`: the longest left first (the latest visit oldest).
+              The default.
+            - `recent`: the latest visit newest first.
+            - `door`: block name, then street, then unit number, each in
+              natural order (block 9 before block 10).
+            - `interest`: high before medium, then as `waiting`.
+
+            Anything else is `400`.
+          schema:
+            allOf: [{ $ref: "#/components/schemas/AttentionSort" }]
+            default: waiting
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Offset"
       responses:

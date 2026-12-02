@@ -1128,6 +1128,21 @@ export type SessionHistoryList = {
 };
 
 /**
+ * How Needs a return visit is ordered.
+ */
+export const AttentionSort = {
+    WAITING: 'waiting',
+    RECENT: 'recent',
+    DOOR: 'door',
+    INTEREST: 'interest'
+} as const;
+
+/**
+ * How Needs a return visit is ordered.
+ */
+export type AttentionSort = typeof AttentionSort[keyof typeof AttentionSort];
+
+/**
  * A door that showed interest and has been left alone since. This is the
  * list the whole app exists to produce.
  *
@@ -2684,6 +2699,22 @@ export type ListHouseholdsNeedingAttentionData = {
          */
         minimumInterest?: InterestLevel;
         blockId?: string;
+        /**
+         * The order of the whole list, so a later page continues it. Every
+         * order ends on the latest visit's id, so doors that tie keep one
+         * place from page to page.
+         *
+         * - `waiting`: the longest left first (the latest visit oldest).
+         * The default.
+         * - `recent`: the latest visit newest first.
+         * - `door`: block name, then street, then unit number, each in
+         * natural order (block 9 before block 10).
+         * - `interest`: high before medium, then as `waiting`.
+         *
+         * Anything else is `400`.
+         *
+         */
+        sort?: AttentionSort;
         /**
          * Rows per page.
          */

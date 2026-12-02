@@ -1,9 +1,10 @@
-import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { type AnyColumn, and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Database } from "@/db/client";
 import { blocks, followUps, households, users, visits, type FollowUpStatus } from "@/db/schema";
 import { firstOrThrow, getOrThrow } from "@/server/db-utils";
 import { liveFollowUp } from "@/server/follow-ups/list-rule";
+import type { AttentionSort } from "@/generated/types.gen";
 import { NotFoundError } from "@/server/http/errors";
 import { attachTeams } from "@/server/teams/access";
 import type { HouseholdRow, VisitRow } from "@/server/visits/service";
@@ -368,11 +369,44 @@ const AT_LEAST: Record<"medium" | "high", ("medium" | "high")[]> = {
  * queue. Leaving either here would make the list something to scroll past
  * rather than work through. Removed notes do not count.
  */
+/* The digit runs of a door's text as numbers, so 9 comes before 10 and #05-2
+   before #05-12. The text itself breaks a tie. */
+function naturalKey(text: AnyColumn) {
+  return sql`array(select m[1]::numeric from regexp_matches(${text}, '\\d+', 'g') as m)`;
+}
+
+/*
+ * Every order ends on the visit id, so doors that tie keep one place from
+ * page to page. `waiting` is oldest first: the longer a yes has been left,
+ * the more it has cost.
+ */
+function attentionOrder(sort: AttentionSort) {
+  const waiting = [asc(visits.createdAt), asc(visits.id)];
+  switch (sort) {
+    case "waiting":
+      return waiting;
+    case "recent":
+      return [desc(visits.createdAt), asc(visits.id)];
+    case "door":
+      return [
+        asc(naturalKey(blocks.name)),
+        asc(blocks.name),
+        asc(blocks.street),
+        asc(naturalKey(households.unitNumber)),
+        asc(households.unitNumber),
+        asc(visits.id),
+      ];
+    case "interest":
+      return [asc(sql`case ${visits.interestLevel} when 'high' then 0 else 1 end`), ...waiting];
+  }
+}
+
 export async function listHouseholdsNeedingAttention(
   db: Database,
   options: {
     minimumInterest: "medium" | "high";
     blockId?: string | undefined;
+    sort?: AttentionSort | undefined;
     limit: number;
     offset: number;
   },
@@ -411,9 +445,7 @@ export async function listHouseholdsNeedingAttention(
       .innerJoin(households, eq(households.id, visits.householdId))
       .innerJoin(blocks, eq(blocks.id, households.blockId))
       .where(filter)
-      /* Oldest first: the longer a yes has been left, the more it has cost. The
-         id keeps doors whose last visits tie in one order from page to page. */
-      .orderBy(asc(visits.createdAt), asc(visits.id))
+      .orderBy(...attentionOrder(options.sort ?? "waiting"))
       .limit(options.limit)
       .offset(options.offset)
       .then((found) => attachTeams(db, found)),
