@@ -1,4 +1,6 @@
 import { type APIRequestContext, type Locator, type Page, type TestInfo } from "@playwright/test";
+import { uuidv7 } from "../src/lib/uuid";
+import { SEED_BLOCK, SEED_BLOCK_125 } from "./accounts";
 import { endActiveSession, ensureActiveSession, expect, adminRequest, test } from "./fixtures";
 
 /*
@@ -298,5 +300,197 @@ test.describe("with a home indicator", () => {
     expect(await bar.evaluate((element) => getComputedStyle(element).paddingBottom)).toBe("32px");
     const save = await box(page.getByRole("button", { name: "Save and next" }));
     expect(height - (save.y + save.height)).toBeGreaterThanOrEqual(20);
+  });
+});
+
+/*
+ * The session planner (#283, D-283-16): New session, Follow-up, from 1024px.
+ * Three households are put on the follow-up list through the API, two in one
+ * block and one in another, so what is sorted, filtered and ticked here is
+ * known whatever the other specs left on the list. Each browser has its own
+ * three units, so the two wide projects never meet.
+ */
+test.describe("the session planner", () => {
+  type Seeded = { door: Record<"high" | "medium" | "low", string>; notes: string[] };
+
+  async function seedList(api: APIRequestContext, info: TestInfo): Promise<Seeded> {
+    const own = info.project.name.includes("webkit") ? "92" : "91";
+    const door = { high: `#${own}-11`, medium: `#${own}-12`, low: `#${own}-13` };
+    await endActiveSession(api);
+    const sessionId = await ensureActiveSession(api);
+    expect(
+      (
+        await api.post(`/api/sessions/${sessionId}/blocks`, {
+          data: { blockIds: [SEED_BLOCK_125] },
+        })
+      ).ok(),
+    ).toBe(true);
+
+    const now = new Date().toISOString();
+    const visit = (blockId: string, unitNumber: string, interestLevel: string) => ({
+      id: uuidv7(),
+      blockId,
+      unitNumber,
+      interestLevel,
+      description: "",
+      clientCreatedAt: now,
+      updatedAt: now,
+    });
+    const synced = await api.post("/api/visits/sync", {
+      data: {
+        sentAt: now,
+        items: [
+          visit(SEED_BLOCK, door.high, "high"),
+          visit(SEED_BLOCK, door.medium, "medium"),
+          visit(SEED_BLOCK_125, door.low, "low"),
+        ],
+      },
+    });
+    expect(synced.status()).toBe(200);
+    const { results } = (await synced.json()) as {
+      results: { status: string; visit: { householdId: string } | null }[];
+    };
+    expect(results.map((result) => result.status)).toEqual(["applied", "applied", "applied"]);
+
+    const notes: string[] = [];
+    const due = ["2020-01-01T00:00:00.000Z", "2999-01-01T00:00:00.000Z", null];
+    for (const [index, result] of results.entries()) {
+      const added = await api.post("/api/follow-ups", {
+        data: {
+          householdId: result.visit?.householdId,
+          note: `Planner ${String(index)}`,
+          dueDate: due[index],
+        },
+      });
+      expect(added.status()).toBe(201);
+      notes.push(((await added.json()) as { id: string }).id);
+    }
+    return { door, notes };
+  }
+
+  async function cleanUp(api: APIRequestContext, notes: string[]) {
+    for (const id of notes) {
+      await api.post(`/api/follow-ups/${id}/remove`, { data: { reason: "E2E clean-up" } });
+    }
+  }
+
+  async function openPlanner(page: Page, title: string) {
+    await page.goto("/admin/sessions");
+    await page.getByRole("button", { name: "New session" }).click();
+    await page.getByRole("radio", { name: /Follow-up/ }).click();
+    await page.getByLabel("Name this session").fill(title);
+    const list = page.getByRole("table", { name: "Households on the follow-up list" });
+    await expect(list).toBeVisible();
+    return list;
+  }
+
+  const doorsShown = (list: Locator) => list.getByRole("checkbox", { name: /^Blk / });
+  const pickerOf = (page: Page) => page.getByRole("group", { name: "Households to visit" });
+
+  test("plans a follow-up session from a sortable list beside the session being built @wide", async ({
+    adminPage: page,
+    adminApi,
+  }, info) => {
+    onlyOn(info, ["desktop-chromium", "tablet-webkit"]);
+    const { door, notes } = await seedList(adminApi, info);
+    const title = `Planner ${door.high}`;
+    try {
+      await page.goto("/admin/sessions");
+      const sessions = page.getByRole("table", { name: "Sessions" });
+      await expect(sessions.getByRole("columnheader", { name: "Dates" })).toBeVisible();
+      await expect(sessions.getByRole("columnheader", { name: "Visits" })).toBeVisible();
+
+      const list = await openPlanner(page, title);
+      const picker = pickerOf(page);
+      // Side by side: the session being built, with Create draft, is right of the list.
+      const create = page.getByRole("button", { name: "Create draft" });
+      const listBox = await box(list);
+      const createBox = await box(create);
+      expect(createBox.x).toBeGreaterThanOrEqual(listBox.x + listBox.width);
+      expect(
+        await create.evaluate(
+          (el) => getComputedStyle(el.parentElement?.parentElement ?? el).position,
+        ),
+      ).toBe("sticky");
+      expect(await list.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+
+      // Only these three: untick everything, then tick what the search leaves.
+      await picker.getByRole("button", { name: "Untick all" }).click();
+      await picker
+        .getByRole("searchbox", { name: "Search households" })
+        .fill(door.high.slice(0, 4));
+      await expect(doorsShown(list)).toHaveCount(3);
+      await picker.getByRole("button", { name: "Tick all" }).click();
+      await expect(picker.getByRole("status")).toContainText("3 of");
+
+      // The keenest first, and the header says so.
+      await list.getByRole("button", { name: "Interest" }).click();
+      await expect(list.getByRole("columnheader", { name: /Interest/ })).toHaveAttribute(
+        "aria-sort",
+        "descending",
+      );
+      await expect(doorsShown(list).first()).toHaveAccessibleName(`Blk 123 · ${door.high}`);
+
+      // Overdue only leaves the one with a past due day.
+      await picker.getByRole("checkbox", { name: "Overdue only" }).check();
+      await expect(doorsShown(list)).toHaveCount(1);
+      await picker.getByRole("checkbox", { name: "Overdue only" }).uncheck();
+      await expect(doorsShown(list)).toHaveCount(3);
+
+      await list.getByRole("checkbox", { name: `Blk 125 · ${door.low}` }).uncheck();
+
+      // A household's history opens at the right edge, the screen's full height.
+      const history = list.getByRole("button", { name: `History for Blk 123 · ${door.high}` });
+      await history.press("Enter");
+      const panel = page.getByRole("dialog", { name: `History of Blk 123 · ${door.high}` });
+      await expect(panel).toBeVisible();
+      const { width, height } = await viewport(page);
+      const at = await settledBox(panel);
+      expect(at.x + at.width).toBeCloseTo(width, 0);
+      expect(at.y).toBeCloseTo(0, 0);
+      expect(at.height).toBeCloseTo(height, 0);
+      await page.keyboard.press("Escape");
+      await expect(panel).toBeHidden();
+      await expect(history).toBeFocused();
+      await expect(list.getByRole("checkbox", { name: `Blk 125 · ${door.low}` })).not.toBeChecked();
+
+      await create.click();
+      await expect(page.getByRole("button", { name: "New session" })).toBeVisible();
+      await page
+        .getByRole("link", { name: new RegExp(title) })
+        .first()
+        .click();
+      await expect(page.getByRole("heading", { name: /Households to revisit/ })).toBeVisible();
+      await expect(page.getByText(door.high)).toBeVisible();
+      await expect(page.getByText(door.medium)).toBeVisible();
+      await expect(page.getByText(door.low)).toBeHidden();
+    } finally {
+      await cleanUp(adminApi, notes);
+    }
+  });
+
+  test("keeps its table, and no sideways scroll, at 1024px @wide", async ({
+    adminPage: page,
+    adminApi,
+  }, info) => {
+    onlyOn(info, ["desktop-chromium"]);
+    const { notes } = await seedList(adminApi, info);
+    const title = "Planner narrow";
+    try {
+      await page.setViewportSize({ width: 1024, height: 768 });
+      await page.goto("/admin/sessions");
+      await expect(page.getByRole("columnheader", { name: "Blocks" })).toBeVisible();
+      const list = await openPlanner(page, title);
+      await expect(list.getByRole("columnheader", { name: /Last visit/ })).toBeVisible();
+      const create = page.getByRole("button", { name: "Create draft" });
+      expect((await box(create)).x).toBeGreaterThanOrEqual(
+        (await box(list)).x + (await box(list)).width,
+      );
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+      ).toBe(true);
+    } finally {
+      await cleanUp(adminApi, notes);
+    }
   });
 });
