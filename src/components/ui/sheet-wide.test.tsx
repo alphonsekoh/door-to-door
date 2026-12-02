@@ -2,10 +2,11 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { Sheet } from "@/components/ui/sheet";
+import { WIDE_QUERY } from "@/lib/hooks/use-wide-screen";
 
 /* A screen from 1024px: set before anything renders. */
 vi.stubGlobal("matchMedia", (query: string) => ({
-  matches: query === "(width >= 64rem)",
+  matches: query === WIDE_QUERY,
   media: query,
   addEventListener: vi.fn(),
   removeEventListener: vi.fn(),

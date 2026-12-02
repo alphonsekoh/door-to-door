@@ -82,11 +82,11 @@ const PLACE = {
 
 const FRAME = {
   sheet:
-    "w-full rounded-t-2xl border-t sm:max-w-sheet sm:border-x lg:rounded-2xl lg:border lg:shadow-[0_0.5rem_2rem_rgb(0_0_0/0.18)]",
+    "w-full rounded-t-2xl border-t sm:max-w-sheet sm:border-x lg:rounded-2xl lg:border lg:shadow-dialog",
   dialog:
-    "w-full rounded-t-2xl border-t sm:max-w-sheet sm:border-x lg:max-w-dialog lg:rounded-2xl lg:border lg:shadow-[0_0.5rem_2rem_rgb(0_0_0/0.18)]",
+    "w-full rounded-t-2xl border-t sm:max-w-sheet sm:border-x lg:max-w-dialog lg:rounded-2xl lg:border lg:shadow-dialog",
   panel:
-    "w-full rounded-t-2xl border-t sm:max-w-sheet sm:border-x lg:h-dvh lg:max-h-dvh lg:max-w-panel lg:rounded-none lg:border-y-0 lg:border-r-0 lg:border-l lg:shadow-[-0.5rem_0_2rem_rgb(0_0_0/0.18)]",
+    "w-full rounded-t-2xl border-t sm:max-w-sheet sm:border-x lg:h-dvh lg:max-h-dvh lg:max-w-panel lg:rounded-none lg:border-y-0 lg:border-r-0 lg:border-l lg:pt-[env(safe-area-inset-top)] lg:shadow-panel",
 } as const;
 
 /* `origin` is where the sheet was when the drag began: px, or mid-entrance
@@ -156,6 +156,11 @@ export function Sheet({
   const present = useIsPresent();
   const reduce = useReducedMotion() === true;
   const wide = useWideScreen();
+  /* How it moves is fixed for the opening: a window resized across lg
+     mid-flight would otherwise swap the animation under a sheet half in,
+     and Motion stops the values the new one drops. Only the drag reads the
+     live width. */
+  const [motionWide] = useState(wide);
   const { overlay, panel } = useModal(onClose, initialFocus, present, returnFocus);
   const body = useRef<HTMLDivElement>(null);
   /* Opens at its top, after the modal has focused it. Focus on an alert's
@@ -247,19 +252,20 @@ export function Sheet({
     setAsking(discard);
   }
 
-  const travel = travelFor({ wide, presentation, reduce, thrown });
+  const travel = travelFor({ wide: motionWide, presentation, reduce, thrown });
 
-  /* With motion, the scrim follows the sheet's travel below lg; reduced, or
-     from lg where nothing drags, the two cross-fade together instead. */
+  /* With motion, the scrim follows the sheet's travel below lg, so it rests
+     at 1 there; reduced, or from lg where nothing drags, the two cross-fade
+     together instead. The keys are the same at every band (see travelFor). */
   const fade =
-    reduce || wide
+    reduce || motionWide
       ? {
           initial: { opacity: 0 },
           animate: { opacity: 1 },
           exit: { opacity: 0 },
           transition: FADE,
         }
-      : {};
+      : { initial: { opacity: 1 }, animate: { opacity: 1 }, exit: { opacity: 1 } };
 
   const sheet = createPortal(
     <LazyMotion features={domAnimation} strict>
@@ -304,7 +310,7 @@ export function Sheet({
           }}
           style={{ y }}
           {...travel}
-          className={`relative flex max-h-[85dvh] flex-col border-border bg-background shadow-[0_-0.5rem_2rem_rgb(0_0_0/0.18)] transition-none focus:outline-none ${FRAME[presentation === "panel" ? "panel" : layer]}`}
+          className={`relative flex max-h-[85dvh] flex-col border-border bg-background shadow-sheet transition-none focus:outline-none ${FRAME[presentation === "panel" ? "panel" : layer]}`}
         >
           {draggable || title !== undefined ? (
             <div
@@ -353,7 +359,7 @@ export function Sheet({
               if (event.target.closest("[data-sheet-actions]") !== null) return;
               wholeControl(event.target).scrollIntoView({ block: "nearest" });
             }}
-            className={`min-h-0 flex-1 scroll-pt-2 scroll-clear-sheet-actions overflow-y-auto overscroll-contain px-4 inset-safe-bottom ${bodyClassName}`}
+            className={`min-h-0 flex-1 scroll-pt-2 scroll-clear-sheet-actions overflow-y-auto overscroll-contain px-4 inset-safe-bottom ${presentation === "panel" ? "" : "lg:pb-0"} ${bodyClassName}`}
           >
             {children}
           </div>

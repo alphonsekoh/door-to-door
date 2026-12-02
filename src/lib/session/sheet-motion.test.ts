@@ -252,29 +252,44 @@ describe("travelFor", () => {
 
   it("rises from the foot below lg, and leaves at the speed it was thrown", () => {
     const rise = travelFor({ ...base, wide: false, presentation: "sheet", reduce: false });
-    expect(rise.initial).toEqual({ y: "100%" });
-    expect(rise.exit).toEqual({ y: "100%" });
+    expect(rise.initial).toMatchObject({ y: "100%" });
+    expect(rise.exit).toMatchObject({ y: "100%" });
     const out = travelFor({ wide: false, presentation: "sheet", reduce: false, thrown });
     expect(out.exit).toMatchObject({ y: 400, transition: { velocity: 900 } });
   });
 
   it("scales a form sheet or confirmation in from lg", () => {
     const dialog = travelFor({ ...base, wide: true, presentation: "sheet", reduce: false });
-    expect(dialog.initial).toEqual({ opacity: 0, scale: 0.96 });
-    expect(dialog.animate).toEqual({ opacity: 1, scale: 1 });
-    expect(dialog.exit).toEqual({ opacity: 0, scale: 0.96 });
+    expect(dialog.initial).toMatchObject({ opacity: 0, scale: 0.96 });
+    expect(dialog.exit).toMatchObject({ opacity: 0, scale: 0.96 });
   });
 
   it("slides a panel in from the right from lg", () => {
     const panel = travelFor({ ...base, wide: true, presentation: "panel", reduce: false });
-    expect(panel.initial).toEqual({ x: "100%" });
-    expect(panel.exit).toEqual({ x: "100%" });
+    expect(panel.initial).toMatchObject({ x: "100%" });
+    expect(panel.exit).toMatchObject({ x: "100%" });
   });
 
   it("keeps a panel on the phone rising from the foot", () => {
     const panel = travelFor({ ...base, wide: false, presentation: "panel", reduce: false });
-    expect(panel.initial).toEqual({ y: "100%" });
+    expect(panel.initial).toMatchObject({ y: "100%" });
   });
+
+  it.each([
+    [false, "sheet"],
+    [true, "sheet"],
+    [true, "panel"],
+  ] as const)(
+    "names the same values at every moving band, so none is dropped when the band changes (wide %s, %s)",
+    (wide, presentation) => {
+      const travel = travelFor({ ...base, wide, presentation, reduce: false });
+      const keys = ["opacity", "scale", "x", "y"];
+      expect(Object.keys(travel.initial).sort()).toEqual(keys);
+      expect(Object.keys(travel.animate).sort()).toEqual(keys);
+      expect(Object.keys(travel.exit).sort()).toEqual(keys);
+      expect(travel.animate).toEqual({ x: 0, y: 0, scale: 1, opacity: 1 });
+    },
+  );
 
   it.each([
     [false, "sheet"],

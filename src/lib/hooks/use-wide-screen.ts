@@ -2,8 +2,10 @@
 
 import { useSyncExternalStore } from "react";
 
-/* Tailwind's `lg` (--breakpoint-lg in globals.css, which a test ties this to). */
-export const WIDE_QUERY = "(width >= 64rem)";
+/* Tailwind's `lg` (--breakpoint-lg in globals.css, which a test ties this to).
+   The min-width form, as the compiled CSS has it: Safari 15.4 to 16.3 reads
+   :has() but not range queries, and the two must agree. */
+export const WIDE_QUERY = "(min-width: 64rem)";
 
 function subscribe(onChange: () => void): () => void {
   if (typeof window.matchMedia !== "function") return () => undefined;

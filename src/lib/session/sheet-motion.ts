@@ -155,7 +155,15 @@ export type Presentation = "sheet" | "panel";
  * the foot, as it always has; from lg a dialog scales in and a panel slides in
  * from the right. Reduced motion cross-fades at every band (D-111-18). `thrown`
  * is a drag's dismissal, which only exists below lg.
+ *
+ * Every moving band names the same four values, at rest unless it moves them
+ * (reduced motion is the same at every width, and drags still move y). Motion
+ * stops a value a new animate drops, so a band that named fewer left a sheet
+ * whose screen crossed lg mid-flight frozen partway (the sheet also latches
+ * its band for an opening, this is the second guard).
  */
+const REST = { x: 0, y: 0, scale: 1, opacity: 1 } as const;
+
 export function travelFor({
   wide,
   presentation,
@@ -177,25 +185,27 @@ export function travelFor({
   }
   if (wide && presentation === "panel") {
     return {
-      initial: { x: "100%" },
-      animate: { x: 0 },
-      exit: { x: "100%" },
+      initial: { ...REST, x: "100%" },
+      animate: REST,
+      exit: { ...REST, x: "100%" },
       transition: SHEET_SPRING,
     };
   }
   if (wide) {
     return {
-      initial: { opacity: 0, scale: 0.96 },
-      animate: { opacity: 1, scale: 1 },
-      exit: { opacity: 0, scale: 0.96 },
+      initial: { ...REST, opacity: 0, scale: 0.96 },
+      animate: REST,
+      exit: { ...REST, opacity: 0, scale: 0.96 },
       transition: { ...SHEET_SPRING, opacity: FADE },
     };
   }
   return {
-    initial: { y: "100%" },
-    animate: { y: 0 },
+    initial: { ...REST, y: "100%" },
+    animate: REST,
     exit:
-      thrown === null ? { y: "100%" } : { y: thrown.to, transition: throwSpring(thrown.velocity) },
+      thrown === null
+        ? { ...REST, y: "100%" }
+        : { ...REST, y: thrown.to, transition: throwSpring(thrown.velocity) },
     transition: SHEET_SPRING,
   };
 }

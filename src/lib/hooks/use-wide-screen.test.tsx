@@ -73,6 +73,6 @@ describe("useWideScreen", () => {
     const css = readFileSync(join(process.cwd(), "src/app/globals.css"), "utf8");
     const rem = /--breakpoint-lg:\s*([\d.]+)rem/.exec(css)?.[1];
     expect(rem).toBeDefined();
-    expect(WIDE_QUERY).toBe(`(width >= ${String(rem)}rem)`);
+    expect(WIDE_QUERY).toBe(`(min-width: ${String(rem)}rem)`);
   });
 });
