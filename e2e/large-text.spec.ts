@@ -848,6 +848,51 @@ test.describe("with a home indicator", () => {
       )
       .toBe(16);
   });
+
+  /* Held above the nav the bar's bottom is the nav's, whose padding covers
+     the indicator. Where no nav is drawn (the offline shell sets these two
+     on <html>, D-77-12) it sits on the screen's edge and fills the strip
+     itself: it had been left floating 34px up with the page showing under. */
+  test("the docked Save sits on the bottom edge, and fills the inset where the nav is gone", async ({
+    memberPage: page,
+  }) => {
+    await page.route(/\/_next\/static\/[^?]*\.css(\?|$)/, async (route) => {
+      const response = await route.fetch();
+      const css = await response.text();
+      await route.fulfill({
+        status: response.status(),
+        contentType: "text/css; charset=utf-8",
+        body: css.replaceAll("env(safe-area-inset-bottom)", "34px"),
+      });
+    });
+    await page.goto(`/blocks/${SEED_BLOCK}`);
+    await untilLive(page);
+    const bar = page.locator('[data-dock="nav"]');
+    /* A short page leaves the bar where it falls; pinned, it meets the foot. */
+    await page.evaluate(() => {
+      const filler = document.createElement("div");
+      filler.style.height = "3000px";
+      document.querySelector('[data-dock="nav"]')?.before(filler);
+      window.scrollTo(0, 0);
+    });
+    const gap = () =>
+      bar.evaluate((element) => {
+        const at = element.getBoundingClientRect();
+        return {
+          below: Math.round(window.innerHeight - at.bottom),
+          padding: getComputedStyle(element).paddingBottom,
+        };
+      });
+    // On the nav, 64px tall with its own 34px: the bar's padding is its own.
+    expect(await gap()).toEqual({ below: 98, padding: "12px" });
+
+    await page.evaluate(() => {
+      const root = document.documentElement.style;
+      root.setProperty("--nav-height", "0px");
+      root.setProperty("--nav-inset", "0px");
+    });
+    expect(await gap()).toEqual({ below: 0, padding: "46px" });
+  });
 });
 
 /* From the default to the cap: the iOS sizes past Large (21px, 23px), and

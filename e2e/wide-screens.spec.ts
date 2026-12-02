@@ -1,4 +1,4 @@
-import { type Locator, type Page, type TestInfo } from "@playwright/test";
+import { type APIRequestContext, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { endActiveSession, ensureActiveSession, expect, adminRequest, test } from "./fixtures";
 
 /*
@@ -17,9 +17,10 @@ function onlyOn(info: TestInfo, names: string[]) {
   test.skip(!names.includes(info.project.name), `for ${names.join(", ")}`);
 }
 
-test.beforeEach(async ({ adminApi }) => {
-  await ensureActiveSession(adminApi);
-});
+/* Seeded by each test once it is known to run: a skipped project seeds nothing. */
+async function withSession(api: APIRequestContext) {
+  await ensureActiveSession(api);
+}
 
 test.afterAll(async ({ playwright, baseURL }) => {
   const api = await adminRequest(playwright, baseURL);
@@ -40,6 +41,47 @@ async function box(target: Locator) {
   return found;
 }
 
+/* Read again, a couple of frames apart, until two reads agree: the scale-in
+   has finished. */
+async function settledBox(target: Locator) {
+  let last = await box(target);
+  await expect
+    .poll(async () => {
+      await target.page().evaluate(
+        () =>
+          new Promise<void>((done) => {
+            requestAnimationFrame(() => {
+              requestAnimationFrame(() => {
+                done();
+              });
+            });
+          }),
+      );
+      const next = await box(target);
+      const same =
+        next.x === last.x &&
+        next.y === last.y &&
+        next.width === last.width &&
+        next.height === last.height;
+      last = next;
+      return same;
+    })
+    .toBe(true);
+  return last;
+}
+
+/* A short page leaves the Save bar where it falls; this gives it a page to be
+   pinned to the screen's foot over. */
+function pinDock(page: Page): Promise<void> {
+  return page.evaluate(() => {
+    const bar = document.querySelector('[data-dock="nav"]');
+    const filler = document.createElement("div");
+    filler.style.height = "3000px";
+    bar?.before(filler);
+    window.scrollTo(0, 0);
+  });
+}
+
 /* What a tap at the middle of `target` lands on is `target`. */
 function reachable(target: Locator): Promise<boolean> {
   return target.evaluate((element) => {
@@ -52,8 +94,10 @@ function reachable(target: Locator): Promise<boolean> {
 test.describe("the fold", () => {
   test("keeps the visit being typed as the phone unfolds and turns @wide", async ({
     memberPage: page,
+    adminApi,
   }, info) => {
     onlyOn(info, [FOLDABLE]);
+    await withSession(adminApi);
     const nav = page.getByRole("navigation", { name: "Primary" });
     await page.setViewportSize({ width: 360, height: 764 });
     await page.goto("/");
@@ -101,8 +145,10 @@ test.describe("the fold", () => {
 
   test("opens a confirmation narrower than the screen, with the bottom nav still there @wide", async ({
     adminPage: page,
+    adminApi,
   }, info) => {
     onlyOn(info, [FOLDABLE]);
+    await withSession(adminApi);
     await page.goto("/admin/sessions");
     await page.getByRole("button", { name: "End session" }).click();
     const confirm = page.getByRole("alertdialog", { name: "End session" });
@@ -125,8 +171,10 @@ test.describe("the fold", () => {
 test.describe("from 1024px", () => {
   test("is a rail down the left edge, with content to its right and a centred confirmation @wide", async ({
     adminPage: page,
+    adminApi,
   }, info) => {
     onlyOn(info, ["desktop-chromium", "tablet-webkit"]);
+    await withSession(adminApi);
     await page.goto("/admin/sessions");
     const nav = page.getByRole("navigation", { name: "Primary" });
     const { width, height } = await viewport(page);
@@ -152,9 +200,7 @@ test.describe("from 1024px", () => {
     await end.press("Enter");
     const confirm = page.getByRole("alertdialog", { name: "End session" });
     await expect(confirm).toBeVisible();
-    // Done sliding in: the box is read at rest.
-    await expect.poll(async () => Math.round((await box(confirm)).width)).toBeGreaterThan(300);
-    const at = await box(confirm);
+    const at = await settledBox(confirm);
     expect(at.width).toBeLessThan(width / 2);
     expect(Math.abs(at.x - (width - (at.x + at.width)))).toBeLessThanOrEqual(1);
     expect(at.y).toBeGreaterThan(0);
@@ -169,5 +215,88 @@ test.describe("from 1024px", () => {
     await expect(confirm).toBeHidden();
     await expect(end).toBeFocused();
     expect(await nav.evaluate((el) => el.closest("[inert]") !== null)).toBe(false);
+  });
+});
+
+/*
+ * A window dragged across 1024px, or a fold opened, while a sheet is coming
+ * or going. Below lg the sheet rises, from lg it scales in; the one that
+ * stopped partway left the dialog pushed down with its buttons off the screen
+ * (narrow to wide) or faint and inert over the page (wide to narrow).
+ */
+test.describe("a screen crossing 1024px while a sheet moves", () => {
+  const NARROW = { width: 900, height: 800 };
+  const WIDE = { width: 1280, height: 800 };
+
+  for (const [name, from, to] of [
+    ["narrow to wide", NARROW, WIDE],
+    ["wide to narrow", WIDE, NARROW],
+  ] as const) {
+    test(`comes to rest, and leaves, ${name} @wide`, async ({ adminPage: page, adminApi }) => {
+      await withSession(adminApi);
+      await page.setViewportSize(from);
+      await page.goto("/admin/sessions");
+      await page.getByRole("button", { name: "End session" }).click();
+      await page.setViewportSize(to);
+
+      const confirm = page.getByRole("alertdialog", { name: "End session" });
+      await expect(confirm).toBeVisible();
+      // At rest, not frozen partway: the opacity and scale reach their ends.
+      await expect
+        .poll(() =>
+          confirm.evaluate((el) => {
+            const style = getComputedStyle(el);
+            return [style.transform, style.opacity];
+          }),
+        )
+        .toEqual(["none", "1"]);
+      const at = await settledBox(confirm);
+      expect(at.y).toBeGreaterThanOrEqual(0);
+      expect(at.y + at.height).toBeLessThanOrEqual(to.height);
+      const keep = confirm.getByRole("button", { name: "Keep as it is" });
+      expect(await reachable(keep)).toBe(true);
+
+      await keep.click();
+      await page.setViewportSize(from);
+      await expect(confirm).toBeHidden();
+    });
+  }
+});
+
+/*
+ * An iPad installed and turned sideways has a home indicator (20px) and no
+ * bottom nav, so the docked Save bar rests on the screen's edge and has to
+ * fill the strip under its button itself. No Playwright tablet draws an
+ * inset: the stylesheet is served with the iPad's.
+ */
+test.describe("with a home indicator", () => {
+  test.use({ serviceWorkers: "block" });
+
+  test("the docked Save bar sits on the bottom edge and fills the inset @wide", async ({
+    memberPage: page,
+    adminApi,
+  }, info) => {
+    onlyOn(info, ["tablet-webkit"]);
+    await withSession(adminApi);
+    await page.route(/\/_next\/static\/[^?]*\.css(\?|$)/, async (route) => {
+      const response = await route.fetch();
+      const css = await response.text();
+      await route.fulfill({
+        status: response.status(),
+        contentType: "text/css; charset=utf-8",
+        body: css.replaceAll("env(safe-area-inset-bottom)", "20px"),
+      });
+    });
+    await page.goto("/");
+    await page.getByRole("link", { name: /Blk 123/ }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Blk 123" })).toBeVisible();
+    const bar = page.locator('[data-dock="nav"]');
+    await pinDock(page);
+    const { height } = await viewport(page);
+    const at = await box(bar);
+    expect(at.y + at.height).toBeCloseTo(height, 0);
+    expect(await bar.evaluate((element) => getComputedStyle(element).paddingBottom)).toBe("32px");
+    const save = await box(page.getByRole("button", { name: "Save and next" }));
+    expect(height - (save.y + save.height)).toBeGreaterThanOrEqual(20);
   });
 });
