@@ -1091,7 +1091,8 @@ export function RecordVisitForm({
       )}
 
       {/* A thread's panel leaves these out, so they come after the interest
-          picker too: one tap marks a willing household (#279). */}
+          picker too: as in the history panel, they follow everything a member taps at every
+          door, so a slip toward the interest level cannot reach them. */}
       {shown === null || thread === null ? null : (
         <PrivacyActions
           key={`privacy-${shown.history.household.id}`}

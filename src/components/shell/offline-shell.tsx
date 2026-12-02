@@ -452,7 +452,7 @@ function Recording({
           block.savedAt !== null
             ? null
             : block.households.length === 0
-              ? "This block was not opened with signal, so its earlier units are not on this phone."
+              ? "Its earlier units are not on this phone. Open it with signal to save them."
               : "This block was not opened with signal, so only its households on the list are saved on this phone."
         }
         {...(block.savedAt === null ? { emptyText: "None recorded on this phone yet." } : {})}

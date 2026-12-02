@@ -1144,7 +1144,7 @@ describe("OfflineShell, a follow-up session's blocks", () => {
     await u.click(screen.getByRole("tab", { name: /All units/ }));
     expect(
       screen.getByText(
-        "This block was not opened with signal, so its earlier units are not on this phone.",
+        "Its earlier units are not on this phone. Open it with signal to save them.",
       ),
     ).toBeInTheDocument();
     // The unit just saved is listed, and the note stays true beside it.
