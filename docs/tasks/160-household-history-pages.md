@@ -30,7 +30,7 @@ here from #126 by the owner (D-126-13).
 - **D-160-3 · `visits` has `maxItems: 100`.** _Why:_ `withContract` then checks the bound
   on every answer, not only a test.
 - **D-160-4 · New required `answered`:** some visit, on any page, has an interest level
-  other than `no_response`. The name line reads it. _Why:_ "Name not known" against
+  other than `no_response`. _Kept by D-289-10, D-289-27: Declined counts as answered._ The name line reads it. _Why:_ "Name not known" against
   "Nobody has answered here yet" needs every visit, and a page cannot say it.
 - **D-160-5 · Four queries a page, six with a visit on a team, whatever the unit
   holds:** the household and block, the page, one tally (`count`, `bool_or`), the notes.
@@ -38,7 +38,7 @@ here from #126 by the owner (D-126-13).
   history passes one page, not every visit (its comment in `access.ts` says so). No
   schema change; `visits_household_created_idx` serves the page. _Why:_ what Node
   receives no longer grows with the unit, as D-126-1 reads "bounded".
-- **D-160-6 · Offset paging, not a cursor.** The client asks from the offset plus the
+- **D-160-6 · Offset paging, not a cursor.** _Refined by D-289-21: visits are now removed, oldest first (the job prunes and age-erases), which keeps this true._ The client asks from the offset plus the
   visits received, and keeps each visit once by id: the copy amended last, the first
   page's on a tie. It relies on visits never being removed (`visits.deleted_at` exists,
   nothing sets it) and an amend never changing `createdAt`, so a visit stored between

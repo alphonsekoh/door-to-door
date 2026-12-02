@@ -15,7 +15,7 @@ phones drop what they hold; an unsent record for an erased unit is refused.
 Owner rulings of 2026-11-25 (the plan's eight questions, answer (a) on each) are marked
 _(owner)_.
 
-- **D-279-1 · Erasing keeps the household row as the unit alone.** `name`, `contact`,
+- **D-279-1 · Erasing keeps the household row as the unit alone.** _Refined by D-289-17:_ an age-only erasure keeps no-response and declined visits from the 24 months before the run. `name`, `contact`,
   `religion` and the withdrawal mark are nulled, `erased_at` is set; visits, follow-up
   notes (removed ones and their reasons) are hard-deleted. `session_households` and
   `session_blocks` stay. _Why:_ the row is the minimal record the sync refusal needs; picks
@@ -27,12 +27,12 @@ _(owner)_.
   _Why:_ who asked is the subject itself; a name would be more data to erase.
 - **D-279-3 · A retention erasure writes no request row.** `erased_at` and the
   `retention_runs` counts are its record. The job closes any open request it meets, with
-  `erased_by` null (D-279-23).
+  `erased_by` null (D-279-23). _Refined by D-289-32:_ not at a unit with no personal data, which is only pruned.
 - **D-279-4 · Last activity at a household** is the newest visit `created_at` or note
   `created_at`, `updated_at`, `listed_at`, `done_at` or `deleted_at`. Amends do not
-  count. _Why:_ D-273-4 says "any follow-up activity", and a removal does not touch
+  count. _Refined by D-289-16:_ a no-response or declined visit does not count. _Why:_ D-273-4 says "any follow-up activity", and a removal does not touch
   `updated_at`.
-- **D-279-5 · A unit that holds nothing is never erased again.**
+- **D-279-5 · A unit that holds nothing is never erased again.** _Refined by D-289-18, D-289-29:_ "holds" is personal data, so outcome-only visits do not count; a withdrawal mark does.
 - **D-279-6 · `household_erased` (409)** applies when the record's `clientCreatedAt` is
   earlier than the unit's `erased_at`, for every caller. Sync checks it after the replay
   short-circuit and **before** the clock bounds; `POST /visits` checks it under the
@@ -63,7 +63,7 @@ _(owner)_.
   D-273-14). Refines D-125-7. _(owner, Q1: turned-down and unanswered sign-ups go too.)_
 - **D-279-13 · The job takes its time from an injected `Clock`,** one transaction per
   subject, at most 200 households and 200 accounts per run; `more` is set when capped, and
-  `maxDuration` is 60. _Why:_ a backlog is then spread over runs, and a fixed clock drives
+  `maxDuration` is 60. _Refined by D-289-20, D-289-26:_ one due rule, and up to 200 identity clears besides the 200 erasures or prunes. _Why:_ a backlog is then spread over runs, and a fixed clock drives
   the tests.
 - **D-279-14 · One run at a time, by a lease row, not an advisory lock.** A unique index on
   the constant `(true)` where `finished_at` is null; a run unfinished for 1 hour is closed
@@ -102,11 +102,11 @@ _(owner)_.
 - **D-279-21 · The policy text changes here.** Erasure, retention rows (visits, accounts,
   sign-up requests, the erasure record), phones (30 days at most), calls and messages, and
   "exported copies are deleted too" (D-279-24). A large backlog "can take a few days"
-  (D-279-13), not "within a day". Refines D-273-15. _(owner, Q8 for exports.)_
+  (D-279-13), not "within a day". Refines D-273-15. _(owner, Q8 for exports.)_ _Refined by D-289-22: an "unanswered" visit row._
 - **D-279-22 · A unit with zero visits now exists.** `visitCount(0)` reads "No visits".
   Refines D-196-20.
 - **D-279-23 · Closing requests.** The job, and `eraseRequest` for an account that is
-  already erased, close an open request with `erased_by` null. _Why:_ a request must not
+  already erased, close an open request with `erased_by` null. _Refined by D-289-32: not at a unit with no personal data._ _Why:_ a request must not
   wait for an erasure that already happened.
 - **D-279-24 · CSV exports are the admin's to clean.** The erase sheet reminds the admin to
   delete exports that hold the unit; retention erasures prompt nothing. _(owner, Q8.)_

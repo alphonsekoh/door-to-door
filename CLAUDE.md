@@ -30,6 +30,8 @@ The household/visit split is the heart of the app and the thing most likely to b
 - A **household** is uniquely `(block, unit_number)`. Identity fields — name, contact,
   religion — live here as _latest known_, and are only ever updated with non-null values.
   A later visit that learns nothing must not erase what an earlier visit recorded.
+  A `no_response` or `declined` visit (outcome only) keeps no notes and updates no identity
+  (D-289-2).
 - A **visit** is one knock, belonging to a household, a session and a member.
   `interest_level` and `description` live here and are **never overwritten by a later
   visit**, so the interest trajectory over time stays visible. Amending corrects the same
