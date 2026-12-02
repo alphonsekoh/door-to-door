@@ -27,7 +27,13 @@ export const religionEnum = pgEnum("religion", [
   "others",
 ]);
 
-export const interestLevelEnum = pgEnum("interest_level", ["low", "medium", "high", "no_response"]);
+export const interestLevelEnum = pgEnum("interest_level", [
+  "low",
+  "medium",
+  "high",
+  "no_response",
+  "declined",
+]);
 
 export const sessionStatusEnum = pgEnum("session_status", ["draft", "active", "ended"]);
 

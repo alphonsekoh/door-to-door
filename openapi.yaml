@@ -19,6 +19,15 @@ info:
     A **visit** is one knock. `interestLevel` and `description` belong to the visit
     and are never overwritten, so the interest trajectory over time stays visible.
 
+    A visit where nobody answered (`no_response`) or the person declined
+    (`declined`) keeps **the outcome only**: its unit, its outcome, when and by
+    whom. Whatever a client sends with it, on any operation that writes a
+    visit, its `description` is stored empty and its `name`, `contact` and
+    `religion` are ignored, so it never updates the household. This is
+    applied, never refused, so a record queued by an older app is stored
+    without them rather than lost. An amend that leaves a visit with either
+    outcome empties its `description` too.
+
     A **follow-up** attaches to the household, not the session, so it survives
     across outings. A follow-up is either `listed` (on the follow-up list, which
     only an admin can put it on) or `suggested` (a member's request for a return
@@ -34,7 +43,11 @@ info:
     its name, contact and religion, every visit recorded there, and every
     follow-up note there, removed ones and their reasons included. Only the
     unit itself (`blockId`, `unitNumber`) is kept, with when it was erased; a
-    session that picked it keeps the pick. Erasing an **account** removes its
+    session that picked it keeps the pick. The one exception is an erasure
+    purely at the end of the retention period: it keeps the unit's
+    `no_response` and `declined` visits stored in the 24 months before the
+    run (their unit, outcome, dates, member and session; they hold nothing
+    about the person). Erasing an **account** removes its
     name, email, Google link, password and sign-ins; the visits and notes it
     recorded stay, as the households' history, under no name
     (`UserSummary.name` null), and the account is never listed again.
@@ -42,8 +55,13 @@ info:
     A request is logged with `POST /erasure-requests` (a member may pass on a
     householder's; only an admin may log an account's) and carried out by an
     admin with `POST /erasure-requests/{id}/erase`. The retention job,
-    `GET /retention/run`, erases households 24 months after their last visit
-    or follow-up activity, anonymises accounts 12 months after they left
+    `GET /retention/run`, erases a household holding personal data (a name,
+    contact or religion, an answered visit, or a follow-up note) 24 months
+    after its last answered visit (any level but `no_response` and
+    `declined`) or follow-up activity: a `no_response` or `declined` visit
+    does not extend it. At a unit holding no personal data, it deletes each
+    `no_response` or `declined` visit 24 months after it was stored. It
+    anonymises accounts 12 months after they left
     (a sign-up request 12 months after it was turned down, put back to
     waiting, or made), and deletes sign-ins 30 days after their last use.
 
@@ -218,8 +236,10 @@ components:
       type: string
       description: |
         `no_response` is a real outcome, not a missing value — most knocks go
-        unanswered.
-      enum: [low, medium, high, no_response]
+        unanswered. `declined` is someone who came to the door and declined to
+        talk: an answer, but not an interest level. Both keep the outcome
+        only (see "Domain model"): no `description`, no identity.
+      enum: [low, medium, high, no_response, declined]
 
     SessionStatus:
       type: string
@@ -548,7 +568,10 @@ components:
         interestLevel: { $ref: "#/components/schemas/InterestLevel" }
         description:
           type: string
-          description: Required, but may be empty — a silent door has nothing to say.
+          description: |
+            Required, but may be empty — a silent door has nothing to say.
+            Stored empty for a `no_response` or `declined` visit (see "Domain
+            model").
           maxLength: 4000
         clientCreatedAt:
           type: string
@@ -767,17 +790,20 @@ components:
             One page of the unit's visits, newest first: by `createdAt`, then
             `id`, both descending, so visits stored at the same instant keep
             one order across pages. `pagination.total` counts every visit
-            here. Visits are removed only by erasing the unit, which removes
-            them all at once, so one stored between two reads can make the
-            next page repeat a visit, never skip one: keep each once, by `id`.
-            An erased unit has none, and `total` is 0.
+            here. Visits are removed only by erasure and the retention job,
+            which always take a unit's oldest visits, so one stored or removed
+            between two reads can make the next page repeat a visit, never
+            skip one: keep each once, by `id`. A unit erased on request has
+            none, and `total` is 0; one erased at the end of the retention
+            period may keep recent `no_response` and `declined` visits.
           items: { $ref: "#/components/schemas/Visit" }
         answered:
           type: boolean
           description: |
             Some visit here, on any page, recorded an answer: an interest
-            level other than `no_response`. A client showing one page can
-            still tell a door nobody has opened from one that gave no name.
+            level other than `no_response`, `declined` included. A client
+            showing one page can still tell a door nobody has opened from one
+            that gave no name.
         pagination: { $ref: "#/components/schemas/PaginationMeta" }
         followUps:
           type: array
@@ -964,6 +990,10 @@ components:
         does a `name` or `contact` with nothing but spaces. Only a value with
         something in it updates it, stored trimmed — a later visit that learns
         nothing must not erase what an earlier visit recorded.
+
+        With an interest level of `no_response` or `declined` (for an amend,
+        the level the visit has after it), all three are ignored, whatever
+        they hold: such a visit never updates the household.
       type: object
       properties:
         name: { type: [string, "null"], maxLength: 160 }
@@ -995,7 +1025,13 @@ components:
                 The household is created on first contact if new. Must contain
                 something other than spaces; stored trimmed.
             interestLevel: { $ref: "#/components/schemas/InterestLevel" }
-            description: { type: string, maxLength: 4000, default: "" }
+            description:
+              type: string
+              maxLength: 4000
+              default: ""
+              description: |
+                Ignored, and stored empty, when `interestLevel` is
+                `no_response` or `declined`.
             memberId:
               type: string
               format: uuid
@@ -1024,7 +1060,13 @@ components:
           minProperties: 1
           properties:
             interestLevel: { $ref: "#/components/schemas/InterestLevel" }
-            description: { type: string, maxLength: 4000 }
+            description:
+              type: string
+              maxLength: 4000
+              description: |
+                When the visit's interest level after this amend is
+                `no_response` or `declined`, this is ignored and the stored
+                description is emptied, whether or not it was sent.
 
     # ---------------------------------------------------------------- sync
 
@@ -1052,7 +1094,15 @@ components:
                 The session the record was captured in. Omit to attach it to the
                 currently active session.
             interestLevel: { $ref: "#/components/schemas/InterestLevel" }
-            description: { type: string, maxLength: 4000, default: "" }
+            description:
+              type: string
+              maxLength: 4000
+              default: ""
+              description: |
+                Ignored, and stored empty, when `interestLevel` is
+                `no_response` or `declined`, for a new record and an amend
+                alike. An older app may still send one: the item is applied
+                without it, never rejected for it.
             clientCreatedAt:
               type: string
               format: date-time
@@ -1247,7 +1297,10 @@ components:
         ranAt: { type: string, format: date-time }
         households:
           type: integer
-          description: Households erased, 24 months after their last activity.
+          description: |
+            Households erased, 24 months after their last answered visit or
+            follow-up activity. Old `no_response` and `declined` visits
+            deleted at units holding no personal data are not counted.
         accounts:
           type: integer
           description: Accounts erased, 12 months after they left.
@@ -1584,16 +1637,18 @@ components:
 
     InterestBreakdown:
       description: |
-        How an outing went, counted by outcome. `noResponse` is a real result
-        and is counted alongside the rest, not treated as a gap.
+        How an outing went, counted by outcome. `noResponse` and `declined`
+        are real results and are counted alongside the rest, not treated as
+        gaps.
       type: object
       additionalProperties: false
-      required: [low, medium, high, noResponse]
+      required: [low, medium, high, noResponse, declined]
       properties:
         low: { type: integer }
         medium: { type: integer }
         high: { type: integer }
         noResponse: { type: integer }
+        declined: { type: integer }
 
     SessionHistorySummary:
       description: |
@@ -2837,7 +2892,9 @@ paths:
 
         Identity fields update only when a non-null value is supplied.
         `interestLevel` and `description` are recorded on the visit and never
-        overwrite an earlier one.
+        overwrite an earlier one. A `no_response` or `declined` visit keeps
+        the outcome only: its `description` and identity fields are ignored
+        (see "Domain model"), and it is recorded all the same.
 
         The visit's block must be attached to the session, and the session must
         be active. The visit is stamped with the author's current team, if any
@@ -2928,6 +2985,11 @@ paths:
         are **currently** on, while the session is active; admins may amend any
         visit at any time, including historical records. The author and team
         stamp never change.
+
+        An amend that leaves the visit `no_response` or `declined`, by
+        changing its level or not, keeps the outcome only: its description is
+        emptied and identity fields sent with it are ignored (see "Domain
+        model"). Nothing is refused for them.
       parameters: [{ $ref: "#/components/parameters/PathId" }]
       requestBody:
         required: true
@@ -2994,6 +3056,12 @@ paths:
         connection, a deadlock), so it should be retried unchanged. Only
         what has already synced can be amended. New records are stamped with the
         author's team when first stored.
+
+        A `no_response` or `declined` item, new or an amend, keeps the outcome
+        only: its `description` and identity fields are ignored (see "Domain
+        model") and it is applied without them, never rejected for them, so a
+        record an older app queued with notes is stored, not lost. A replay is
+        answered as before, `unchanged` with the stored visit.
 
         A new record in a `follow_up` session is judged as `POST /visits`
         judges it: any unit in the session's blocks, whatever the session's

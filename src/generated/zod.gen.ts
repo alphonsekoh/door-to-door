@@ -17,14 +17,17 @@ export const zReligion = z.enum([
 
 /**
  * `no_response` is a real outcome, not a missing value — most knocks go
- * unanswered.
+ * unanswered. `declined` is someone who came to the door and declined to
+ * talk: an answer, but not an interest level. Both keep the outcome
+ * only (see "Domain model"): no `description`, no identity.
  *
  */
 export const zInterestLevel = z.enum([
     'low',
     'medium',
     'high',
-    'no_response'
+    'no_response',
+    'declined'
 ]);
 
 /**
@@ -377,6 +380,10 @@ export const zAddSessionHouseholdsRequest = z.object({
  * something in it updates it, stored trimmed — a later visit that learns
  * nothing must not erase what an earlier visit recorded.
  *
+ * With an interest level of `no_response` or `declined` (for an amend,
+ * the level the visit has after it), all three are ignored, whatever
+ * they hold: such a visit never updates the household.
+ *
  */
 export const zHouseholdIdentity = z.object({
     name: z.string().max(160).nullish(),
@@ -630,15 +637,17 @@ export const zHistoryList = z.object({
 });
 
 /**
- * How an outing went, counted by outcome. `noResponse` is a real result
- * and is counted alongside the rest, not treated as a gap.
+ * How an outing went, counted by outcome. `noResponse` and `declined`
+ * are real results and are counted alongside the rest, not treated as
+ * gaps.
  *
  */
 export const zInterestBreakdown = z.object({
     low: z.int(),
     medium: z.int(),
     high: z.int(),
-    noResponse: z.int()
+    noResponse: z.int(),
+    declined: z.int()
 });
 
 /**
