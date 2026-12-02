@@ -760,4 +760,30 @@ describe("planning a follow-up session", () => {
     await user.click(screen.getByRole("button", { name: "Close panel" }));
     expect(screen.getByRole("group", { name: "Households to visit" })).not.toHaveFocus();
   });
+
+  it("keeps the History button that opened the panel when a change moves the first row", async () => {
+    const dated = (due: Record<string, string>) =>
+      page(LIST.map((note) => ({ ...note, dueDate: due[note.householdId] ?? null })));
+    server({
+      list: rereadList(() => Promise.resolve(dated({ h1: "2026-03-01", h3: "2026-02-01" }))),
+    });
+    // Read first with h1 due soonest.
+    apiFetch.mockImplementationOnce(() =>
+      Promise.resolve(dated({ h1: "2026-01-01", h3: "2026-02-01" })),
+    );
+    const user = await followUp();
+    await user.click(
+      within(picker().getByRole("columnheader", { name: /Due/ })).getByRole("button"),
+    );
+    const opener = picker().getByRole("button", { name: "History for Blk 123 · #05-123" });
+    await user.click(opener);
+    await user.click(screen.getByRole("button", { name: "Change" }));
+    await waitFor(() => {
+      // h3 is now due first, so the row that was first is no longer.
+      const firstBox = picker().getAllByRole("checkbox", { name: /^Blk / })[0];
+      expect(firstBox).toHaveAccessibleName("Blk 123 · #02-201");
+    });
+    expect(opener).toBeInTheDocument();
+    expect(opener.isConnected).toBe(true);
+  });
 });

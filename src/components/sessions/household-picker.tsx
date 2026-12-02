@@ -243,7 +243,7 @@ export function HouseholdPicker({
           </thead>
           {groups.map((group) => (
             <tbody
-              key={`${group.blockId}-${group.rows[0]?.householdId ?? ""}`}
+              key={grouped ? group.blockId : "all"}
               role="rowgroup"
               className="mb-3 block tabular:mb-0 tabular:table-row-group"
             >
@@ -304,7 +304,7 @@ function SortHeader({
         onClick={() => {
           onSort(sortKey);
         }}
-        className="inline-flex min-h-11 items-center gap-1 font-semibold"
+        className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 font-semibold"
       >
         {label}
         <span aria-hidden="true">
@@ -400,7 +400,7 @@ function PickRow({
           <InterestChip level={row.interest} />
         )}
       </td>
-      <td role="cell" className={EXTRA_CELL}>
+      <td role="cell" className={`${EXTRA_CELL} tabular:whitespace-nowrap`}>
         <span className="tabular:hidden">Last visit: </span>
         {row.lastVisitAt === null ? (
           <span className="text-foreground-muted">Not visited</span>

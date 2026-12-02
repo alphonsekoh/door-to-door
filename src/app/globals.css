@@ -515,12 +515,12 @@
 /*
  * The planner's two panes, only where the list keeps its 36rem table beside
  * the pane (16 reader-rem), the gap and the form's padding: a `@container/plan`
- * wrapper 56rem wide, from lg. Under that the pane stacks under the list, as
+ * wrapper 55rem wide, from lg. Under that the pane stacks under the list, as
  * on a phone, rather than squeeze it narrower than the pane (D-283-16).
  */
 @custom-variant planner {
   @media (width >= 64rem) {
-    @container plan (width >= 56rem) {
+    @container plan (width >= 55rem) {
       @slot;
     }
   }

@@ -320,7 +320,12 @@ test.describe("the session planner", () => {
 
   /* `crowd` more households, listed too, so the list has the length a real one has:
      what the three above cannot show is what a long list pushes down the page. */
-  async function seedList(api: APIRequestContext, info: TestInfo, crowd = 0): Promise<Seeded> {
+  async function seedList(
+    api: APIRequestContext,
+    info: TestInfo,
+    crowd = 0,
+    extraBlocks = 0,
+  ): Promise<Seeded> {
     const own = info.project.name.includes("webkit") ? "92" : "91";
     const door = { high: `#${own}-11`, medium: `#${own}-12`, low: `#${own}-13` };
     await endActiveSession(api);
@@ -332,6 +337,35 @@ test.describe("the session planner", () => {
         })
       ).ok(),
     ).toBe(true);
+
+    /* Blocks of this browser's own, found again when a rerun meets them: a real
+       list spans many blocks, and each is a group in the pane's by-block list. */
+    const tag = info.project.name.includes("webkit") ? "W" : "C";
+    const spread: string[] = [SEED_BLOCK, SEED_BLOCK_125];
+    if (extraBlocks > 0) {
+      const attached: string[] = [];
+      for (let index = 0; index < extraBlocks; index += 1) {
+        const name = `P${tag}${String(index)}`;
+        const made = await api.post("/api/blocks", {
+          data: { name, street: "Planner Test Street" },
+        });
+        const found = made.ok()
+          ? ((await made.json()) as { id: string })
+          : (
+              (await (await api.get(`/api/blocks?search=${name}`)).json()) as {
+                data: { id: string; name: string }[];
+              }
+            ).data.find((block) => block.name === name);
+        if (found === undefined) throw new Error(`block ${name} is neither made nor found`);
+        attached.push(found.id);
+      }
+      spread.push(...attached);
+      expect(
+        (
+          await api.post(`/api/sessions/${sessionId}/blocks`, { data: { blockIds: attached } })
+        ).ok(),
+      ).toBe(true);
+    }
 
     const now = new Date().toISOString();
     const visit = (blockId: string, unitNumber: string, interestLevel: string) => ({
@@ -352,7 +386,7 @@ test.describe("the session planner", () => {
           visit(SEED_BLOCK_125, door.low, "low"),
           ...Array.from({ length: crowd }, (_, index) =>
             visit(
-              index % 2 === 0 ? SEED_BLOCK : SEED_BLOCK_125,
+              spread[index % spread.length] ?? SEED_BLOCK,
               `#81-${String(index + 10)}`,
               ["high", "medium", "low", "no_response"][index % 4] ?? "low",
             ),
@@ -527,7 +561,7 @@ test.describe("the session planner", () => {
       adminApi,
     }, info) => {
       onlyOn(info, ["desktop-chromium"]);
-      const { notes } = await seedList(adminApi, info, 16);
+      const { notes } = await seedList(adminApi, info, 16, 5);
       try {
         await page.setViewportSize(size);
         await openPlanner(page, "Planner in view");
@@ -541,6 +575,13 @@ test.describe("the session planner", () => {
         const count = page.getByText(/^Visiting \d+ of \d+ households?$/);
         await expect(count).toBeVisible();
         expect(await inView(count)).toBe(true);
+        await expect(page.getByRole("list", { name: "Households ticked, by block" })).toBeVisible();
+        expect(
+          await page
+            .getByRole("list", { name: "Households ticked, by block" })
+            .locator("li")
+            .count(),
+        ).toBeGreaterThanOrEqual(6);
         expect(await inView(page.getByRole("button", { name: "Create draft" }))).toBe(true);
       } finally {
         await cleanUp(adminApi, notes);
@@ -730,6 +771,37 @@ test.describe("the session planner", () => {
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
       ).toBe(true);
+
+      /* A word this short still needs a 44px target to sort by. */
+      for (const name of ["Door", "Interest", "Last visit", "Due"]) {
+        const sorter = await box(list.getByRole("button", { name, exact: true }));
+        expect(sorter.height, `${name} is tall enough`).toBeGreaterThanOrEqual(44);
+        expect(sorter.width, `${name} is wide enough`).toBeGreaterThanOrEqual(44);
+      }
+
+      /* A date keeps to a line, whatever the width of its column. */
+      const lines = await list.getByRole("cell", { name: /\d{4}$/ }).evaluateAll((cells) =>
+        cells.map((cell) => {
+          const tops = new Set<number>();
+          const words = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+          for (let node = words.nextNode(); node !== null; node = words.nextNode()) {
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            for (const rect of range.getClientRects()) tops.add(Math.round(rect.top));
+          }
+          return tops.size;
+        }),
+      );
+      expect(lines.length).toBeGreaterThan(0);
+      expect(Math.max(...lines)).toBe(1);
+
+      /* A classic 17px scrollbar takes from the page, not from the screen the
+         panes are judged by: they hold at 1024px wide. */
+      await page.addStyleTag({ content: "html { margin-right: 17px; }" });
+      expect((await box(create)).x).toBeGreaterThanOrEqual(
+        (await box(list)).x + (await box(list)).width,
+      );
+      await expect(list.getByRole("columnheader", { name: /Last visit/ })).toBeVisible();
     } finally {
       await cleanUp(adminApi, notes);
     }

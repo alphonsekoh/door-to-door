@@ -248,7 +248,7 @@ function SessionRows({
 function StatusChip({ status }: { status: SessionStatus }) {
   return (
     <span
-      className={`inline-block rounded-md border px-2 py-0.5 text-caption font-medium ${STATUS_STYLE[status]}`}
+      className={`inline-block rounded-md border px-2 py-0.5 text-caption font-medium whitespace-nowrap ${STATUS_STYLE[status]}`}
     >
       {statusLabel(status)}
     </span>

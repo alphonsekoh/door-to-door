@@ -4,7 +4,7 @@ import Link from "next/link";
 import { startTransition, useEffect, useRef, useState } from "react";
 import { HouseholdHistorySheet } from "@/components/households/household-history-sheet";
 import { HouseholdPicker } from "@/components/sessions/household-picker";
-import { PickedSummary } from "@/components/sessions/picked-summary";
+import { PickedCount, PickedList } from "@/components/sessions/picked-summary";
 import { SheetPresence } from "@/components/ui/sheet";
 import type { OutingSession, SessionKind } from "@/generated/types.gen";
 import { ApiRequestError, apiFetch } from "@/lib/api-client";
@@ -198,7 +198,7 @@ export function CreateSessionForm({ onCreated }: { onCreated: (session: OutingSe
         noValidate
         className={`rounded-xl border border-border bg-surface p-4 ${
           planning
-            ? "planner:grid planner:grid-cols-[minmax(0,1fr)_var(--container-plan-pane)] planner:grid-rows-[auto_1fr] planner:gap-x-6"
+            ? "planner:grid planner:grid-cols-[minmax(0,1fr)_var(--container-plan-pane)] planner:grid-rows-[auto_1fr] planner:gap-x-4 planner:p-3"
             : "lg:max-w-sheet"
         }`}
       >
@@ -305,7 +305,7 @@ export function CreateSessionForm({ onCreated }: { onCreated: (session: OutingSe
               : ""
           }`}
         >
-          {planning ? <PickedSummary rows={rows} ticked={ticked} /> : null}
+          {planning ? <PickedCount rows={rows} ticked={ticked} /> : null}
           <div className="flex flex-wrap gap-2">
             <button
               type="submit"
@@ -352,6 +352,9 @@ export function CreateSessionForm({ onCreated }: { onCreated: (session: OutingSe
               {failure}
             </p>
           )}
+          {/* Under Create draft, not above it: with a real list's blocks it
+            pushed the button out of the first screen. */}
+          {planning ? <PickedList rows={rows} ticked={ticked} /> : null}
         </div>
 
         <SheetPresence>
