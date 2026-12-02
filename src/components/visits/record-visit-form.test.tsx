@@ -3427,12 +3427,15 @@ describe("a visit nobody answered, or the person declined (#289)", () => {
       ).toBeInTheDocument();
     });
 
-    it("keeps an admin's Add to follow-up list after Declined and after No response", async () => {
-      useRole.mockReturnValue({ userId: "a1", isAdmin: true });
-      const declined = await save("Declined");
-      expect(
-        await within(declined).findByRole("button", { name: "Add to follow-up list" }),
-      ).toBeInTheDocument();
-    });
+    it.each(["Declined", "No response"])(
+      "keeps an admin's Add to follow-up list after %s",
+      async (label) => {
+        useRole.mockReturnValue({ userId: "a1", isAdmin: true });
+        const status = await save(label);
+        expect(
+          await within(status).findByRole("button", { name: "Add to follow-up list" }),
+        ).toBeInTheDocument();
+      },
+    );
   });
 });

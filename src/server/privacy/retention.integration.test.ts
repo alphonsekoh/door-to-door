@@ -183,6 +183,23 @@ describe("households", () => {
     expect(await count("follow_ups")).toBe(0);
   });
 
+  it("erases, not only prunes, a never-talked-with unit that holds a withdrawal mark", async () => {
+    await household(H1, "#01-01", null);
+    await pool.query(`UPDATE households SET contact_withdrawn_at = $2 WHERE id = $1`, [
+      H1,
+      new Date("2020-01-01T00:00:00Z"),
+    ]);
+    await pool.query(
+      `INSERT INTO visits (id, household_id, session_id, member_id, interest_level, description,
+                           client_created_at, created_at, updated_at)
+       VALUES ('01960000-0000-7000-8279-000000000001',$1,$2,$3,'no_response','',$4,$4,$4)`,
+      [H1, SESSION, ALICE, new Date("2020-01-01T00:00:00Z")],
+    );
+
+    expect((await runRetention(db, clock)).households).toBe(1);
+    expect(await erased(H1)).toBe(true);
+  });
+
   it("carries out the household's open request, by nobody", async () => {
     await household(H1, "#01-01");
     await visitAt("01960000-0000-7000-8279-000000000001", H1, new Date("2020-01-01T00:00:00Z"));

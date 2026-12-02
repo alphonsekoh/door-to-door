@@ -222,7 +222,7 @@ export function RecordOnBehalfForm({
             />
           </div>
 
-          <OutcomeOnlyNote show={outcomeOnly} typed={description.trim() !== ""} />
+          <OutcomeOnlyNote show={outcomeOnly} typed={description.trim() !== ""} notesOnly />
 
           {outcomeOnly ? null : (
             <div>

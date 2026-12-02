@@ -16,4 +16,10 @@ describe("InterestChip", () => {
     render(<InterestChip level={level} />);
     expect(screen.getByText(label)).toBeInTheDocument();
   });
+
+  it("shows the raw value of a level it does not know, rather than throwing", () => {
+    render(<InterestChip level={"maybe" as InterestLevel} />);
+    const chip = screen.getByText("maybe");
+    expect(chip).toHaveClass("border-interest-none");
+  });
 });

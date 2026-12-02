@@ -56,10 +56,10 @@ info:
     householder's; only an admin may log an account's) and carried out by an
     admin with `POST /erasure-requests/{id}/erase`. The retention job,
     `GET /retention/run`, erases a household holding personal data (a name,
-    contact or religion, an answered visit, or a follow-up note) 24 months
-    after its last answered visit (any level but `no_response` and
-    `declined`) or follow-up activity: a `no_response` or `declined` visit
-    does not extend it. At a unit holding no personal data, it deletes each
+    contact or religion, a visit where someone talked with us, or a follow-up
+    note) 24 months after its last such visit (`low`, `medium` or `high`)
+    or follow-up activity: a `no_response` or `declined` visit does not
+    extend it. At a unit holding no personal data, it deletes each
     `no_response` or `declined` visit 24 months after it was stored. It
     anonymises accounts 12 months after they left
     (a sign-up request 12 months after it was turned down, put back to
@@ -1298,8 +1298,8 @@ components:
         households:
           type: integer
           description: |
-            Households erased, 24 months after their last answered visit or
-            follow-up activity. Old `no_response` and `declined` visits
+            Households erased, 24 months after the last visit where someone
+            talked with us (`low`, `medium` or `high`) or follow-up activity. Old `no_response` and `declined` visits
             deleted at units holding no personal data are not counted.
         accounts:
           type: integer

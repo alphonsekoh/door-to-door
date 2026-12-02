@@ -375,7 +375,11 @@ export function HouseholdHistoryPanel({
                 {entry.item.description === "" ? null : (
                   <p className="text-body text-foreground-muted">{entry.item.description}</p>
                 )}
-                {anchorVisits && anchorLabel !== null ? (
+                {/* A member is not offered a suggestion under someone who declined (D-289);
+                    an admin's stays, for a unit to return to on their own call. */}
+                {anchorVisits &&
+                anchorLabel !== null &&
+                (isAdmin || entry.item.interestLevel !== "declined") ? (
                   <button
                     type="button"
                     onClick={() => {

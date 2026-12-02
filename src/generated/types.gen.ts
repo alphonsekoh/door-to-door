@@ -972,8 +972,8 @@ export type CreateErasureRequestRequest = {
 export type RetentionRun = {
     ranAt: string;
     /**
-     * Households erased, 24 months after their last answered visit or
-     * follow-up activity. Old `no_response` and `declined` visits
+     * Households erased, 24 months after the last visit where someone
+     * talked with us (`low`, `medium` or `high`) or follow-up activity. Old `no_response` and `declined` visits
      * deleted at units holding no personal data are not counted.
      *
      */

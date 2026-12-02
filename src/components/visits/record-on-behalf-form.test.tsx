@@ -101,7 +101,7 @@ describe("RecordOnBehalfForm", () => {
       expect(screen.queryByLabelText("Notes")).toBeNull();
       const caption = document.querySelector("p[aria-live='polite']");
       expect(caption).toHaveTextContent("Only the unit, the outcome and the date are saved.");
-      expect(caption).toHaveTextContent("The details you typed are not saved.");
+      expect(caption).toHaveTextContent("The notes you typed are not saved.");
 
       await user.click(screen.getByRole("button", { name: "Save the record" }));
       await waitFor(() => {

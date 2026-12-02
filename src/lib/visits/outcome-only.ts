@@ -22,8 +22,8 @@ type Shaped = {
 
 /*
  * Applied, never refused: a record an older phone queued with notes on such a
- * visit is stored without them rather than lost, and the strip is the same
- * every time, so a replay still reads as unchanged.
+ * visit is stored without them rather than lost. A replay still reads as unchanged
+ * because sync compares updatedAt before it reads any content (judgeItem).
  */
 export function keepOutcomeOnly<T extends { interestLevel: InterestLevel } & Shaped>(record: T): T {
   if (!isOutcomeOnly(record.interestLevel)) return record;

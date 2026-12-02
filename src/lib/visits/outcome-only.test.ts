@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import type { InterestBreakdown } from "@/generated/types.gen";
+import { zInterestLevel } from "@/generated/zod.gen";
 import { INTEREST_OUTCOMES, isOutcomeOnly, keepOutcomeOnly } from "@/lib/visits/outcome-only";
 
 describe("isOutcomeOnly", () => {
@@ -42,5 +44,15 @@ describe("INTEREST_OUTCOMES", () => {
       "declined",
       "no_response",
     ]);
+  });
+
+  it("matches the contract's levels and breakdown keys", () => {
+    expect(INTEREST_OUTCOMES.map((outcome) => outcome.value).sort()).toEqual(
+      [...zInterestLevel.options].sort(),
+    );
+    const breakdown: InterestBreakdown = { low: 0, medium: 0, high: 0, noResponse: 0, declined: 0 };
+    expect(INTEREST_OUTCOMES.map((outcome) => outcome.key).sort()).toEqual(
+      Object.keys(breakdown).sort(),
+    );
   });
 });

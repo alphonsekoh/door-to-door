@@ -5,18 +5,18 @@ import { OUTCOME_ONLY } from "@/lib/visits/outcome-only";
 
 /*
  * What the retention job knows about a unit's visits (D-289): when it last
- * had an answer (any level but an outcome only) and when it was first
- * visited. A grouped subquery to left join: Drizzle renders an interpolated
+ * had a visit where someone talked with us (low, medium or high; not an
+ * outcome only) and when it was first visited. A grouped subquery to left join: Drizzle renders an interpolated
  * column unqualified, so a correlated one would compare the wrong column.
  */
 export function visitDates(db: Database) {
   return db
     .select({
       householdId: visits.householdId,
-      lastAnsweredAt:
+      lastTalkedAt:
         sql`max(${visits.createdAt}) filter (where ${notInArray(visits.interestLevel, [...OUTCOME_ONLY])})`
           .mapWith(visits.createdAt)
-          .as("last_answered_at"),
+          .as("last_talked_at"),
       firstVisitAt: sql`min(${visits.createdAt})`.mapWith(visits.createdAt).as("first_visit_at"),
     })
     .from(visits)
@@ -27,14 +27,15 @@ export function visitDates(db: Database) {
 /*
  * Notes and names recorded before an outcome only stopped keeping them
  * (owner, #289), cleared on every run: an exception to D-07-1 and D-07-2 for
- * these fields only. Anything non-zero after the first run means a write path
- * has regressed, hence the log.
+ * these fields only. Notes non-zero after the first run means a write path has
+ * regressed, hence the log; names may run on (the cap carries them into later
+ * runs) or reappear, as an amend can make a unit's identity clearable again.
  *
  * Notes go in one statement; Postgres re-checks the level on a row an amend
  * has locked, so a visit amended to an answer meanwhile is never cleared.
  * No updated_at moves: this is not an edit, and last-write-wins must not
  * see one. A household's identity is cleared only where some visit exists and
- * none was answered, re-read under its lock.
+ * none was one where someone talked with us, re-read under its lock.
  */
 export async function clearOutcomeOnly(
   db: Database,
@@ -57,7 +58,7 @@ export async function clearOutcomeOnly(
     .select({ id: households.id })
     .from(households)
     .innerJoin(dates, eq(dates.householdId, households.id))
-    .where(and(isNull(dates.lastAnsweredAt), holdsIdentity))
+    .where(and(isNull(dates.lastTalkedAt), holdsIdentity))
     .orderBy(asc(households.id))
     .limit(limit + 1);
 
@@ -74,7 +75,7 @@ export async function clearOutcomeOnly(
         .select({ id: households.id })
         .from(households)
         .innerJoin(fresh, eq(fresh.householdId, households.id))
-        .where(and(eq(households.id, id), isNull(fresh.lastAnsweredAt), holdsIdentity));
+        .where(and(eq(households.id, id), isNull(fresh.lastTalkedAt), holdsIdentity));
       if (stillDue.length === 0) return false;
       await tx
         .update(households)
@@ -87,7 +88,7 @@ export async function clearOutcomeOnly(
 
   if (notes.length > 0 || cleared > 0) {
     console.info(
-      `retention: cleared notes from ${String(notes.length)} visits and names from ${String(cleared)} households where nobody answered`,
+      `retention: cleared notes from ${String(notes.length)} visits and names from ${String(cleared)} households where nobody talked with us`,
     );
   }
   return { notes: notes.length, households: cleared, more: listed.length > limit };

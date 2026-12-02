@@ -47,10 +47,11 @@ function monthsBefore(now: Date, months: number): Date {
  * The one rule for when a household is due, asked of the list and again under
  * the household's lock, as accountDueWhere is for accounts (D-289-20).
  *
- * Personal data is a name, contact or religion, an answered visit (any level
- * but no_response and declined), or a follow-up note. One that holds some is
- * erased when its last answered visit, note activity or creation is before
- * the cutoff; a visit nobody answered, or one declined, never extends that.
+ * Personal data is a name, contact or religion, a withdrawal mark, a visit
+ * where someone talked with us (low, medium or high), or a follow-up note. One
+ * that holds some is erased when its last such visit, note activity or
+ * creation is before the cutoff; a no_response or declined visit never
+ * extends that.
  * One that holds none is only a unit with outcome-only visits: each is
  * deleted once 24 months old (a prune, D-289-19), so nothing is kept for ever.
  * Amends do not count (D-279). Grouped subqueries left joined, not correlated
@@ -77,10 +78,11 @@ async function dueHouseholds(
     isNotNull(households.name),
     isNotNull(households.contact),
     isNotNull(households.religion),
-    isNotNull(dates.lastAnsweredAt),
+    isNotNull(households.contactWithdrawnAt),
+    isNotNull(dates.lastTalkedAt),
     isNotNull(lastNote.householdId),
   )})`;
-  const lastActivity = sql<Date>`greatest(${dates.lastAnsweredAt}, ${lastNote.at}, "households"."created_at")`;
+  const lastActivity = sql<Date>`greatest(${dates.lastTalkedAt}, ${lastNote.at}, "households"."created_at")`;
   const firstVisit = sql<Date>`${dates.firstVisitAt}`;
   const cutoffAt = sql`${cutoff.toISOString()}::timestamptz`;
 
@@ -106,7 +108,7 @@ async function dueHouseholds(
   return due;
 }
 
-/* One that is due, erased or pruned; whatever it was, nothing else about it is kept. */
+/* What happened to a due household: erased whole, only its outcome-only visits pruned, or spared because it stopped being due. */
 type Outcome = "erased" | "pruned" | "spared";
 
 async function actOnDueHousehold(
