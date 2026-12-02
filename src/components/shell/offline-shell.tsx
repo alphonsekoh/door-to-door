@@ -178,9 +178,11 @@ export function OfflineShell({
     shellState.enter();
     const root = document.documentElement.style;
     root.setProperty("--nav-height", "0px");
+    root.setProperty("--nav-inset", "0px");
     return () => {
       shellState.leave();
       root.removeProperty("--nav-height");
+      root.removeProperty("--nav-inset");
     };
   }, []);
 

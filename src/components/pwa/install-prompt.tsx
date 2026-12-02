@@ -169,7 +169,7 @@ export function InstallPrompt() {
       data-floating={floating ? "" : undefined}
       className={
         floating
-          ? "fixed right-0 above-nav left-(--rail-offset) z-30 border-t border-border bg-surface px-4 py-3"
+          ? "fixed right-0 above-nav left-(--rail-offset) z-30 border-t border-border bg-surface px-4 pt-3 dock-pb"
           : "mt-6 rounded-xl border border-border bg-surface px-4 py-3"
       }
     >

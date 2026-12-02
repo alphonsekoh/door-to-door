@@ -243,23 +243,15 @@ describe("BottomNav on the offline shell (#77)", () => {
     expect(screen.getByRole("navigation", { name: "Primary" })).toBeInTheDocument();
   });
 
-  it("is the left rail from lg, with Account at its foot and the badge on Admin's tab", () => {
+  it("marks the rail for the page and flags Admin's waiting count", () => {
     asRole(true);
     useApprovalCount.mockReturnValue(2);
     usePathname.mockReturnValue("/");
     render(<BottomNav />);
-    const nav = screen.getByRole("navigation", { name: "Primary" });
     // The one element, for the page to find while it is drawn (--rail-offset).
-    expect(nav).toHaveAttribute("data-primary-nav");
-    expect(nav.className).toContain("lg:inset-y-0");
-    expect(nav.className).toContain("lg:w-(--rail-width)");
+    // Where it sits is the E2E's to say.
+    expect(screen.getByRole("navigation", { name: "Primary" })).toHaveAttribute("data-primary-nav");
     const admin = screen.getByRole("link", { name: "Admin, 2 waiting for approval" });
     expect(within(admin).getByText("2")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Account" }).closest("li")?.className).toContain(
-      "lg:mt-auto",
-    );
-    expect(screen.getByRole("link", { name: "History" }).closest("li")?.className).not.toContain(
-      "lg:mt-auto",
-    );
   });
 });

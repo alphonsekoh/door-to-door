@@ -36,7 +36,9 @@ export function BottomNav() {
   /*
    * Glass, exactly --nav-height tall, so the Save bar docked on it meets it
    * edge to edge with nothing showing through between. When one is docked
-   * the two read as one slab and the nav drops its own lit edge.
+   * the two read as one slab and the nav drops its own lit edge. From lg it
+   * is a left rail instead, full height, with --nav-height 0 and no bottom
+   * bar for a Save bar to meet.
    *
    * Drawn at the 16px base whatever the text size, as an iPhone's tab bar
    * is: grown with the text, it took a fifth of the screen at the largest.
