@@ -586,7 +586,7 @@ test.describe("signing in and out with the worker active", () => {
 });
 
 test.describe("phone layout", () => {
-  test("no horizontal scroll on the main screens", async ({ memberPage }) => {
+  test("no horizontal scroll on the main screens @wide", async ({ memberPage }) => {
     for (const path of ["/", "/history", "/follow-ups", "/account"]) {
       await memberPage.goto(path);
       await expect(memberPage.getByRole("heading", { level: 1 })).toBeVisible();
@@ -602,7 +602,7 @@ test.describe("phone layout", () => {
      It draws a native date input content-box, 32px tall and past its cell
      (#245), which neither engine here does, so the date fields are checked
      for the cause too: no native appearance. */
-  test("admin filters are at least 44px tall", async ({ adminPage, adminApi }) => {
+  test("admin filters are at least 44px tall @wide", async ({ adminPage, adminApi }) => {
     await ensureActiveSession(adminApi);
     for (const [path, label] of [
       ["/admin/records", "Filter by block"],
@@ -640,7 +640,7 @@ test.describe("phone layout", () => {
     await endActiveSession(adminApi);
   });
 
-  test("nav tap targets are at least 44px", async ({ memberPage }) => {
+  test("nav tap targets are at least 44px @wide", async ({ memberPage }) => {
     await memberPage.goto("/");
     const links = memberPage.getByRole("navigation", { name: "Primary" }).getByRole("link");
     for (const link of await links.all()) {

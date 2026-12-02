@@ -255,6 +255,8 @@ function chromeShare(page: Page): Promise<number> {
       if (element.closest('[aria-hidden="true"]') !== null) continue;
       const box = element.getBoundingClientRect();
       if (box.width < 2 || box.height < 2 || style.visibility === "hidden") continue;
+      // A rail down the side leaves the page its height; it covers none of it.
+      if (box.height >= height * 0.9 && box.width < window.innerWidth / 2) continue;
       if (style.position === "sticky") {
         const top = style.top === "auto" ? null : parseFloat(style.top);
         const bottom = style.bottom === "auto" ? null : parseFloat(style.bottom);
@@ -486,7 +488,7 @@ const LISTED_UNIT = "#05-123";
 /* #06-201 in the seed: never answered, and nothing asked for. */
 const QUIET_HOUSEHOLD = "00000000-0000-4000-8003-000000000003";
 
-test("a member's screens fit at the largest text", async ({ memberPage: page, adminApi }) => {
+test("a member's screens fit at the largest text @wide", async ({ memberPage: page, adminApi }) => {
   const running = await ensureActiveSession(adminApi);
   const recorded = await page.request.post("/api/visits", {
     data: {
@@ -572,7 +574,7 @@ test("a member's screens fit at the largest text", async ({ memberPage: page, ad
   await expectTappable(page.getByRole("button", { name: "Save name" }), "Save name");
 });
 
-test("an admin's screens fit at the largest text", async ({ adminPage: page, adminApi }) => {
+test("an admin's screens fit at the largest text @wide", async ({ adminPage: page, adminApi }) => {
   const id = await ensureActiveSession(adminApi);
   await page.goto("/admin/sessions");
   await atCap(page);
@@ -937,6 +939,51 @@ test.describe("with a home indicator", () => {
         { message: "the room between Go back by and the top of Send's bar" },
       )
       .toBe(16);
+  });
+
+  /* Held above the nav the bar's bottom is the nav's, whose padding covers
+     the indicator. Where no nav is drawn (the offline shell sets these two
+     on <html>, D-77-12) it sits on the screen's edge and fills the strip
+     itself: it had been left floating 34px up with the page showing under. */
+  test("the docked Save sits on the bottom edge, and fills the inset where the nav is gone", async ({
+    memberPage: page,
+  }) => {
+    await page.route(/\/_next\/static\/[^?]*\.css(\?|$)/, async (route) => {
+      const response = await route.fetch();
+      const css = await response.text();
+      await route.fulfill({
+        status: response.status(),
+        contentType: "text/css; charset=utf-8",
+        body: css.replaceAll("env(safe-area-inset-bottom)", "34px"),
+      });
+    });
+    await page.goto(`/blocks/${SEED_BLOCK}`);
+    await untilLive(page);
+    const bar = page.locator('[data-dock="nav"]');
+    /* A short page leaves the bar where it falls; pinned, it meets the foot. */
+    await page.evaluate(() => {
+      const filler = document.createElement("div");
+      filler.style.height = "3000px";
+      document.querySelector('[data-dock="nav"]')?.before(filler);
+      window.scrollTo(0, 0);
+    });
+    const gap = () =>
+      bar.evaluate((element) => {
+        const at = element.getBoundingClientRect();
+        return {
+          below: Math.round(window.innerHeight - at.bottom),
+          padding: getComputedStyle(element).paddingBottom,
+        };
+      });
+    // On the nav, 64px tall with its own 34px: the bar's padding is its own.
+    expect(await gap()).toEqual({ below: 98, padding: "12px" });
+
+    await page.evaluate(() => {
+      const root = document.documentElement.style;
+      root.setProperty("--nav-height", "0px");
+      root.setProperty("--nav-inset", "0px");
+    });
+    expect(await gap()).toEqual({ below: 0, padding: "46px" });
   });
 });
 

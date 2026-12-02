@@ -238,9 +238,11 @@ describe("OfflineShell, before anyone continues", () => {
   it("hides the nav's room and is the shell while shown, and lets go when gone", () => {
     const { view } = mount();
     expect(document.documentElement.style.getPropertyValue("--nav-height")).toBe("0px");
+    expect(document.documentElement.style.getPropertyValue("--nav-inset")).toBe("0px");
     expect(shellState.getSnapshot().active).toBe(true);
     view.unmount();
     expect(document.documentElement.style.getPropertyValue("--nav-height")).toBe("");
+    expect(document.documentElement.style.getPropertyValue("--nav-inset")).toBe("");
     expect(shellState.getSnapshot().active).toBe(false);
   });
 });

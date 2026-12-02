@@ -77,7 +77,7 @@ function Bar({
       <div
         data-dock="nav"
         data-docked={docked ? "" : undefined}
-        className={`sticky above-nav isolate bleed-x mt-4 mb-0 py-3 chrome-size ${docked ? "material-chrome" : ""}`}
+        className={`sticky above-nav isolate bleed-x mt-4 mb-0 pt-3 dock-pb chrome-size ${docked ? "material-chrome" : ""}`}
       >
         {standIn ? (
           <div aria-hidden="true" className="material-chrome absolute inset-0 -z-10 dock-glass" />
