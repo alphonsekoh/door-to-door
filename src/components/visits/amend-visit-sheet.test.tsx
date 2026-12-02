@@ -521,4 +521,68 @@ describe("AmendVisitSheet", () => {
     await user.click(screen.getByRole("button", { name: "Hide details" }));
     expect(screen.queryByLabelText("Name")).not.toBeInTheDocument();
   });
+
+  describe("a visit left with an outcome only (#289)", () => {
+    const caption = () => document.querySelector<HTMLElement>("p[aria-live='polite']");
+
+    it.each(["No response", "Declined"])(
+      "hides the details and the notes once %s is picked, and says what is kept",
+      async (label) => {
+        const user = userEvent.setup();
+        render(<AmendVisitSheet entry={entryFor()} onClose={vi.fn()} onSaved={vi.fn()} />);
+        await user.click(screen.getByRole("button", { name: "Add details" }));
+        expect(screen.getByLabelText("Notes")).toHaveValue("Asked us to come back");
+
+        await user.click(screen.getByRole("radio", { name: label }));
+        for (const field of ["Name", "Contact", "Religion", "Notes"]) {
+          expect(screen.queryByLabelText(field)).toBeNull();
+        }
+        expect(screen.queryByRole("button", { name: /details/ })).toBeNull();
+        expect(caption()).toHaveTextContent("Only the unit, the outcome and the date are saved.");
+        // The visit had notes, and this save takes them away.
+        expect(caption()).toHaveTextContent("Saving removes this visit's notes.");
+      },
+    );
+
+    it("does not say notes are removed when the visit had none", async () => {
+      const user = userEvent.setup();
+      const entry = entryFor();
+      if (entry.latestVisit === null) throw new Error("fixture has a visit");
+      entry.latestVisit.description = "";
+      render(<AmendVisitSheet entry={entry} onClose={vi.fn()} onSaved={vi.fn()} />);
+      await user.click(screen.getByRole("radio", { name: "Declined" }));
+      expect(caption()).not.toHaveTextContent("removes");
+    });
+
+    it("sends only the level for Declined, even with a name and notes typed first", async () => {
+      const user = userEvent.setup();
+      const onSaved = vi.fn();
+      apiFetch.mockResolvedValue({});
+      render(<AmendVisitSheet entry={entryFor()} onClose={vi.fn()} onSaved={onSaved} />);
+      await user.click(screen.getByRole("button", { name: "Add details" }));
+      await user.type(screen.getByLabelText("Name"), "Mr Lim");
+      await user.type(screen.getByLabelText("Notes"), " and more");
+      await user.click(screen.getByRole("radio", { name: "Declined" }));
+      expect(caption()).toHaveTextContent("The details you typed are not saved.");
+      await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+      await waitFor(() => {
+        expect(onSaved).toHaveBeenCalled();
+      });
+      expect(apiFetch).toHaveBeenCalledWith("/visits/v1", {
+        method: "PATCH",
+        body: JSON.stringify({ interestLevel: "declined" }),
+      });
+    });
+
+    it("gives the notes back, and sends them, when an answered level is picked again", async () => {
+      const user = userEvent.setup();
+      apiFetch.mockResolvedValue({});
+      render(<AmendVisitSheet entry={entryFor()} onClose={vi.fn()} onSaved={vi.fn()} />);
+      await user.click(screen.getByRole("radio", { name: "No response" }));
+      await user.click(screen.getByRole("radio", { name: "High" }));
+      expect(screen.getByLabelText("Notes")).toHaveValue("Asked us to come back");
+      expect(caption()).toHaveTextContent("");
+    });
+  });
 });

@@ -48,7 +48,7 @@ change. Owner rulings of 2026-11-23: Q1 = A (a visit off the list is a one-off),
   make.
 - **D-272-8 · After a member's save at a door off the session's list, the Saved line
   offers "Suggest a return visit".** Never at a listed door, where Undo or Reopen is the
-  way (D-117-74). Refines D-117-26. _Why:_ it is the new door's only way onto the list.
+  way (D-117-74). Refines D-117-26. _Refined by D-289-13:_ not after a Declined save. _Why:_ it is the new door's only way onto the list.
 - **D-272-9 · Every member, not only admins, sees "Blocks in this session"**, with a new
   banner and hint. Refines D-117-24. _Why:_ the reason admins had them now applies to
   members, and a block whose picks all left the list could not be reached otherwise.

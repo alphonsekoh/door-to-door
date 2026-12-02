@@ -78,6 +78,13 @@
       "when": 1795611278092,
       "tag": "0010_mighty_the_order",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796185456524,
+      "tag": "0011_daily_roulette",
+      "breakpoints": true
     }
   ]
 }

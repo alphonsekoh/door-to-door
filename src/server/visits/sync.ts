@@ -22,6 +22,7 @@ import {
 } from "@/server/teams/access";
 import { ApiError, ConflictError, InternalError, NotFoundError } from "@/server/http/errors";
 import { requireText } from "@/server/http/text";
+import { keepOutcomeOnly } from "@/lib/visits/outcome-only";
 import { createThrottledLog, summarizeError } from "@/server/logging/error-log";
 import type { HouseholdIdentity, VisitRow } from "@/server/visits/service";
 import {
@@ -759,9 +760,16 @@ async function syncBatch(
      * First, so a blank unit is this item's refusal alone and nothing is read
      * for it. The contract refuses the whole batch before this; the guard is
      * for a caller that skips the contract. From here on the unit is as stored.
+     *
+     * Then outcome only (D-289-4): stripped once here, so judging, the fold of
+     * identity, the run insert and an amend all see the same item, and a
+     * replay of an older phone's record with notes reads as unchanged.
      */
     try {
-      items.push({ ...item, unitNumber: requireText(item.unitNumber, "/unitNumber") });
+      items.push({
+        ...keepOutcomeOnly(item),
+        unitNumber: requireText(item.unitNumber, "/unitNumber"),
+      });
     } catch (failure) {
       results.set(keyOf(item.id), { failure });
     }

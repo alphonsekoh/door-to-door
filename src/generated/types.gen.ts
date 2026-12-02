@@ -26,19 +26,24 @@ export type Religion = typeof Religion[keyof typeof Religion];
 
 /**
  * `no_response` is a real outcome, not a missing value — most knocks go
- * unanswered.
+ * unanswered. `declined` is someone who came to the door and declined to
+ * talk: an answer, but not an interest level. Both keep the outcome
+ * only (see "Domain model"): no `description`, no identity.
  *
  */
 export const InterestLevel = {
     LOW: 'low',
     MEDIUM: 'medium',
     HIGH: 'high',
-    NO_RESPONSE: 'no_response'
+    NO_RESPONSE: 'no_response',
+    DECLINED: 'declined'
 } as const;
 
 /**
  * `no_response` is a real outcome, not a missing value — most knocks go
- * unanswered.
+ * unanswered. `declined` is someone who came to the door and declined to
+ * talk: an answer, but not an interest level. Both keep the outcome
+ * only (see "Domain model"): no `description`, no identity.
  *
  */
 export type InterestLevel = typeof InterestLevel[keyof typeof InterestLevel];
@@ -347,6 +352,9 @@ export type VisitFields = {
     interestLevel: InterestLevel;
     /**
      * Required, but may be empty — a silent door has nothing to say.
+     * Stored empty for a `no_response` or `declined` visit (see "Domain
+     * model").
+     *
      */
     description: string;
     /**
@@ -519,17 +527,20 @@ export type HouseholdHistory = {
      * One page of the unit's visits, newest first: by `createdAt`, then
      * `id`, both descending, so visits stored at the same instant keep
      * one order across pages. `pagination.total` counts every visit
-     * here. Visits are removed only by erasing the unit, which removes
-     * them all at once, so one stored between two reads can make the
-     * next page repeat a visit, never skip one: keep each once, by `id`.
-     * An erased unit has none, and `total` is 0.
+     * here. Visits are removed only by erasure and the retention job,
+     * which always take a unit's oldest visits, so one stored or removed
+     * between two reads can make the next page repeat a visit, never
+     * skip one: keep each once, by `id`. A unit erased on request has
+     * none, and `total` is 0; one erased at the end of the retention
+     * period may keep recent `no_response` and `declined` visits.
      *
      */
     visits: Array<Visit>;
     /**
      * Some visit here, on any page, recorded an answer: an interest
-     * level other than `no_response`. A client showing one page can
-     * still tell a door nobody has opened from one that gave no name.
+     * level other than `no_response`, `declined` included. A client
+     * showing one page can still tell a door nobody has opened from one
+     * that gave no name.
      *
      */
     answered: boolean;
@@ -689,6 +700,10 @@ export type AddSessionHouseholdsRequest = {
  * something in it updates it, stored trimmed — a later visit that learns
  * nothing must not erase what an earlier visit recorded.
  *
+ * With an interest level of `no_response` or `declined` (for an amend,
+ * the level the visit has after it), all three are ignored, whatever
+ * they hold: such a visit never updates the household.
+ *
  */
 export type HouseholdIdentity = {
     name?: string | null;
@@ -711,6 +726,11 @@ export type CreateVisitRequest = HouseholdIdentity & {
      */
     unitNumber: string;
     interestLevel: InterestLevel;
+    /**
+     * Ignored, and stored empty, when `interestLevel` is
+     * `no_response` or `declined`.
+     *
+     */
     description?: string;
     /**
      * **Requires: admin.** Attributes the visit to this member rather
@@ -736,6 +756,12 @@ export type CreateVisitRequest = HouseholdIdentity & {
 
 export type UpdateVisitRequest = HouseholdIdentity & {
     interestLevel?: InterestLevel;
+    /**
+     * When the visit's interest level after this amend is
+     * `no_response` or `declined`, this is ignored and the stored
+     * description is emptied, whether or not it was sent.
+     *
+     */
     description?: string;
 };
 
@@ -756,6 +782,13 @@ export type VisitSyncItem = HouseholdIdentity & {
      */
     sessionId?: string;
     interestLevel: InterestLevel;
+    /**
+     * Ignored, and stored empty, when `interestLevel` is
+     * `no_response` or `declined`, for a new record and an amend
+     * alike. An older app may still send one: the item is applied
+     * without it, never rejected for it.
+     *
+     */
     description?: string;
     /**
      * Subject to the same two clock bounds as `updatedAt`. A violation
@@ -939,7 +972,10 @@ export type CreateErasureRequestRequest = {
 export type RetentionRun = {
     ranAt: string;
     /**
-     * Households erased, 24 months after their last activity.
+     * Households erased, 24 months after the last visit where someone
+     * talked with us (`low`, `medium` or `high`) or follow-up activity. Old `no_response` and `declined` visits
+     * deleted at units holding no personal data are not counted.
+     *
      */
     households: number;
     /**
@@ -1190,8 +1226,9 @@ export type HistoryList = {
 };
 
 /**
- * How an outing went, counted by outcome. `noResponse` is a real result
- * and is counted alongside the rest, not treated as a gap.
+ * How an outing went, counted by outcome. `noResponse` and `declined`
+ * are real results and are counted alongside the rest, not treated as
+ * gaps.
  *
  */
 export type InterestBreakdown = {
@@ -1199,6 +1236,7 @@ export type InterestBreakdown = {
     medium: number;
     high: number;
     noResponse: number;
+    declined: number;
 };
 
 /**

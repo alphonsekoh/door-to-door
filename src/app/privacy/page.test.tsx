@@ -18,7 +18,7 @@ describe("privacy page", () => {
   it("renders the title, the date and every section in order", async () => {
     render(await PrivacyPage());
     expect(screen.getByRole("heading", { level: 1, name: "Privacy policy" })).toBeInTheDocument();
-    expect(screen.getByText("Last updated 1 Dec 2026")).toBeInTheDocument();
+    expect(screen.getByText("Last updated 2 Dec 2026")).toBeInTheDocument();
     expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(
       POLICY_SECTIONS.map(({ heading }) => heading),
     );
@@ -42,6 +42,26 @@ describe("privacy page", () => {
     expect(document.body.textContent).toContain(
       "a record never sent goes after 30 days at most, each deleted the next time the app is opened after that.",
     );
+  });
+
+  it("says a visit nobody answered, or one declined, keeps the outcome only", async () => {
+    render(await PrivacyPage());
+    const collected = screen.getByRole("region", { name: "What we record" });
+    expect(collected.textContent).toContain(
+      "For each visit where you talked with us: how interested you seemed, the member's notes, the date and who recorded it.",
+    );
+    expect(collected.textContent).toContain(
+      "For a visit where nobody answered, or you declined to talk: only the unit, that outcome, the date and who recorded it. No notes, and nothing about you.",
+    );
+    const consent = screen.getByRole("region", { name: "Your consent" });
+    expect(consent.textContent).toContain(
+      "If you do not answer, or you decline, we record only that, with the unit, the date and who visited, and nothing about you.",
+    );
+    const retention = screen.getByRole("region", { name: "How long we keep it" });
+    expect(retention.textContent).toContain(
+      "A visit nobody answered, or one declined, does not extend this",
+    );
+    expect(retention.textContent).toContain("24 months after it was recorded");
   });
 
   it("offers a way back, and reads per request", async () => {

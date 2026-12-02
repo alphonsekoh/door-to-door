@@ -25,6 +25,7 @@
   --app-interest-medium: oklch(0.72 0.15 75);
   --app-interest-low: oklch(0.65 0.13 40);
   --app-interest-none: oklch(0.62 0.01 250);
+  --app-interest-declined: oklch(0.45 0.02 250);
   /* Amber is too light to read as small text on white; this one is 4.5:1. */
   --app-interest-medium-text: oklch(0.5 0.11 75);
 
@@ -102,6 +103,7 @@
     --app-interest-medium: oklch(0.8 0.14 75);
     --app-interest-low: oklch(0.72 0.14 40);
     --app-interest-none: oklch(0.6 0.01 250);
+    --app-interest-declined: oklch(0.95 0.02 250);
     --app-interest-medium-text: oklch(0.8 0.14 75);
 
     --material-edge: oklch(1 0 0 / 0.1);
@@ -143,6 +145,7 @@
   --color-interest-medium: var(--app-interest-medium);
   --color-interest-low: var(--app-interest-low);
   --color-interest-none: var(--app-interest-none);
+  --color-interest-declined: var(--app-interest-declined);
   --color-interest-medium-text: var(--app-interest-medium-text);
 
   /* The platform's own face: SF on Apple devices, Roboto on Android. It ships

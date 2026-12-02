@@ -9,7 +9,7 @@
 export type PrivacyContact = { organisation: string; dpoEmail: string };
 
 /* Noon UTC, so no time zone moves the day it names. Change it with the text. */
-export const POLICY_UPDATED = "2026-12-01T12:00:00Z";
+export const POLICY_UPDATED = "2026-12-02T12:00:00Z";
 
 export const POLICY_SECTION_IDS = [
   "who",
@@ -75,8 +75,13 @@ export const hours = (count: number): string =>
 export const RETENTION: readonly { id: string; what: string; keep: string }[] = [
   {
     id: "households",
-    what: "A household's name, contact, religion, visits and visit notes, and follow-up notes (including removal reasons)",
-    keep: "24 months after the last visit or follow-up activity at that household, then erased",
+    what: "A household's name, contact, religion, the visits where someone talked with us and their notes, and follow-up notes (including removal reasons)",
+    keep: "24 months after the last visit where someone talked with us, or the last follow-up activity, at that household, then erased. A visit nobody answered, or one declined, does not extend this",
+  },
+  {
+    id: "unanswered",
+    what: "A visit where nobody answered, or the person declined: the unit, that outcome, the date and who recorded it",
+    keep: "24 months after it was recorded, or when the household's other records are erased if that is later, then deleted",
   },
   {
     id: "accounts",

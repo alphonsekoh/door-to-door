@@ -30,7 +30,7 @@ Owner rulings of 2026-11-23:
   text and enforced by nothing here.
 - **D-273-4 · Retention: any follow-up activity restarts a household's 24-month clock; no
   hold for an open follow-up.** The text reads "24 months after the last visit or follow-up
-  activity at that household". No schema change here; deriving the clock and the expiry job
+  activity at that household". _Refined by D-289-16, D-289-22:_ the last visit where someone talked with us, or follow-up activity; a no-answer or declined visit does not extend it. No schema change here; deriving the clock and the expiry job
   belong to the erasure issue. Other periods as the issue decided: accounts 12 months after the
   member leaves, sign-in records 30 days.
 - **D-273-5 · Transfers named:** Neon (Singapore, ap-southeast-1), Vercel functions
@@ -95,6 +95,7 @@ Owner rulings of 2026-12-01 (PR #276) and the fix rounds:
 - **D-273-17 · A visit where nobody answers, or the person declines, keeps only the unit,
   the outcome and the date: no notes about the person.** Tracked in #289 and built on this
   branch. _Why:_ store less, and the policy text and the behaviour ship together. _(owner.)_
+- **D-273-1 note:** _Refined by D-289-22:_ the consent text also says a no answer or a decline keeps only the unit, the outcome, the date and who visited.
 - **D-273-18 · The policy's phone wording says "earlier visits and follow-up notes", and
   `POLICY_UPDATED` is 2026-12-01.** Refines D-273-15 and the phrase D-275-20 quotes ("the
   session's units, with their earlier visits, ..."). _Why:_ the phone's copy holds the unit

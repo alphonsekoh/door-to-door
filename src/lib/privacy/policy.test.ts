@@ -39,12 +39,20 @@ describe("the policy's facts", () => {
 
   it("is last updated on a real day", () => {
     expect(Number.isNaN(new Date(POLICY_UPDATED).getTime())).toBe(false);
-    expect(formatDay(POLICY_UPDATED)).toBe("1 Dec 2026");
+    expect(formatDay(POLICY_UPDATED)).toBe("2 Dec 2026");
   });
 
   it("states the owner's retention periods", () => {
     const keep = (id: string) => RETENTION.find((row) => row.id === id)?.keep;
-    expect(keep("households")).toContain("24 months after the last visit or follow-up activity");
+    expect(keep("households")).toContain(
+      "24 months after the last visit where someone talked with us, or the last follow-up activity",
+    );
+    expect(keep("households")).toContain("does not extend this");
+    // A visit nobody answered, or one declined, is its own row, with its own clock (#289).
+    expect(RETENTION.find((row) => row.id === "unanswered")?.what).toContain(
+      "nobody answered, or the person declined: the unit, that outcome, the date and who recorded it",
+    );
+    expect(keep("unanswered")).toContain("24 months after it was recorded");
     expect(keep("accounts")).toContain("12 months");
     expect(keep("sign-ins")).toBe("30 days after the sign-in was last used");
     expect(RETENTION.find((row) => row.id === "households")?.what).toContain("follow-up notes");

@@ -23,7 +23,7 @@ script is late.
   (R-125). The issue offered this or inputs uncontrolled until hydrated; this keeps the
   field controlled, so nothing else that reads the unit changes. A layout effect lands
   before anything renders again.
-- **D-113-2 · The interest level is four native radios, each over its whole tile.** The
+- **D-113-2 · The interest level is four native radios, each over its whole tile.** _Refined by D-289-1: five, with Declined._ The
   tile is a `<label>` filled from `:checked`; the radio is `appearance-none`, laid over
   it inside the border. Group names come from `useId`, so a sheet's picker over the form
   is its own group. Refines D-25-2: still four large targets, not a select. As native

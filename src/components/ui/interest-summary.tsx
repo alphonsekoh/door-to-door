@@ -5,6 +5,7 @@ const BAR: Record<string, string> = {
   high: "bg-interest-high",
   medium: "bg-interest-medium",
   low: "bg-interest-low",
+  declined: "bg-interest-declined",
   no_response: "bg-interest-none",
 };
 
@@ -12,7 +13,7 @@ const BAR: Record<string, string> = {
  * How a session went, as a proportional bar plus the numbers.
  *
  * The bar is decoration; the counts underneath are the content. Nothing here
- * depends on telling the four colours apart.
+ * depends on telling the five colours apart.
  */
 export function InterestSummary({ interest }: { interest: InterestBreakdown }) {
   const segments = interestSegments(interest);

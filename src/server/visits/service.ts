@@ -16,6 +16,7 @@ import {
   type TeamStamp,
 } from "@/server/teams/access";
 import { compareUuids } from "@/lib/uuid";
+import { isOutcomeOnly, keepOutcomeOnly } from "@/lib/visits/outcome-only";
 import { ConflictError, ForbiddenError, NotFoundError } from "@/server/http/errors";
 import { requireText } from "@/server/http/text";
 
@@ -314,7 +315,7 @@ export async function getVisits(
 
 export async function createVisit(
   db: Database,
-  input: {
+  given: {
     id: string;
     blockId: string;
     unitNumber: string;
@@ -325,6 +326,8 @@ export async function createVisit(
   } & HouseholdIdentity,
   clock: Clock,
 ): Promise<VisitRow> {
+  // Outcome only (D-289): notes and identity never reach the visit or the household.
+  const input = keepOutcomeOnly(given);
   // Before anything is read: a blank unit is refused for every caller alike.
   const unitNumber = requireText(input.unitNumber, "/unitNumber");
   if (input.clientCreatedAt !== undefined) {
@@ -402,6 +405,7 @@ export async function createVisit(
 }
 
 type LockedVisit = {
+  interestLevel: InterestLevel;
   memberId: string;
   teamId: string | null;
   householdId: string;
@@ -442,7 +446,11 @@ async function lockForAmend(tx: Database, id: string): Promise<LockedVisit> {
     .where(eq(households.id, place.householdId))
     .for("update");
   const visit = await tx
-    .select({ memberId: visits.memberId, teamId: visits.teamId })
+    .select({
+      interestLevel: visits.interestLevel,
+      memberId: visits.memberId,
+      teamId: visits.teamId,
+    })
     .from(visits)
     .where(eq(visits.id, id))
     .for("no key update");
@@ -464,6 +472,10 @@ async function lockForAmend(tx: Database, id: string): Promise<LockedVisit> {
  * or not at all, and the rights are judged on the locked rows: a teammate
  * removed, or the session ended, while the amend waited is seen. An amend
  * never marks a follow-up done (D-117-65); only a new visit does.
+ *
+ * Judged on the level the visit has after the amend (D-289-5): one left with
+ * an outcome only has its notes emptied, whether or not any were sent, and
+ * updates no identity. Not refused, so an older phone's amend still lands.
  */
 export async function updateVisit(
   db: Database,
@@ -492,13 +504,15 @@ export async function updateVisit(
       );
     }
 
+    const outcomeOnly = isOutcomeOnly(changes.interestLevel ?? visit.interestLevel);
     const values: Record<string, unknown> = { updatedAt: new Date() };
     if (changes.interestLevel !== undefined) values["interestLevel"] = changes.interestLevel;
-    if (changes.description !== undefined) values["description"] = changes.description;
+    if (outcomeOnly) values["description"] = "";
+    else if (changes.description !== undefined) values["description"] = changes.description;
 
     await tx.update(visits).set(values).where(eq(visits.id, id));
 
-    const known = knownFieldsOnly(changes);
+    const known = outcomeOnly ? {} : knownFieldsOnly(changes);
     if (Object.keys(known).length > 0) {
       await tx
         .update(households)

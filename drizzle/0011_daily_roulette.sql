@@ -1,0 +1,1 @@
+ALTER TYPE "public"."interest_level" ADD VALUE 'declined';

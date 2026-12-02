@@ -63,9 +63,15 @@ describe("enums", () => {
     ]);
   });
 
-  it("interest level includes no_response", () => {
-    // Most knocks go unanswered; it is a real outcome, not a missing value.
-    expect(interestLevelEnum.enumValues).toEqual(["low", "medium", "high", "no_response"]);
+  it("interest level includes no_response and declined", () => {
+    // Most knocks go unanswered, and some decline: real outcomes, not missing values.
+    expect(interestLevelEnum.enumValues).toEqual([
+      "low",
+      "medium",
+      "high",
+      "no_response",
+      "declined",
+    ]);
   });
 
   it("role has exactly the two roles the app defines", () => {
