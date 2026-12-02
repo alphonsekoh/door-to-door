@@ -216,7 +216,7 @@ export function OfflineShell({
   /* Nor is the new screen announced, as a route change's title is online:
      the title stays "Offline". Focus on the heading reads it out, on the way
      in and on the way back, but not as the shell first opens. A passive
-     effect, not a layout one: leaving through "Leave without saving" closes
+     effect, not a layout one: leaving through "Leave" closes
      the dialog in this same commit, and the dialog holds the page inert
      until its own passive clean-up, which runs before this effect does. */
   const heading = useRef<HTMLHeadingElement>(null);

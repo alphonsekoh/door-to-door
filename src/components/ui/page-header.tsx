@@ -47,12 +47,20 @@ export function PageHeader({
          short of room it gives way first, so the title is never squeezed
          to nothing between two fixed columns. The way back keeps the room
          its chevron needs, or 44px, and no more: held at twice that at the
-         largest text, it wrapped "Record a visit" onto a second line. */
+         largest text, it wrapped "Record a visit" onto a second line.
+         The 13em queries are in reader-rems: a container query's em is the
+         container's font size, which is the body's. Stacked, the way back
+         shrinks to a 44px target on the title's row; held at 2.75 reader-rems
+         it alone set that row, and the street's came on top of it. */
       <header className="@container mb-3">
         <div className="grid min-h-11 grid-cols-[minmax(max(44px,--spacing(7)),1fr)_minmax(0,auto)_minmax(0,1fr)] items-center gap-x-2">
           {/* A container, so the back label gives way to the chevron alone
               when large text leaves the title too little room. */}
-          <div className="@container row-span-2 min-w-0 self-center @max-[13rem]:row-span-1">
+          <div
+            className={`@container min-w-0 self-center ${
+              subtitle ? "row-span-2 @max-[13em]:row-span-1" : ""
+            } @max-[13em]:*:min-h-[44px]`}
+          >
             <WayBack back={back} />
           </div>
           <h1
@@ -68,7 +76,7 @@ export function PageHeader({
               title cannot hold a street of 20 letters, so the street takes
               the row under the title and the way back, in full width. */}
           {subtitle ? (
-            <p className="col-start-2 row-start-2 min-w-0 truncate text-center text-caption text-foreground-muted @max-[13rem]:col-span-3 @max-[13rem]:col-start-1">
+            <p className="col-start-2 row-start-2 min-w-0 truncate text-center text-caption text-foreground-muted @max-[13em]:col-span-3 @max-[13em]:col-start-1">
               {subtitle}
             </p>
           ) : null}

@@ -311,20 +311,26 @@ async function expectTappable(target: Locator, what: string): Promise<void> {
  * check that scrolls first passes a field the docked Save sits on as the
  * screen opens. Its corners and middle are each what a tap there reaches.
  * A field taller than the room left for it is checked by its top edge: its
- * two corners and the middle of that edge.
+ * two corners and the middle of that edge; or by its first line, the edge
+ * and the middle of that line, where a tap to type lands.
  */
 async function expectInView(
   target: Locator,
   what: string,
-  part: "whole" | "top edge" = "whole",
+  part: "whole" | "top edge" | "first line" = "whole",
 ): Promise<void> {
   await expect
     .poll(
       () =>
-        target.evaluate((element, edgeOnly) => {
+        target.evaluate((element, mode) => {
           const box = element.getBoundingClientRect();
           const inset = 2;
-          const bottom = edgeOnly ? box.top + inset * 2 : box.bottom;
+          const edgeOnly = mode !== "whole";
+          const style = getComputedStyle(element);
+          const line =
+            Number.parseFloat(style.lineHeight) || Number.parseFloat(style.fontSize) * 1.2;
+          const bottom =
+            mode === "first line" ? box.top + line : edgeOnly ? box.top + inset * 2 : box.bottom;
           if (box.top < 0 || bottom > window.innerHeight) return "out of view";
           const edge = [
             [box.left + inset, box.top + inset],
@@ -336,16 +342,33 @@ async function expectInView(
             [box.left + inset, box.bottom - inset],
             [box.right - inset, box.bottom - inset],
           ] as const;
-          const points = edgeOnly ? edge : [...edge, ...rest];
+          /* The middle of the field's first line, where a tap lands to type. */
+          const middle = [[box.left + box.width / 2, box.top + line / 2]] as const;
+          const points =
+            mode === "first line" ? [...edge, ...middle] : edgeOnly ? edge : [...edge, ...rest];
           const covered = points.some(([x, y]) => {
             const top = document.elementFromPoint(x, y);
             return top === null || !(element.contains(top) || top.contains(element));
           });
           return covered ? "covered" : "in view";
-        }, part === "top edge"),
+        }, part),
       { message: what },
     )
     .toBe("in view");
+}
+
+/* Each answer waits for the test: a route that let one through lets every
+   later one through too. */
+async function holdBack(page: Page, url: string): Promise<() => void> {
+  await page.unroute(url);
+  const held = Promise.withResolvers<undefined>();
+  await page.route(url, async (route) => {
+    await held.promise;
+    await route.continue();
+  });
+  return () => {
+    held.resolve(undefined);
+  };
 }
 
 /* Its text whole, with nothing cut off by an ellipsis or its box. */
@@ -380,8 +403,10 @@ async function expectOnOneLine(word: Locator, what: string): Promise<void> {
 /*
  * A block's header and tabs at the narrowest screen, at both ends of the
  * text sizes: the street under the name reads whole, the tabs keep space
- * between their edges and their words, and the form still opens with its unit field clear of the docked
- * Save, which the taller tabs and a wrapping street once pushed under it.
+ * between their edges and their words, and the form still opens with its
+ * unit field's first line clear of the docked Save, which the taller tabs and
+ * a wrapping street once pushed under it, and the way back once did too, when
+ * it alone made the stacked header a row taller.
  */
 async function expectBlockHeaderAndTabs(page: Page, screen: string): Promise<void> {
   const phone = page.viewportSize();
@@ -433,7 +458,7 @@ async function expectBlockHeaderAndTabs(page: Page, screen: string): Promise<voi
   await expectInView(
     page.getByLabel("Unit number"),
     `the unit number on ${screen} at 320px`,
-    "top edge",
+    "first line",
   );
   expect(await chromeShare(page), `the chrome on ${screen} at 320px`).toBeLessThanOrEqual(0.5);
   if (phone !== null) await page.setViewportSize(phone);
@@ -1033,19 +1058,6 @@ test.describe("as the session answers", () => {
     memberPage: page,
     adminApi,
   }) => {
-    /* Each answer waits for the test: a route that let one through lets
-       every later one through too. */
-    const holdBack = async (url: string): Promise<() => void> => {
-      await page.unroute(url);
-      const held = Promise.withResolvers<undefined>();
-      await page.route(url, async (route) => {
-        await held.promise;
-        await route.continue();
-      });
-      return () => {
-        held.resolve(undefined);
-      };
-    };
     const line = page.locator("#unit-history");
     const seeHistory = line.getByRole("button", { name: "See history" });
     const unit = page.getByLabel("Unit number");
@@ -1063,7 +1075,7 @@ test.describe("as the session answers", () => {
        16px, and 17px, an iPhone's default. */
     await listSeededHousehold(adminApi);
     for (const size of ["16px", "17px", CAP]) {
-      const history = await holdBack("**/api/households/*");
+      const history = await holdBack(page, "**/api/households/*");
       await page.goto(`/blocks/${SEED_BLOCK}?unit=${encodeURIComponent(LISTED_UNIT)}`);
       await atSize(page, size);
       await untilLive(page);
@@ -1122,7 +1134,7 @@ test.describe("as the session answers", () => {
       }
     }
 
-    let answer = await holdBack("**/api/sessions/active");
+    let answer = await holdBack(page, "**/api/sessions/active");
     await page.setViewportSize({ width: 320, height: 568 });
     await page.goto(`/blocks/${SEED_BLOCK}`);
     await atCap(page);
@@ -1147,8 +1159,8 @@ test.describe("as the session answers", () => {
         .getByRole("region", { name: "Households to revisit" })
         .locator(`a[href*="?unit=${encodeURIComponent(LISTED_UNIT)}"]`);
       await expect(row).toBeVisible();
-      answer = await holdBack("**/api/sessions/active");
-      const history = await holdBack("**/api/households/*");
+      answer = await holdBack(page, "**/api/sessions/active");
+      const history = await holdBack(page, "**/api/households/*");
       /* Taken in the commit that first draws Medium, before any paint and
          before this test waits on anything. */
       await page.evaluate(() => {
@@ -1260,15 +1272,11 @@ test.describe("as the session answers", () => {
       for (const street of ["Bishan St 13", originally, "Bukit Batok West Avenue 6"]) {
         const renamed = await adminApi.patch(`/api/blocks/${SEED_BLOCK}`, { data: { street } });
         expect(renamed.ok(), `renaming the block to ${street}`).toBe(true);
-        await page.unroute("**/api/sessions/active");
-        const held = Promise.withResolvers<undefined>();
-        await page.route("**/api/sessions/active", async (route) => {
-          await held.promise;
-          await route.continue();
-        });
+        const release = await holdBack(page, "**/api/sessions/active");
         await page.goto(`/blocks/${SEED_BLOCK}`);
         await untilLive(page);
         await expect(page.getByRole("heading", { level: 1, name: "Record a visit" })).toBeVisible();
+        await expect(page.getByRole("tab", { name: /^All units/ })).toBeVisible();
 
         const before = new Map<string, { header: number; unit: number }>();
         for (const shape of shapes) {
@@ -1279,7 +1287,7 @@ test.describe("as the session answers", () => {
             before.set(`${String(shape.width)} ${size}`, { header: await heightOf(), unit: top });
           }
         }
-        held.resolve(undefined);
+        release();
         await expect(page.getByRole("heading", { level: 1, name: "Blk 123" })).toBeVisible();
         for (const shape of shapes) {
           await page.setViewportSize(shape);
@@ -1297,8 +1305,8 @@ test.describe("as the session answers", () => {
         }
       }
     } finally {
-      await page.unroute("**/api/sessions/active");
       await adminApi.patch(`/api/blocks/${SEED_BLOCK}`, { data: { street: originally } });
+      await page.unroute("**/api/sessions/active");
     }
   });
 });

@@ -75,11 +75,26 @@ describe("PageHeader, inline", () => {
     expect(screen.getByText("Ang Mo Kio Ave 3")).toBeInTheDocument();
     const link = screen.getByRole("link", { name: "Back to Session" });
     expect(link).toHaveAttribute("href", "/");
-    // Side by side in one grid row, not stacked as a large title is.
+    // Side by side on the title row, not stacked as a large title is.
     expect(heading.parentElement).toHaveClass("grid");
     // The label gives way to the chevron alone where the row is too tight,
     // and the link is still named for where it goes.
     expect(screen.getByText("Session")).toHaveClass("@max-[6.5rem]:sr-only");
+  });
+
+  it("spans the way back over two rows only when there is a subtitle to stack", () => {
+    const { rerender } = render(
+      <PageHeader
+        title="Blk 123"
+        subtitle="Ang Mo Kio Ave 3"
+        back={{ href: "/", label: "S" }}
+        inline
+      />,
+    );
+    const cell = () => screen.getByRole("link", { name: "Back to S" }).parentElement;
+    expect(cell()).toHaveClass("row-span-2", "@max-[13em]:row-span-1");
+    rerender(<PageHeader title="Blk 123" back={{ href: "/", label: "S" }} inline />);
+    expect(cell()).not.toHaveClass("row-span-2");
   });
 
   it("goes back within the page where there is no screen to link to", async () => {
