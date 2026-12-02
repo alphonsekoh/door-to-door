@@ -54,6 +54,7 @@ or retries. Part 1 was built with #171 in commit 071adad, part 2 in 4e8063c.
   (`active === null`), and so does its loading screen. Once the session has answered, a
   generic title (a block outside the session) is the screen's own and wraps as before.
   The heading's accessible name stays whole. Refines D-111-25, D-111-35 and D-111-54.
+  _Refined by D-287-3:_ the street is held to one line too, so both take the same height.
   Cutting it under 12ch is an exception to D-111-37, which the owner accepted on
   2026-11-15. _Why:_ at the 32px root, "Record a visit" set on two lines wherever it was
   wider than the title column. It gave a line back as "Blk 123" arrived, and the form
