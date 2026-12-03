@@ -628,7 +628,10 @@ describe("history before knocking", () => {
 
     const timeline = within(await screen.findByRole("list", { name: "Timeline" }));
     expect(await timeline.findByText("Follow-up done")).toBeInTheDocument();
-    expect(screen.queryByRole("list", { name: "On the follow-up list" })).not.toBeInTheDocument();
+    // Its section stays for the sentence that took the note's place (#300).
+    expect(
+      within(screen.getByRole("list", { name: "On the follow-up list" })).getByText("Marked done."),
+    ).toBeInTheDocument();
     expect(
       apiFetch.mock.calls.filter(([path]) => path === "/households/h1?limit=20&offset=0"),
     ).toHaveLength(2);
@@ -1440,6 +1443,57 @@ describe("a follow-up after saving", () => {
         "Saved #06-201. Added to the follow-up list.",
       );
     });
+  });
+
+  /* The offer goes once it was used, so the words it left take focus as its
+     sheet closes (#300, D-300-7). A tap focuses nothing, so only the sheet's
+     return can do it. */
+  it.each([
+    [
+      "a member's suggestion",
+      false,
+      "Suggest a return visit",
+      "Send suggestion",
+      /Suggestion sent/,
+    ],
+    [
+      "an admin's addition",
+      true,
+      "Add to follow-up list",
+      "Add to list",
+      /Added to the follow-up list/,
+    ],
+  ])(
+    "ends on the line's words after %s, opened by a tap",
+    async (_what, admin, offer, send, said) => {
+      useRole.mockReturnValue({ userId: "a1", isAdmin: admin });
+      const user = await saveVisit();
+      const status = await screen.findByRole("status");
+      fireEvent.click(await within(status).findByRole("button", { name: offer }));
+      const sheet = within(screen.getByRole("dialog"));
+      await user.type(sheet.getByRole("textbox"), "Call on Sunday");
+      const submit = sheet.getByRole("button", { name: send });
+      await waitFor(() => {
+        expect(submit).toBeEnabled();
+      });
+      await user.click(submit);
+
+      await waitFor(() => {
+        expect(status).toHaveTextContent(said);
+      });
+      const words = status.querySelector("span[tabindex='-1']");
+      expect(words).toHaveTextContent(said);
+      expect(words).toHaveClass("scroll-clear-chrome");
+      await waitFor(() => {
+        expect(words).toHaveFocus();
+      });
+    },
+  );
+
+  it("keeps the words out of the tab order and unfocusable before the offer is used", async () => {
+    await saveVisit();
+    const status = await screen.findByRole("status");
+    expect(status.querySelector("span[tabindex='-1']")).toBeNull();
   });
 
   it("can be dismissed without adding anything", async () => {
