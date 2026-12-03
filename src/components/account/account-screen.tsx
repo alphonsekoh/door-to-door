@@ -9,7 +9,7 @@ import { failureLine } from "@/lib/failure-line";
 import { MAX_NAME_LENGTH, checkOwnName, nameLength } from "@/lib/session/own-name";
 import { signOutAndForget } from "@/lib/session/sign-out";
 import { hasUnsyncedItems } from "@/lib/pwa/sw-update";
-import { useRefusalFocus } from "@/lib/hooks/use-refusal-focus";
+import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import { useRole } from "@/lib/hooks/use-role";
 import { loadCurrentUser, noteSavedUser } from "@/lib/session/users";
 import { ConfirmDialog, SheetPresence } from "@/components/ui/sheet";
@@ -38,8 +38,8 @@ export function AccountScreen() {
   const signOutBlock = useRef<HTMLDivElement>(null);
   /* Noted on Sign out, never on Sign out anyway, which leaves with its
      dialog: both paths end on Sign out, where D-90-9 returns focus too. */
-  const signOutFocus = useRefusalFocus();
-  const nameFocus = useRefusalFocus();
+  const signOutFocus = usePressFocus();
+  const nameFocus = usePressFocus();
 
   useEffect(() => {
     let cancelled = false;
@@ -96,7 +96,7 @@ export function AccountScreen() {
       await update({ name: updated.name }).catch(() => undefined);
     } catch (error) {
       setFailure(failureLine(error, "Could not save your name."));
-      nameFocus.refused();
+      nameFocus.giveBack();
     } finally {
       setSaving(false);
     }
@@ -111,7 +111,7 @@ export function AccountScreen() {
       setSignOutFailure("Could not sign out. Check your connection and try again.");
       setConfirmingSignOut(false);
       setSigningOut(false);
-      signOutFocus.refused();
+      signOutFocus.giveBack();
     }
   }
 

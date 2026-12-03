@@ -15,7 +15,7 @@ import {
   type AdminTeamAction,
 } from "@/lib/teams/team-ui";
 import { useOnline } from "@/lib/hooks/use-online";
-import { useRefusalFocus } from "@/lib/hooks/use-refusal-focus";
+import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import { useRole } from "@/lib/hooks/use-role";
 import { loadAllUsers } from "@/lib/session/users";
 import { ConfirmDialog, SheetPresence } from "@/components/ui/sheet";
@@ -66,7 +66,7 @@ export function AdminTeams({
   /* Remove and Delete team, noted on the card, never on their confirm: a
      refusal ends on them, where D-90-9 returns focus too. A sheet's refusal
      keeps the sheet open, and the sheet gives focus back itself. */
-  const { notePress, refused } = useRefusalFocus();
+  const { notePress, giveBack } = usePressFocus();
 
   const load = useCallback(async () => {
     const mine = ++generation.current;
@@ -156,7 +156,7 @@ export function AdminTeams({
       );
     } catch {
       /* change() has already put the reason on screen. */
-      refused();
+      giveBack();
     }
     setConfirm(null);
   }

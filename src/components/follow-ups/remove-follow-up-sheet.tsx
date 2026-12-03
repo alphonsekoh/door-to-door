@@ -7,7 +7,7 @@ import { reasonNote, reasonProblem, removalCopy } from "@/lib/follow-ups/removal
 import { FOLLOW_UP_OFFLINE_NOTE, describeFollowUpFailure } from "@/lib/history/follow-ups";
 import { useFailureInView } from "@/lib/hooks/use-failure-in-view";
 import { useOnline } from "@/lib/hooks/use-online";
-import { useRefusalFocus } from "@/lib/hooks/use-refusal-focus";
+import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import { Sheet, SheetActions } from "@/components/ui/sheet";
 import { FollowUpDoor, WholeWords } from "@/components/ui/unit-number";
 
@@ -37,7 +37,7 @@ export function RemoveFollowUpSheet({
   /* Synchronous, so two taps in one frame send one request (D-74-44). */
   const sending = useRef(false);
   /* Back on the action, inside the sheet, from the page it fell to. */
-  const { notePress, refused } = useRefusalFocus();
+  const { notePress, giveBack } = usePressFocus();
   const said = useFailureInView<HTMLParagraphElement>(failure);
 
   const copy = removalCopy(note, isAdmin, viewerId);
@@ -57,7 +57,7 @@ export function RemoveFollowUpSheet({
       onRemoved();
     } catch (error) {
       setFailure(describeFollowUpFailure(error));
-      refused();
+      giveBack();
     } finally {
       sending.current = false;
       setBusy(false);

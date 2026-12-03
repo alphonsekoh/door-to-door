@@ -71,7 +71,7 @@ import {
 } from "@/lib/not-saved";
 import { useEarlyInput } from "@/lib/hooks/use-early-input";
 import { useLive } from "@/lib/hooks/use-live";
-import { useRefusalFocus } from "@/lib/hooks/use-refusal-focus";
+import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import { useRole } from "@/lib/hooks/use-role";
 import type { LocalThread } from "@/lib/offline/local-copy";
 import { useShellState } from "@/lib/offline/shell-state";
@@ -306,10 +306,10 @@ export function RecordVisitForm({
   /* Save is disabled while it saves, which drops focus to the page. A
      refusal gives it back (#214); the Not saved pop-up opens after, and
      still sends it to the field (D-119-15). */
-  const { notePress, refused: saveRefused } = useRefusalFocus();
+  const { notePress, giveBack: saveGiveBack } = usePressFocus();
   /* Undo is disabled while it reopens. One that got no answer stays for a
      second try and has focus back; one refused goes, and its button too. */
-  const undoFocus = useRefusalFocus();
+  const undoFocus = usePressFocus();
   const savedId = saved?.visitId ?? null;
   const live = useLive();
   /* The newest handler, so the read below is not started again when it changes. */
@@ -545,7 +545,7 @@ export function RecordVisitForm({
       if (outing.kind !== "running") {
         setFailure(outing.kind === "none" ? NO_OUTING : OUTING_UNKNOWN);
         setSaving(false);
-        saveRefused();
+        saveGiveBack();
         sending.current = false;
         return;
       }
@@ -609,7 +609,7 @@ export function RecordVisitForm({
         setFailure(notSavedLine(refused));
         setNotSaved(refused);
       }
-      saveRefused();
+      saveGiveBack();
     } finally {
       setSaving(false);
       sending.current = false;
@@ -640,7 +640,7 @@ export function RecordVisitForm({
        goes back in the same transition, as Undo is enabled again. */
     startTransition(() => {
       setSaved(onThisSave(outcome));
-      if (newest && outcome.kind === "failed") undoFocus.refused();
+      if (newest && outcome.kind === "failed") undoFocus.giveBack();
     });
     void followUp?.recheck?.();
     onRecorded();

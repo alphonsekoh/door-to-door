@@ -4,7 +4,7 @@ import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { OutingSession } from "@/generated/types.gen";
 import { ApiRequestError, apiFetch } from "@/lib/api-client";
 import { failureLine } from "@/lib/failure-line";
-import { useRefusalFocus } from "@/lib/hooks/use-refusal-focus";
+import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import type { ActionSpec } from "@/lib/session/sessions";
 import { ConfirmDialog, SheetPresence } from "@/components/ui/sheet";
 
@@ -60,7 +60,7 @@ export function SessionActionButton({
   /* Noted on this button, never on End's confirm, which leaves with its
      dialog: End then ends here too, where D-90-9 returns focus. Above the
      scrolls, which come after focus is back (D-208-4). */
-  const { notePress, refused } = useRefusalFocus();
+  const { notePress, giveBack } = usePressFocus();
 
   /* The button outlives a change of its action (D-226-2); what it said or
      opened for the old one does not, as when it was keyed by its action. A
@@ -119,7 +119,7 @@ export function SessionActionButton({
       const stale = error instanceof ApiRequestError && error.status === 409;
       setAwaitsRead(stale);
       setConfirming(false);
-      refused();
+      giveBack();
       if (stale) onStale();
     } finally {
       setBusy(false);

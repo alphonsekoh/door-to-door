@@ -12,7 +12,7 @@ import { failureLine } from "@/lib/failure-line";
 import { loadAllListedHouseholds } from "@/lib/follow-ups/listed";
 import { type PlanRow, toPlanRows } from "@/lib/follow-ups/plan";
 import { useFailureInView } from "@/lib/hooks/use-failure-in-view";
-import { useRefusalFocus } from "@/lib/hooks/use-refusal-focus";
+import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import { type ListLoad, createBlocker } from "@/lib/follow-ups/pick";
 import { SESSION_KINDS } from "@/lib/session/sessions";
 
@@ -56,7 +56,7 @@ export function CreateSessionForm({ onCreated }: { onCreated: (session: OutingSe
   /* Create draft is disabled while it saves, and after a refusal that reads
      the list again until that lands. Focus goes back to it then, not before:
      a disabled button cannot take it. */
-  const { notePress, refused } = useRefusalFocus();
+  const { notePress, giveBack } = usePressFocus();
   /* After a refusal for a household that left the list: Create draft waits
      for the list to be read again, with the rows still on screen (D-221-15). */
   const [rereading, setRereading] = useState<"reading" | "failed" | null>(null);
@@ -101,7 +101,7 @@ export function CreateSessionForm({ onCreated }: { onCreated: (session: OutingSe
       setRereading(null);
       if (mode === "refusal") {
         setReread((count) => count + 1);
-        refused();
+        giveBack();
       }
     });
   }
@@ -165,7 +165,7 @@ export function CreateSessionForm({ onCreated }: { onCreated: (session: OutingSe
       if (error instanceof ApiRequestError && error.code === "not_on_follow_up_list") {
         rereadAfterRefusal();
       } else {
-        refused();
+        giveBack();
       }
     } finally {
       setSaving(false);

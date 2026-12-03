@@ -7,7 +7,7 @@ import type { User, UserList } from "@/generated/types.gen";
 import { ApiRequestError, apiFetch } from "@/lib/api-client";
 import { failureLine } from "@/lib/failure-line";
 import { formatDay } from "@/lib/history/dates";
-import { useRefusalFocus } from "@/lib/hooks/use-refusal-focus";
+import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import { approvalCount } from "@/lib/session/approval-count";
 
 const PAGE_SIZE = 100;
@@ -59,7 +59,7 @@ export function ApprovalRequests({
   const [rejecting, setRejecting] = useState<User | null>(null);
   const [failure, setFailure] = useState<{ at: string; message: string } | null>(null);
   const failureBlock = useRef<HTMLDivElement>(null);
-  const { notePress, refused } = useRefusalFocus();
+  const { notePress, giveBack } = usePressFocus();
   /* Only the latest read is drawn: a change reloads while an earlier read
      may still be out. */
   const reads = useRef(0);
@@ -104,7 +104,7 @@ export function ApprovalRequests({
     } catch (error) {
       setFailure({ at: user.id, message: failureLine(error, "Could not make that change.") });
       setRejecting(null);
-      refused();
+      giveBack();
       /* Another admin got there first: show where everyone now stands. */
       if (error instanceof ApiRequestError && error.status === 409) {
         void load();

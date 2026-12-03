@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { useLayoutEffect, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
-import { useRefusalFocus } from "@/lib/hooks/use-refusal-focus";
+import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import { nextFrame } from "../../../test/next-frame";
 
 type Answer = (accepted: boolean) => void;
@@ -20,7 +20,7 @@ function Attempt({
   goes?: boolean;
   onDrawn?: (focused: Element | null) => void;
 }) {
-  const { notePress, refused } = useRefusalFocus();
+  const { notePress, giveBack } = usePressFocus();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
 
@@ -35,7 +35,7 @@ function Attempt({
     setBusy(false);
     if (!accepted) {
       setFailed(true);
-      refused();
+      giveBack();
     }
   }
 
@@ -55,7 +55,7 @@ function Attempt({
         )}
       </form>
       <button type="button">Elsewhere</button>
-      <button type="button" onClick={refused}>
+      <button type="button" onClick={() => giveBack()}>
         Refuse
       </button>
       {failed ? <p role="alert">Refused.</p> : null}
@@ -104,7 +104,7 @@ async function refusedAfterADrop(press: () => Promise<void> | void, answer: Answ
   };
 }
 
-describe("useRefusalFocus", () => {
+describe("usePressFocus", () => {
   it("gives focus back to the pressed button the page took it from, without a scroll", async () => {
     const { attempt, answer } = held();
     const user = userEvent.setup();

@@ -7,7 +7,7 @@ import type { ErasureRequest, ErasureRequestList } from "@/generated/types.gen";
 import { ApiRequestError, apiFetch } from "@/lib/api-client";
 import { failureLine } from "@/lib/failure-line";
 import { formatDay } from "@/lib/history/dates";
-import { useRefusalFocus } from "@/lib/hooks/use-refusal-focus";
+import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import { eraseBy, isErasureOverdue } from "@/lib/privacy/due";
 import { displayName } from "@/lib/teams/team-ui";
 
@@ -75,7 +75,7 @@ export function ErasureRequests() {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<{ at: string; message: string } | null>(null);
   const failureBlock = useRef<HTMLDivElement>(null);
-  const { notePress, refused } = useRefusalFocus();
+  const { notePress, giveBack } = usePressFocus();
   /* Only the newest read is drawn: switching tabs while one is out must not
      let its answer land under the other tab (D-28-7). */
   const reads = useRef(0);
@@ -119,7 +119,7 @@ export function ErasureRequests() {
     } catch (error) {
       setErasing(null);
       setFailure({ at: request.id, message: failureLine(error, "Could not erase that.") });
-      refused();
+      giveBack();
       /* Another admin got there first, or the retention job: show where it stands. */
       if (error instanceof ApiRequestError && error.status === 409) void load(tab);
     } finally {

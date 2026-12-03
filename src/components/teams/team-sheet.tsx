@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import type { Participant } from "@/generated/types.gen";
 import { useFailureInView } from "@/lib/hooks/use-failure-in-view";
-import { useRefusalFocus } from "@/lib/hooks/use-refusal-focus";
+import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import { MAX_TEAM_NAME_LENGTH, checkTeamName } from "@/lib/teams/team-name";
 import { nameLength } from "@/lib/session/own-name";
 import {
@@ -49,7 +49,7 @@ export function TeamSheet({
   /* Synchronous, so two taps in one frame send one request. */
   const sending = useRef(false);
   /* Back on the action, inside the sheet, from the page it fell to. */
-  const { notePress, refused } = useRefusalFocus();
+  const { notePress, giveBack } = usePressFocus();
   const said = useFailureInView<HTMLParagraphElement>(failure);
 
   const showPicker = mode !== "rename";
@@ -83,7 +83,7 @@ export function TeamSheet({
       await onSubmit({ name: name.trim(), partnerId: partnerId ?? "" });
     } catch (error) {
       setFailure(describeTeamFailure(error).message);
-      refused();
+      giveBack();
     } finally {
       sending.current = false;
       setBusy(false);

@@ -5,7 +5,7 @@ import type { Block, BlockList } from "@/generated/types.gen";
 import { apiFetch } from "@/lib/api-client";
 import { failureLine } from "@/lib/failure-line";
 import { useFailureInView } from "@/lib/hooks/use-failure-in-view";
-import { useRefusalFocus } from "@/lib/hooks/use-refusal-focus";
+import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import { Sheet, SheetActions } from "@/components/ui/sheet";
 
 /* A listing that failed is said by the search it answers, as the sheet
@@ -45,7 +45,7 @@ export function BlockAttachSheet({
   const generation = useRef(0);
   /* Add to the registry and Attach are both disabled while either is out.
      A refusal gives focus back to the one pressed, inside the sheet. */
-  const { notePress, refused } = useRefusalFocus();
+  const { notePress, giveBack } = usePressFocus();
   /* On a press's failure alone: opening, or a search, never moves the
      sheet (D-225-5). */
   const said = useFailureInView<HTMLParagraphElement>(failure);
@@ -95,7 +95,7 @@ export function BlockAttachSheet({
       setCreating(false);
     } catch (error) {
       setFailure({ at: "actions", message: failureLine(error, "Could not add that block.") });
-      refused();
+      giveBack();
     } finally {
       setBusy(false);
     }
@@ -109,7 +109,7 @@ export function BlockAttachSheet({
       await onAttach(chosen);
     } catch (error) {
       setFailure({ at: "actions", message: failureLine(error, "Could not attach those blocks.") });
-      refused();
+      giveBack();
     } finally {
       setBusy(false);
     }

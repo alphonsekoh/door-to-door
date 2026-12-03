@@ -25,7 +25,7 @@ import { failureLine } from "@/lib/failure-line";
 import { historyToCsv } from "@/lib/csv";
 import { asHouseholdSummary } from "@/lib/history/history";
 import { useAddressFilters } from "@/lib/hooks/use-address-filters";
-import { useRefusalFocus } from "@/lib/hooks/use-refusal-focus";
+import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import { useSearchTerm } from "@/lib/hooks/use-search-term";
 import { loadAllUsers } from "@/lib/session/users";
 import { formatDay } from "@/lib/history/dates";
@@ -87,7 +87,7 @@ export function ConsolidatedHistory() {
   const [amending, setAmending] = useState<HistoryEntry | null>(null);
   const [exporting, setExporting] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-  const exportFocus = useRefusalFocus();
+  const exportFocus = usePressFocus();
   /* Each pick loads at once, so on a slow line an older answer can land last
      (D-28-7). A first page supersedes every load before it; a further page
      belongs to the list it extends. */
@@ -241,7 +241,7 @@ export function ConsolidatedHistory() {
       );
     } catch (error) {
       setNotice(failureLine(error, "Could not export those records."));
-      exportFocus.refused();
+      exportFocus.giveBack();
     } finally {
       setExporting(false);
     }

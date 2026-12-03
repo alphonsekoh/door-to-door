@@ -5,7 +5,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import type { User } from "@/generated/types.gen";
 import { ApiRequestError, apiFetch } from "@/lib/api-client";
 import { failureLine } from "@/lib/failure-line";
-import { useRefusalFocus } from "@/lib/hooks/use-refusal-focus";
+import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import { useRole } from "@/lib/hooks/use-role";
 import { reloadPage } from "@/lib/session/navigate";
 import { MAX_NAME_LENGTH, checkOwnName, nameLength } from "@/lib/session/own-name";
@@ -28,7 +28,7 @@ export function WaitingScreen({ account }: { account: WaitingAccount }) {
   const [signingOut, setSigningOut] = useState(false);
   const [signOutFailure, setSignOutFailure] = useState<string | null>(null);
   const signOutBlock = useRef<HTMLDivElement>(null);
-  const signOutFocus = useRefusalFocus();
+  const signOutFocus = usePressFocus();
   const address = account.email ?? "this account";
 
   /* Brought into view clear of the bottom of the screen, as on Account. */
@@ -44,7 +44,7 @@ export function WaitingScreen({ account }: { account: WaitingAccount }) {
     } catch {
       setSignOutFailure("Could not sign out. Check your connection and try again.");
       setSigningOut(false);
-      signOutFocus.refused();
+      signOutFocus.giveBack();
     }
   }
 
@@ -111,7 +111,7 @@ function NameForm({ initial }: { initial: string | null }) {
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
-  const focus = useRefusalFocus();
+  const focus = usePressFocus();
 
   async function save(): Promise<void> {
     setSaved(false);
@@ -138,7 +138,7 @@ function NameForm({ initial }: { initial: string | null }) {
         return;
       }
       setFailure(failureLine(error, "Could not save your name."));
-      focus.refused();
+      focus.giveBack();
     } finally {
       setSaving(false);
     }

@@ -38,7 +38,7 @@ import {
 import { formatDay, formatDayTime } from "@/lib/history/dates";
 import { RELIGION_LABEL } from "@/lib/households/religion";
 import type { QueuedVisit } from "@/lib/sync/types";
-import { useRefusalFocus } from "@/lib/hooks/use-refusal-focus";
+import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import { useRole } from "@/lib/hooks/use-role";
 import { stillAt } from "@/lib/still-at";
 import { SheetPresence } from "@/components/ui/sheet";
@@ -144,7 +144,7 @@ export function HouseholdHistoryPanel({
   const earlierControl = useRef<HTMLButtonElement>(null);
   /* Show earlier visits is disabled while it reads. A failed read gives it
      focus back, before the line is brought into view (D-208-4). */
-  const earlierFocus = useRefusalFocus();
+  const earlierFocus = usePressFocus();
   const panel = useRef<HTMLElement>(null);
   const firstLine = useRef<HTMLParagraphElement>(null);
   useImperativeHandle(
@@ -223,7 +223,7 @@ export function HouseholdHistoryPanel({
         startTransition(() => {
           setEarlierFailed(true);
           setLoadingEarlier(false);
-          earlierFocus.refused();
+          earlierFocus.giveBack();
         });
       },
     );

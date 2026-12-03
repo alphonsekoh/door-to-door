@@ -9,7 +9,7 @@ import type { Block, InterestLevel, RecordedVisit, User } from "@/generated/type
 import { apiFetch } from "@/lib/api-client";
 import { failureLine } from "@/lib/failure-line";
 import { useFailureInView } from "@/lib/hooks/use-failure-in-view";
-import { useRefusalFocus } from "@/lib/hooks/use-refusal-focus";
+import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import {
   type NotSaved,
   type NotSavedField,
@@ -69,7 +69,7 @@ export function RecordOnBehalfForm({
   /* Back on Save, inside the sheet, from the page it fell to. Where the
      server's refusal opens Not saved, it then opens from Save, and its OK
      still goes to the field it names (D-119-15). */
-  const { notePress, refused: saveRefused } = useRefusalFocus();
+  const { notePress, giveBack: saveGiveBack } = usePressFocus();
   const said = useFailureInView<HTMLParagraphElement>(failure);
   const fieldRefs: Partial<Record<NotSavedField, RefObject<HTMLElement | null>>> = {
     memberId: memberField,
@@ -131,7 +131,7 @@ export function RecordOnBehalfForm({
           : failureLine(error, "Could not record that visit."),
       );
       setNotSaved(refused);
-      saveRefused();
+      saveGiveBack();
     } finally {
       setSaving(false);
     }

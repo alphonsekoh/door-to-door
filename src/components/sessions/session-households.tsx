@@ -26,7 +26,7 @@ import {
   removeBlocker,
   stateLabel,
 } from "@/lib/follow-ups/session-households";
-import { useRefusalFocus } from "@/lib/hooks/use-refusal-focus";
+import { usePressFocus } from "@/lib/hooks/use-press-focus";
 
 type State =
   { status: "loading" } | { status: "ready"; entries: SessionHousehold[] } | { status: "error" };
@@ -66,7 +66,7 @@ export function SessionHouseholds({
   const removingNow = useRef(false);
   /* Noted on the row's Remove, never on its confirm: a refusal ends there,
      where D-90-9 returns focus too. */
-  const { notePress, refused } = useRefusalFocus();
+  const { notePress, giveBack } = usePressFocus();
   const sessionId = session.id;
   const ended = session.status === "ended";
 
@@ -102,7 +102,7 @@ export function SessionHouseholds({
       setNotice("Removed from this session. It is still on the follow-up list.");
     } catch (error) {
       setFailure(failureLine(error, "Could not remove that household."));
-      refused();
+      giveBack();
     } finally {
       removingNow.current = false;
       setRemoving(null);
@@ -320,7 +320,7 @@ function AddHouseholdsSheet({
   /* Synchronous, so two taps in one frame send one request (D-74-44). */
   const sending = useRef(false);
   /* Back on Add, inside the sheet, from the page it fell to. */
-  const { notePress, refused } = useRefusalFocus();
+  const { notePress, giveBack } = usePressFocus();
   /* Counts the lists read again after a failure, as each is drawn: one that
      empties the pick puts its note in Add's bar, which grows over the kept
      failure, so it is brought into view again, as on Create draft (D-226-4). */
@@ -372,7 +372,7 @@ function AddHouseholdsSheet({
       );
     } catch (error) {
       setFailure(failureLine(error, "Could not add those households."));
-      refused();
+      giveBack();
       // One may have left the list since it was read.
       void load({ afterRefusal: true });
     } finally {

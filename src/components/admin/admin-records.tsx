@@ -28,7 +28,7 @@ import {
 import { asHouseholdSummary } from "@/lib/history/history";
 import { useAddressFilters } from "@/lib/hooks/use-address-filters";
 import { useOnline } from "@/lib/hooks/use-online";
-import { useRefusalFocus } from "@/lib/hooks/use-refusal-focus";
+import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import { useSearchTerm } from "@/lib/hooks/use-search-term";
 import { loadAllUsers } from "@/lib/session/users";
 import {
@@ -103,7 +103,7 @@ export function AdminRecords() {
   const undoing = useRef<string | null>(null);
   /* Undo is disabled while it reopens. One that got no answer stays for a
      second try and has focus back; one refused goes, and its button too. */
-  const undoFocus = useRefusalFocus();
+  const undoFocus = usePressFocus();
   const markedLine = useRef<HTMLDivElement>(null);
   const markedId = marked?.visitId ?? null;
   /* Each pick loads at once, and the poll reads on its own, so on a slow line
@@ -247,7 +247,7 @@ export function AdminRecords() {
     const newest = undoing.current === current.visitId;
     if (newest) undoing.current = null;
     setMarked(onThis(outcome));
-    if (newest && outcome.kind === "failed") undoFocus.refused();
+    if (newest && outcome.kind === "failed") undoFocus.giveBack();
   }
 
   const { session, entries, total } = state;
