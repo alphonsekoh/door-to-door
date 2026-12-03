@@ -1,6 +1,6 @@
 # #283 · Wide screens: the website layout, foldables and iPads
 
-- **Status:** In progress; slices 1 (the app frame), 2 (the desktop session planner, `feat/283-desktop-planner`) and 3 (the admin lists as tables, `feat/283-admin-tables`) built; device check round 2 of slice 3 not yet recorded
+- **Status:** In progress; slices 1 (the app frame), 2 (the desktop session planner, `feat/283-desktop-planner`) and 3 (the admin lists as tables, `feat/283-admin-tables`) built, with device checks rounds 1 to 3 and four fix rounds
 - **Phase:** 7 - Hardening
 - **Depends on:** #111, #117, #77, #32, #37
 
@@ -199,36 +199,67 @@ Slice 3 (D-283-20 to D-283-27). The code cites D-283-21 to D-283-23.
   at every width from lg (a deviation from the plan the reviewer endorsed). Keeps D-30-2.
   _Why:_ the panel is the planner's pattern (D-283-18), the link is what a phone has.
 - **D-283-24 · The `list-table` variant is a table from lg once its box is 50rem.**
-  Beside `tabular` (36rem) and `wide-table` (46rem, D-283-14). Verdana with letter-spacing
-  needed at most 45.2rem, so 50rem leaves room; under it, 24px text at 1024px included, the
-  rows keep their cards. Sticky heads sit below the pinned sync bar as in D-283-14.
+  Beside `tabular` (36rem) and `wide-table` (46rem, D-283-14). Measured minimums (the
+  comment in `globals.css`): Needs a return visit 39.9rem; Records with a long note 45.4rem
+  in the default font and 48.3rem in Verdana, the widest face tried, at every size from 16
+  to 24px. So the worst case leaves 1.7rem under 50rem (an earlier 45.2rem figure was
+  measured before the Member cell's minimum width, D-283-27). Under it, 24px text at 1024px
+  included, the rows keep their cards. Sticky heads sit below the pinned sync bar as in
+  D-283-14.
 - **D-283-25 · Shared `SortHeader` (`src/components/ui/sort-header.tsx`).** Headers are
   44px targets with `aria-sort`; a second press on Door or Interest in Records returns to
   the default order.
 - **D-283-26 · Focus when a panel change drops its opener** (a row leaves while its panel
   is open) goes to the search field (`#records-search`, `#history-q`); Needs a return
   visit already did. Extends D-90-9.
-- **D-283-27 · Choices made in the device fix round** (builder's choices; the owner can
-  override): All records' door button names itself with an sr-only "History for" before
-  the visible door and name, not an `aria-label`, so the name is read and label-in-name
-  holds; a team chip of 14 characters or fewer stays whole from the `list-table` breakpoint
-  and a longer one may break inside (`ONE_LINE_AT_MOST`, `visit-byline.tsx`); "Add to
-  list" wraps on phones and stays on one line in the table; the interest chip dims with
-  its card on press (`group-has-[a:active]`, refines D-111-11); Records' Amend is stretched
-  over the row with an `::after` that does not cover its text, the focus ring showing
-  through it; Records now draws real 1px row dividers (dev drew none, a `last:` bug).
+- **D-283-27 · Choices made in the device fix rounds** (the owner can override those
+  marked): All records' door button names itself with an sr-only "History for" before the
+  visible door and name, not an `aria-label`, so the name is read and label-in-name holds;
+  the table doors of Needs a return visit and Records keep an `aria-label` with " · "
+  against a visible ",", which WCAG 2.5.3 allows (punctuation may differ). A team chip
+  (`TeamChip`, `visit-byline.tsx`) wraps anywhere at every width; the earlier 14-character
+  cutoff (`ONE_LINE_AT_MOST`) is gone. In Records' table band the Member cell has
+  `list-table:min-w-32` (8rem), so a long note cannot squeeze a chip's words apart
+  (orchestrator's choice, measured by the device check; owner can override). "Add to list"
+  wraps on phones and stays on one line in the table. The interest chip dims with its card
+  on press through the `press-dim-with-row` utility (`globals.css`; refines D-111-11): its
+  cell is `pointer-events-none`, so a press on the dimmed chip still reaches the card's
+  link, and it eases back on release over `--press-release` with `--ease-out-soft`.
+  Records' Amend is stretched over the row with an `::after` that does not cover its text,
+  the focus ring showing through it; Records now draws real 1px row dividers (dev drew
+  none, a `last:` bug). _Why:_ round 2 found the chip's dim swallowed the tap
+  (`group-has-[a:active]`) and a 60-character team name with no spaces widened the table
+  into a sideways scroll; round 3 found the blanket `wrap-anywhere` split ordinary words.
 
 ## Evidence
 
-Slice 3: device check round 1 (`scratchpad/board/verify-283s3-r1.md`): full native E2E 247
-passed, 42 skipped, 0 failed; sorting right on server and device across Show more, reload
-and Back; no sideways scroll at 1280, at 1024 with a 17px scrollbar or on the iPad, in the
-default font, Verdana and Verdana with letter-spacing; sticky heads flush; members get 403
-and Not found; offline queue stored each visit once. Fix round 2: `npm test` 285 files, 4908
-tests; targeted native E2E (wide-screens, large-text, attention-filters, old-search-link) on
-five projects 81 passed; without the sr-only span 4 consolidated-history tests fail. Device
-check round 2 is not recorded yet. Five of the slice's commits are unsigned (the 1Password
-failure, owner OK); the PR squashes.
+Slice 3:
+
+- Device check round 1 (`scratchpad/board/verify-283s3-r1.md`): full native E2E 247
+  passed, 42 skipped, 0 failed; sorting right on server and device across Show more,
+  reload and Back; no sideways scroll at 1280, at 1024 with a 17px scrollbar or on the
+  iPad, in the default font, Verdana and Verdana with letter-spacing; sticky heads flush;
+  members get 403 and Not found; offline queue stored each visit once.
+- Fix round 2: `npm test` 285 files, 4908 tests; targeted native E2E on five projects 81
+  passed; without the sr-only span 4 consolidated-history tests fail.
+- Device check round 2 (`-r2.md`, at ea77308) failed with two should-fix: a tap on the
+  interest chip did nothing, and a 60-character team name with no spaces widened Records
+  into a sideways scroll (134px at 1024/16px).
+- Fix round 3 (a03f0dd) made the chip's cell `pointer-events-none` and let the team chip
+  wrap anywhere. Dev 2ec570c was merged (6098662) and #305 cherry-picked (65e7172,
+  f8d08dc). Device check round 3 (`-r3.md`, at f8d08dc) found one small should-fix: the
+  blanket wrap split ordinary words beside a long note; its measured fix was the 8rem
+  Member minimum.
+- Fix round 4 (827fb0a) applied it. The class-only tests became E2E checks:
+  `e2e/attention-filters.spec.ts` (a press on a card's interest chip lands on
+  `/households/<id>`; fails without `pointer-events-none`) and `e2e/wide-screens.spec.ts`
+  (no word of a "Team: Sunrise" chip splits beside a long note; fails without the
+  min-width). Dev 3dbf9ff was then merged (a0dd718).
+- Gates after the last merge: lint, typecheck and format clean; `npm test` 288 files, 4972
+  tests; coverage 344 files, 6410 tests. Native Playwright on 827fb0a (attention-filters,
+  wide-screens, large-text) on five projects: 79 passed, 0 failed.
+- Five of the slice's commits are unsigned (the 1Password failure, owner OK); the PR
+  squashes.
 
 Slice 2 (fix round 3, d3bf879): coverage thresholds met; native E2E on five projects 232
 passed, 35 project skips. Device checks rounds 1 and 2 (`scratchpad/board/verify-283s2-r1.md`,
@@ -296,4 +327,4 @@ D-111-11, D-90-9.
 ## Open questions
 
 Owner question A is answered (D-283-20). Choices the owner can override: D-283-17's "Tick
-shown" and Show all resetting the sort (slice 2); D-283-27's 14-character team chip cutoff.
+shown" and Show all resetting the sort (slice 2); D-283-27's 8rem Member minimum (orchestrator's choice).
