@@ -203,6 +203,40 @@ describe("OwnHistoryScreen", () => {
     expect(button).toHaveFocus();
   });
 
+  /* On the last page the button is replaced by a line, which takes focus and
+     does not scroll: the sessions just read sit above it (#300, D-300-8). */
+  it("ends on 'No earlier sessions.' where Show earlier sessions was, with no scroll", async () => {
+    const user = userEvent.setup();
+    const first = Array.from({ length: 20 }, (_, index) =>
+      summary(`s${String(index)}`, `Outing ${String(index)}`),
+    );
+    serve(sessionPage(first, 21));
+    render(<OwnHistoryScreen />);
+    await screen.findByText("Outing 0");
+    let finish: (value: unknown) => void = () => undefined;
+    apiFetch.mockImplementation((path: string) =>
+      path.startsWith("/follow-ups")
+        ? Promise.resolve(notePage([]))
+        : new Promise((resolve) => {
+            finish = resolve;
+          }),
+    );
+    const scrolled = vi
+      .spyOn(Element.prototype, "scrollIntoView")
+      .mockImplementation(() => undefined);
+    await pressByKey(user, screen.getByRole("button", { name: "Show earlier sessions" }));
+    await focusDropped();
+
+    finish(sessionPage([summary("s20", "Outing 20")], 21));
+    const end = await screen.findByText("No earlier sessions.");
+    await waitFor(() => {
+      expect(end).toHaveFocus();
+    });
+    expect(screen.queryByRole("button", { name: /earlier sessions/ })).not.toBeInTheDocument();
+    expect(scrolled).not.toHaveBeenCalled();
+    scrolled.mockRestore();
+  });
+
   it("asks for the next page by how much is already shown", async () => {
     const user = userEvent.setup();
     serve(sessionPage([summary("s1", "June outing")], 2));
@@ -446,6 +480,40 @@ describe("Me or My team", () => {
     await screen.findByText("#05-124");
     expect(button).toBeEnabled();
     expect(button).toHaveFocus();
+  });
+
+  it("ends on 'No earlier records.' where Show earlier records was, with no scroll", async () => {
+    const user = userEvent.setup();
+    searchParams.value = new URLSearchParams("view=team");
+    once(
+      recordPage(
+        Array.from({ length: 20 }, (_, index) => record(`#05-${String(100 + index)}`)),
+        21,
+      ),
+    );
+    render(<OwnHistoryScreen />);
+    const button = await screen.findByRole("button", { name: "Show earlier records" });
+    let finish: (value: unknown) => void = () => undefined;
+    queue.push(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const scrolled = vi
+      .spyOn(Element.prototype, "scrollIntoView")
+      .mockImplementation(() => undefined);
+    await pressByKey(user, button);
+    await focusDropped();
+
+    finish(recordPage([record("#05-999")], 21));
+    const end = await screen.findByText("No earlier records.");
+    await waitFor(() => {
+      expect(end).toHaveFocus();
+    });
+    expect(screen.queryByRole("button", { name: "Show earlier records" })).not.toBeInTheDocument();
+    expect(scrolled).not.toHaveBeenCalled();
+    scrolled.mockRestore();
   });
 
   it("appends earlier records", async () => {
