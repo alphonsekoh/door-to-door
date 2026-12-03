@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApprovalRequests } from "@/components/admin/approval-requests";
@@ -7,6 +7,7 @@ import { ApiRequestError } from "@/lib/api-client";
 import type * as ApiClientModule from "@/lib/api-client";
 import { formatDay } from "@/lib/history/dates";
 import { approvalCount } from "@/lib/session/approval-count";
+import { focusDropped, pressByKey } from "../../../test/focus-dropped";
 import { nextFrame } from "../../../test/next-frame";
 
 const { apiFetch } = vi.hoisted(() => ({ apiFetch: vi.fn() }));
@@ -197,7 +198,9 @@ describe("ApprovalRequests, waiting for approval (#249)", () => {
     await waitFor(() => {
       expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     });
-    expect(screen.queryByRole("heading")).not.toBeInTheDocument();
+    // The section that empties stays for the sentence that says what happened.
+    expect(screen.getByRole("heading", { name: "Waiting for approval (0)" })).toBeInTheDocument();
+    expect(await screen.findByText("Rejected. They are under Not approved.")).toBeInTheDocument();
   });
 
   it("says a failed change in its row, in view, and gives focus back, reading nothing again", async () => {
@@ -381,5 +384,164 @@ describe("ApprovalRequests, to their page (#279)", () => {
       "href",
       "/admin/team/quinn",
     );
+  });
+});
+
+/* A person who leaves the list after a change made from their row is replaced,
+   where they were, by a sentence that takes focus (#300). */
+describe("a person who leaves the list (#300)", () => {
+  const SAM = person("sam", "Sam");
+
+  /* The change is held; the re-read after it sees `after`. */
+  function serveChange(before: User[], after: User[], approval: "pending" | "blocked" = "pending") {
+    const change = {
+      /* The change is answered. */
+      release: () => undefined as void,
+      /* Then the list is read again, a moment later as a network does. */
+      reread: () => Promise.resolve(),
+    };
+    let changed = false;
+    apiFetch.mockImplementation((path: string, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        return new Promise((resolve) => {
+          change.release = () => {
+            changed = true;
+            resolve({});
+          };
+        });
+      }
+      const asked = new URLSearchParams(path.split("?")[1]).get("approval");
+      if (asked !== approval) return Promise.resolve(page([]));
+      if (!changed) return Promise.resolve(page(before));
+      return new Promise((resolve) => {
+        change.reread = async () => {
+          resolve(page(after));
+          await nextFrame();
+        };
+      });
+    });
+    return change;
+  }
+
+  const between = (line: HTMLElement, before: string, after: string | null) => {
+    const item = line.closest("li");
+    expect(item?.previousElementSibling).toHaveTextContent(before);
+    if (after === null) expect(item?.nextElementSibling).toBeNull();
+    else expect(item?.nextElementSibling).toHaveTextContent(after);
+  };
+
+  it("Approve ends on its sentence in the person's place", async () => {
+    const user = userEvent.setup();
+    const change = serveChange([PAT, QUINN, SAM], [PAT, SAM]);
+    render(<ApprovalRequests approval="pending" version={0} onChanged={vi.fn()} />);
+    await screen.findByText("Pat");
+    await pressByKey(user, screen.getByRole("button", { name: "Approve quinn@gmail.com" }));
+    await focusDropped();
+
+    change.release();
+    await waitFor(() => {
+      expect(apiFetch.mock.calls.length).toBeGreaterThan(2);
+    });
+    await change.reread();
+    const line = await screen.findByText("Approved. They can use the app now.");
+    expect(line).toHaveFocus();
+    expect(line).toHaveAttribute("role", "status");
+    between(line, "Pat", "Sam");
+
+    await user.keyboard("{Enter}");
+    expect(apiFetch.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1);
+    await user.tab();
+    expect(screen.getByRole("link", { name: "Sam" })).toHaveFocus();
+  });
+
+  it("keeps the section, with its count, for the sentence when the last person goes", async () => {
+    const user = userEvent.setup();
+    const change = serveChange([PAT], []);
+    render(<ApprovalRequests approval="pending" version={0} onChanged={vi.fn()} />);
+    await screen.findByText("Pat");
+    await pressByKey(user, screen.getByRole("button", { name: "Approve Pat (pat@gmail.com)" }));
+    await focusDropped();
+    change.release();
+    await waitFor(() => {
+      expect(apiFetch.mock.calls.length).toBeGreaterThan(2);
+    });
+    await change.reread();
+
+    const line = await screen.findByText("Approved. They can use the app now.");
+    expect(line).toHaveFocus();
+    expect(screen.getByRole("heading", { name: "Waiting for approval (0)" })).toBeInTheDocument();
+  });
+
+  it("Reject, once confirmed, ends on its sentence in the person's place", async () => {
+    const user = userEvent.setup();
+    const change = serveChange([PAT, QUINN, SAM], [PAT, QUINN]);
+    render(<ApprovalRequests approval="pending" version={0} onChanged={vi.fn()} />);
+    await screen.findByText("Pat");
+    await pressByKey(user, screen.getByRole("button", { name: "Reject Sam (sam@gmail.com)" }));
+    await user.click(
+      within(screen.getByRole("alertdialog")).getByRole("button", { name: "Reject" }),
+    );
+    change.release();
+    await waitFor(() => {
+      expect(apiFetch.mock.calls.length).toBeGreaterThan(2);
+    });
+    await change.reread();
+
+    const line = await screen.findByText("Rejected. They are under Not approved.");
+    await waitFor(() => {
+      expect(line).toHaveFocus();
+    });
+    between(line, "No name given", null);
+  });
+
+  it("Unblock ends on its sentence in the person's place", async () => {
+    const user = userEvent.setup();
+    const change = serveChange([ROB], [], "blocked");
+    render(<ApprovalRequests approval="blocked" version={0} onChanged={vi.fn()} />);
+    await screen.findByText("Rob");
+    await pressByKey(user, screen.getByRole("button", { name: "Unblock Rob (rob@gmail.com)" }));
+    await focusDropped();
+    change.release();
+    await waitFor(() => {
+      expect(apiFetch.mock.calls.length).toBeGreaterThan(2);
+    });
+    await change.reread();
+
+    const line = await screen.findByText("Unblocked. They are waiting for approval.");
+    expect(line).toHaveFocus();
+    expect(screen.getByRole("heading", { name: "Not approved (0)" })).toBeInTheDocument();
+  });
+
+  it("moves nothing after a tap, and draws the sentence in place", async () => {
+    const change = serveChange([PAT, QUINN, SAM], [PAT, SAM]);
+    render(<ApprovalRequests approval="pending" version={0} onChanged={vi.fn()} />);
+    await screen.findByText("Pat");
+    fireEvent.click(screen.getByRole("button", { name: "Approve quinn@gmail.com" }));
+    change.release();
+    await waitFor(() => {
+      expect(apiFetch.mock.calls.length).toBeGreaterThan(2);
+    });
+    await change.reread();
+
+    const line = await screen.findByText("Approved. They can use the app now.");
+    between(line, "Pat", "Sam");
+    expect(line).not.toHaveFocus();
+  });
+
+  it("goes at the next change", async () => {
+    const user = userEvent.setup();
+    const change = serveChange([PAT, QUINN, SAM], [PAT, SAM]);
+    render(<ApprovalRequests approval="pending" version={0} onChanged={vi.fn()} />);
+    await screen.findByText("Pat");
+    await pressByKey(user, screen.getByRole("button", { name: "Approve quinn@gmail.com" }));
+    change.release();
+    await waitFor(() => {
+      expect(apiFetch.mock.calls.length).toBeGreaterThan(2);
+    });
+    await change.reread();
+    await screen.findByText("Approved. They can use the app now.");
+
+    fireEvent.click(screen.getByRole("button", { name: "Reject Sam (sam@gmail.com)" }));
+    expect(screen.queryByText("Approved. They can use the app now.")).not.toBeInTheDocument();
   });
 });
