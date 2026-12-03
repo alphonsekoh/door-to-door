@@ -16,6 +16,7 @@ function Attempt({
   leaves = false,
   stillDisabled = false,
   noSentence = false,
+  noScroll = false,
   onDrawn = () => undefined,
 }: {
   attempt: () => Promise<boolean>;
@@ -27,6 +28,8 @@ function Attempt({
   stillDisabled?: boolean;
   /* The fallback is never drawn. */
   noSentence?: boolean;
+  /* An end line takes focus where it is: the rows above it were just read. */
+  noScroll?: boolean;
   onDrawn?: (focused: Element | null) => void;
 }) {
   const { notePress, giveBack } = usePressFocus();
@@ -46,7 +49,7 @@ function Attempt({
     setBusy(false);
     if (answer) setAccepted(true);
     else setFailed(true);
-    giveBack(sentence);
+    giveBack(sentence, noScroll ? { scroll: false } : {});
   }
 
   return (
@@ -308,6 +311,26 @@ describe("usePressFocus", () => {
       expect(focused).toHaveBeenCalledWith({ preventScroll: true });
       expect(scrolled).toHaveBeenCalledExactlyOnceWith({ block: "nearest" });
       expect(scrolled.mock.contexts).toEqual([sentence]);
+      scrolled.mockRestore();
+    });
+
+    it("takes it to the fallback with no scroll when asked for none (D-300-8)", async () => {
+      const { attempt, answer } = held();
+      const user = userEvent.setup();
+      const scrolled = vi
+        .spyOn(Element.prototype, "scrollIntoView")
+        .mockImplementation(() => undefined);
+      render(<Attempt attempt={attempt} leaves noScroll />);
+
+      const accept = await acceptedAfterADrop(() => user.click(go()), answer);
+      focused.mockClear();
+      await accept();
+
+      const sentence = screen.getByText("Done.");
+      expect(sentence).toHaveFocus();
+      expect(focused).toHaveBeenCalledWith({ preventScroll: true });
+      expect(scrolled).not.toHaveBeenCalled();
+
       scrolled.mockRestore();
     });
 

@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import { useRef, useState } from "react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { ConfirmDialog } from "@/components/ui/sheet";
@@ -43,6 +44,36 @@ describe("ConfirmDialog", () => {
   it("opens on the way out, not on the button that takes something away", () => {
     render(<ConfirmDialog {...props} onConfirm={vi.fn()} onCancel={vi.fn()} />);
     expect(screen.getByRole("button", { name: "Keep as it is" })).toHaveFocus();
+  });
+
+  it("hands focus to the line it names, not what opened it, as it closes (D-300-6)", async () => {
+    function Page() {
+      const [open, setOpen] = useState(false);
+      const line = useRef<HTMLParagraphElement>(null);
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>
+            Open
+          </button>
+          <p ref={line} tabIndex={-1}>
+            Done.
+          </p>
+          {open ? (
+            <ConfirmDialog
+              {...props}
+              returnFocus={line}
+              onConfirm={() => setOpen(false)}
+              onCancel={() => setOpen(false)}
+            />
+          ) : null}
+        </>
+      );
+    }
+    const user = userEvent.setup();
+    render(<Page />);
+    await user.click(screen.getByRole("button", { name: "Open" }));
+    await user.click(screen.getByRole("button", { name: "End session" }));
+    expect(screen.getByText("Done.")).toHaveFocus();
   });
 
   it("backs out on Escape and keeps Tab inside", async () => {
