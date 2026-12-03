@@ -120,6 +120,29 @@ describe("SyncProvider", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
+  it("purges what the phone may no longer hold at start, signed in or not (#279)", () => {
+    const purge = vi.fn(() => Promise.resolve());
+    usePathname.mockReturnValue("/sign-in");
+    useRole.mockReturnValue({ userId: undefined });
+    const view = render(
+      <SyncProvider openQueue={() => Promise.resolve(null)} purge={purge}>
+        <Probe />
+      </SyncProvider>,
+    );
+    expect(text("active")).toBe("off");
+    expect(purge).toHaveBeenCalledOnce();
+
+    // Once per page load: a rerender, or someone signing in, does not purge again.
+    useRole.mockReturnValue({ userId: "ann" });
+    usePathname.mockReturnValue("/blocks/b1");
+    view.rerender(
+      <SyncProvider openQueue={() => Promise.resolve(null)} purge={purge}>
+        <Probe />
+      </SyncProvider>,
+    );
+    expect(purge).toHaveBeenCalledOnce();
+  });
+
   it("is off on a public page", () => {
     usePathname.mockReturnValue("/sign-in");
     mount();
@@ -329,6 +352,27 @@ describe("SyncProvider", () => {
       </SyncProvider>,
     );
     expect(text("owner")).toBe("none");
+  });
+
+  it("keeps the member through a visit to the privacy policy", async () => {
+    const { view, open, send } = mount();
+    await waitFor(() => {
+      expect(text("active")).toBe("on");
+    });
+    as(undefined);
+    usePathname.mockReturnValue("/privacy");
+    view.rerender(
+      <SyncProvider openQueue={open} send={send}>
+        <Probe />
+      </SyncProvider>,
+    );
+    usePathname.mockReturnValue("/account");
+    view.rerender(
+      <SyncProvider openQueue={open} send={send}>
+        <Probe />
+      </SyncProvider>,
+    );
+    expect(text("active")).toBe("on");
   });
 
   it("switches to the new member's records when someone else signs in", async () => {

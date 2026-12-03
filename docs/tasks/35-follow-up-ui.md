@@ -53,7 +53,7 @@ recording form before knocking; overdue widget for admins.
 - **D-35-10 · A note can be added from the unit header, a visit row (anchored), or right
   after an online save on the recording form (anchored to the saved visit).** _Why:_ the
   server can only anchor to a visit it has stored (D-22-3). _Refined by D-117-26:_ the
-  action is worded by role, and only what the household allows is offered.
+  action is worded by role, and only what the household allows is offered. _Refined by D-289-13, D-289-30:_ a member is offered no Suggest after a Declined save or under a Declined visit.
 - **D-35-11 · The admin overdue card sits on `/admin/sessions` and reuses
   `GET /follow-ups?outstanding=true&dueBefore=…&limit=5`; no new endpoint.** Hidden at
   zero; a failed load never blocks the outings list. _Why:_ no dashboard exists; that is

@@ -1,4 +1,5 @@
 import type { HistoryEntry, InterestLevel } from "@/generated/types.gen";
+import { INTEREST_OUTCOMES } from "@/lib/visits/outcome-only";
 import { matchesHouseholdSearch } from "@/lib/households/search";
 import type { Sort, SortDirection } from "@/lib/tables/sort";
 import { displayName } from "@/lib/teams/team-ui";
@@ -58,7 +59,7 @@ export const EMPTY_FILTERS: RecordFilters = {
 
 const SORT_KEYS = Object.keys(FIRST_RECORD_DIRECTION) as RecordSortKey[];
 
-const LEVELS: InterestLevel[] = ["low", "medium", "high", "no_response"];
+const LEVELS = INTEREST_OUTCOMES.map((outcome) => outcome.value);
 
 function asInterestLevel(value: string | null): InterestLevel | "" {
   return LEVELS.find((level) => level === value) ?? "";
@@ -143,7 +144,10 @@ export function hasAnyFilter(filters: RecordFilters): boolean {
   );
 }
 
-const RANK: Record<InterestLevel, number> = { no_response: 0, low: 1, medium: 2, high: 3 };
+/* From the one best-first list, so a new outcome cannot be left unranked. */
+const RANK = Object.fromEntries(
+  INTEREST_OUTCOMES.map((outcome, index) => [outcome.value, INTEREST_OUTCOMES.length - 1 - index]),
+) as Record<InterestLevel, number>;
 
 const numeric = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
 

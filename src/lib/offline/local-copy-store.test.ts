@@ -2,7 +2,12 @@ import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import { openDB } from "idb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { LOCAL_COPY_TTL_MS, type LocalCopy, type LocalThread } from "@/lib/offline/local-copy";
+import {
+  LOCAL_COPY_TTL_MS,
+  type LocalBlock,
+  type LocalCopy,
+  type LocalThread,
+} from "@/lib/offline/local-copy";
 import {
   LOCAL_DATABASE_NAME,
   clearLocalCopy,
@@ -138,6 +143,21 @@ describe("the local copy on disk", () => {
     expect(loaded?.threads).toEqual([recent]);
     expect(loaded?.savedAt).toBe(NOW - 1000);
     expect(((await raw()) as LocalCopy).threads).toEqual([recent]);
+  });
+
+  it("drops a block past its own twelve hours, keeping the copy and the others", async () => {
+    const block = (id: string, savedAt: number): LocalBlock => ({
+      block: { id, name: "123", street: "Elm St", postalCode: null, createdAt: STAMP },
+      households: [],
+      savedAt,
+    });
+    const old = block("0190a000-0000-7000-8000-0000000000b1", NOW - LOCAL_COPY_TTL_MS - 1);
+    const recent = block("0190a000-0000-7000-8000-0000000000b2", NOW - 1000);
+    await updateLocalCopy(() => ({ ...copy(), savedAt: NOW - 1000, blocks: [old, recent] }));
+    const loaded = await loadLocalCopy(NOW);
+    expect(loaded?.blocks).toEqual([recent]);
+    expect(loaded?.savedAt).toBe(NOW - 1000);
+    expect(((await raw()) as LocalCopy).blocks).toEqual([recent]);
   });
 
   it("leaves a copy whose threads are all live as it was", async () => {

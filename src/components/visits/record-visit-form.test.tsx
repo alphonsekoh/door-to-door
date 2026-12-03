@@ -242,7 +242,7 @@ describe("the two-tap path", () => {
     expect(screen.getByRole("button", { name: "Add details" })).toBeInTheDocument();
   });
 
-  it("offers interest levels as four targets, not a dropdown", () => {
+  it("offers interest levels as five targets, not a dropdown", () => {
     render(
       <RecordVisitForm
         sessionId={null}
@@ -252,7 +252,7 @@ describe("the two-tap path", () => {
         onRecorded={vi.fn()}
       />,
     );
-    for (const label of ["No response", "Low", "Medium", "High"]) {
+    for (const label of ["No response", "Declined", "Low", "Medium", "High"]) {
       expect(screen.getByRole("radio", { name: label })).toBeInTheDocument();
     }
   });
@@ -2235,6 +2235,22 @@ describe("saving into the offline queue", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Saved #06-201 on this phone. Not sent.");
   });
 
+  it("says not kept, not saved, once the server refuses the record as erased", async () => {
+    const queue = withQueue();
+    const { view } = await fill();
+    await screen.findByRole("status");
+    queue.records = [
+      {
+        ...stored(draftFor("#06-201")),
+        state: "synced",
+        syncedAt: 1,
+        lastError: { code: "household_erased" },
+      },
+    ];
+    rerenderForm(view);
+    expect(screen.getByRole("status")).toHaveTextContent(/^Not kept #06-201\.$/);
+  });
+
   it("offers a follow-up once sent, anchored to the server's row", async () => {
     const queue = withQueue();
     const { user, view } = await fill();
@@ -3294,5 +3310,132 @@ describe("in a follow-up session", () => {
       expect(await screen.findByRole("status")).toHaveTextContent("Saved #05-124.");
       expect(postedVisits()).toHaveLength(1);
     });
+  });
+});
+
+describe("a visit nobody answered, or the person declined (#289)", () => {
+  const mount = () =>
+    render(
+      <RecordVisitForm
+        sessionId={null}
+        loadSession={noSession}
+        blockId={BLOCK}
+        known={[]}
+        onRecorded={vi.fn()}
+      />,
+    );
+  const caption = () => document.querySelector<HTMLElement>("p[aria-live='polite']");
+
+  it.each(["No response", "Declined"])(
+    "hides Add details and any open details once %s is picked, and says what is kept",
+    async (label) => {
+      const user = userEvent.setup();
+      mount();
+      // Mounted before it says anything, so a screen reader hears it arrive.
+      expect(caption()).toHaveTextContent("");
+      await user.click(screen.getByRole("button", { name: "Add details" }));
+      expect(screen.getByLabelText("Notes")).toBeInTheDocument();
+
+      await user.click(screen.getByRole("radio", { name: label }));
+      expect(screen.queryByRole("button", { name: /details/ })).toBeNull();
+      for (const field of ["Name", "Contact", "Religion", "Notes"]) {
+        expect(screen.queryByLabelText(field)).toBeNull();
+      }
+      expect(caption()).toHaveTextContent("Only the unit, the outcome and the date are saved.");
+      expect(caption()).not.toHaveTextContent("typed");
+    },
+  );
+
+  it("says typed details are not saved, and gives them back on an answered level", async () => {
+    const user = userEvent.setup();
+    mount();
+    await user.click(screen.getByRole("button", { name: "Add details" }));
+    await user.type(screen.getByLabelText("Name"), "Mr Lim");
+    await user.type(screen.getByLabelText("Notes"), "Asked us to leave");
+    await user.click(screen.getByRole("radio", { name: "Declined" }));
+    expect(caption()).toHaveTextContent(
+      "Only the unit, the outcome and the date are saved. The details you typed are not saved.",
+    );
+
+    await user.click(screen.getByRole("radio", { name: "Low" }));
+    expect(caption()).toHaveTextContent("");
+    expect(screen.getByLabelText("Name")).toHaveValue("Mr Lim");
+    expect(screen.getByLabelText("Notes")).toHaveValue("Asked us to leave");
+  });
+
+  it.each(["No response", "Declined"])(
+    "sends no notes and no identity for %s, whatever was typed first",
+    async (label) => {
+      const user = userEvent.setup();
+      mount();
+      await user.type(screen.getByLabelText("Unit number"), "#06-201");
+      await user.click(screen.getByRole("button", { name: "Add details" }));
+      await user.type(screen.getByLabelText("Name"), "Mr Lim");
+      await user.type(screen.getByLabelText("Contact"), "91234567");
+      await user.selectOptions(screen.getByLabelText("Religion"), "hindu");
+      await user.type(screen.getByLabelText("Notes"), "Asked us to leave");
+      await user.click(screen.getByRole("radio", { name: label }));
+      await user.click(screen.getByRole("button", { name: "Save and next" }));
+
+      await waitFor(() => {
+        expect(apiFetch).toHaveBeenCalledTimes(1);
+      });
+      expect(body()).toMatchObject({
+        description: "",
+        name: null,
+        contact: null,
+        religion: null,
+      });
+    },
+  );
+
+  it("clears what was typed when the visit is saved, so the next door starts empty", async () => {
+    const user = userEvent.setup();
+    mount();
+    await user.type(screen.getByLabelText("Unit number"), "#06-201");
+    await user.click(screen.getByRole("button", { name: "Add details" }));
+    await user.type(screen.getByLabelText("Notes"), "Asked us to leave");
+    await user.click(screen.getByRole("radio", { name: "Declined" }));
+    await user.click(screen.getByRole("button", { name: "Save and next" }));
+    await screen.findByRole("status");
+    await user.click(screen.getByRole("radio", { name: "Low" }));
+    await user.click(screen.getByRole("button", { name: "Add details" }));
+    expect(screen.getByLabelText("Notes")).toHaveValue("");
+  });
+
+  describe("the Saved line's offer", () => {
+    const save = async (label: string) => {
+      apiFetch.mockResolvedValueOnce({ id: "v-new", householdId: "h-new" });
+      const user = userEvent.setup();
+      mount();
+      await user.type(screen.getByLabelText("Unit number"), "#06-201");
+      await user.click(screen.getByRole("radio", { name: label }));
+      await user.click(screen.getByRole("button", { name: "Save and next" }));
+      return screen.findByRole("status");
+    };
+
+    it("offers a member no suggestion after Declined", async () => {
+      const status = await save("Declined");
+      expect(status).toHaveTextContent("Saved #06-201.");
+      expect(within(status).queryByRole("button")).toBeNull();
+    });
+
+    it("still offers a member a suggestion after No response", async () => {
+      const status = await save("No response");
+      expect(
+        await within(status).findByRole("button", { name: "Suggest a return visit" }),
+      ).toBeInTheDocument();
+    });
+
+    it.each(["Declined", "No response"])(
+      "keeps an admin's Add to follow-up list after %s",
+      async (label) => {
+        useRole.mockReturnValue({ userId: "a1", isAdmin: true });
+        const status = await save(label);
+        expect(
+          await within(status).findByRole("button", { name: "Add to follow-up list" }),
+        ).toBeInTheDocument();
+      },
+    );
   });
 });

@@ -11,6 +11,8 @@ import {
 import { FollowUpItem } from "@/components/follow-ups/follow-up-item";
 import { FollowUpSheet, type FollowUpSheetMode } from "@/components/follow-ups/follow-up-sheet";
 import { ThreadQueued, ThreadVisit } from "@/components/households/thread-entry";
+import { ContactLine } from "@/components/privacy/contact-line";
+import { PrivacyActions } from "@/components/privacy/privacy-actions";
 import { VisitByline } from "@/components/visits/visit-byline";
 import type { ActiveSession, FollowUp, HouseholdHistory, Visit } from "@/generated/types.gen";
 import { apiFetch } from "@/lib/api-client";
@@ -44,6 +46,7 @@ import { WholeWords } from "@/components/ui/unit-number";
 
 const INTEREST_LABEL: Record<string, string> = {
   no_response: "No response",
+  declined: "Declined",
   low: "Low",
   medium: "Medium",
   high: "High",
@@ -93,6 +96,17 @@ export type HistoryPanelHandle = {
   show: () => void;
 };
 
+/* Whether the unit holds anything a household could ask to have erased. */
+export function holdsData({ household, pagination, followUps }: HouseholdHistory): boolean {
+  return (
+    household.name !== null ||
+    household.contact !== null ||
+    household.religion !== null ||
+    pagination.total > 0 ||
+    followUps.length > 0
+  );
+}
+
 export function HouseholdHistoryPanel({
   history,
   active,
@@ -101,6 +115,7 @@ export function HouseholdHistoryPanel({
   atDoor = false,
   onSessionList = false,
   thread,
+  privacy = true,
   ref,
 }: {
   history: HouseholdHistory;
@@ -114,6 +129,8 @@ export function HouseholdHistoryPanel({
      be unknown: the offline shell's thread. Saving marks its owed notes done. */
   onSessionList?: boolean;
   thread?: Thread;
+  /* False where the form draws the privacy buttons itself, at its foot. */
+  privacy?: boolean;
   ref?: Ref<HistoryPanelHandle>;
 }) {
   const { household, followUps } = history;
@@ -266,9 +283,7 @@ export function HouseholdHistoryPanel({
       <p ref={firstLine} tabIndex={atDoor ? -1 : undefined} className="text-body font-semibold">
         {household.name ?? (history.answered ? "Name not known" : "Nobody has answered here yet")}
       </p>
-      {household.contact === null ? null : (
-        <p className="text-caption text-foreground-muted">{household.contact}</p>
-      )}
+      <ContactLine household={household} />
       {thread === undefined || household.religion === null ? null : (
         <p className="text-caption text-foreground-muted">
           Religion: {RELIGION_LABEL[household.religion]}
@@ -360,7 +375,11 @@ export function HouseholdHistoryPanel({
                 {entry.item.description === "" ? null : (
                   <p className="text-body text-foreground-muted">{entry.item.description}</p>
                 )}
-                {anchorVisits && anchorLabel !== null ? (
+                {/* A member is not offered a suggestion under someone who declined (D-289);
+                    an admin's stays, for a unit to return to on their own call. */}
+                {anchorVisits &&
+                anchorLabel !== null &&
+                (isAdmin || entry.item.interestLevel !== "declined") ? (
                   <button
                     type="button"
                     onClick={() => {
@@ -387,6 +406,15 @@ export function HouseholdHistoryPanel({
           )}
         </ol>
       )}
+
+      {privacy ? (
+        <PrivacyActions
+          household={household}
+          holdsData={holdsData(history)}
+          atDoor={atDoor}
+          onChanged={onChanged}
+        />
+      ) : null}
 
       <SheetPresence>
         {sheet === null ? null : (

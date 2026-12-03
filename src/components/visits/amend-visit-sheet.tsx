@@ -2,6 +2,7 @@
 
 import { useLayoutEffect, useRef, useState } from "react";
 import { InterestPicker } from "@/components/ui/interest-picker";
+import { OutcomeOnlyNote } from "@/components/visits/outcome-only-note";
 import { VisitByline } from "@/components/visits/visit-byline";
 import type { HouseholdSummary, InterestLevel, Religion, Visit } from "@/generated/types.gen";
 import { amendRoute, describeAmendFailure } from "@/lib/history/amend";
@@ -10,6 +11,7 @@ import { useRefusalFocus } from "@/lib/hooks/use-refusal-focus";
 import { useRole } from "@/lib/hooks/use-role";
 import { Sheet, SheetActions } from "@/components/ui/sheet";
 import { UnitNumber } from "@/components/ui/unit-number";
+import { isOutcomeOnly } from "@/lib/visits/outcome-only";
 
 const RELIGIONS: { value: Religion; label: string }[] = [
   { value: "buddhist", label: "Buddhist" },
@@ -43,10 +45,14 @@ type Draft = {
  * Identity fields are never sent as null: clearing a name is not something the
  * model allows, because a later visit that learns nothing must not erase what
  * an earlier one recorded.
+ *
+ * A visit left with an outcome only keeps no notes and updates no identity
+ * (D-289-5), so the level is all that is sent for it.
  */
 export function diffVisit(before: Draft, after: Draft): VisitChanges {
   const changes: VisitChanges = {};
   if (after.interestLevel !== before.interestLevel) changes.interestLevel = after.interestLevel;
+  if (isOutcomeOnly(after.interestLevel)) return changes;
   if (after.description !== before.description) changes.description = after.description;
 
   const name = after.name.trim();
@@ -111,6 +117,13 @@ export function AmendVisitSheet({ entry, teamIds = [], onClose, onSaved }: Props
   const route = visit === null ? null : amendRoute(visit, { userId, isAdmin, teamIds });
   const mayAmend = route !== null;
   const othersRecord = visit !== null && visit.member.id !== userId;
+
+  const outcomeOnly = isOutcomeOnly(draft.interestLevel);
+  const typedDetails =
+    draft.description !== original.description ||
+    draft.name !== original.name ||
+    draft.contact !== original.contact ||
+    draft.religion !== original.religion;
 
   /* Asked before a flick or a stray tap loses a correction. */
   const discard =
@@ -195,18 +208,28 @@ export function AmendVisitSheet({ entry, teamIds = [], onClose, onSaved }: Props
             />
           </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              setDetails((open) => !open);
-            }}
-            aria-expanded={details}
-            className="min-h-11 text-body font-medium btn-text"
-          >
-            {details ? "Hide details" : "Add details"}
-          </button>
+          <OutcomeOnlyNote
+            show={outcomeOnly}
+            typed={typedDetails}
+            removesNotes={
+              original.description !== "" && draft.interestLevel !== original.interestLevel
+            }
+          />
 
-          {details ? (
+          {outcomeOnly ? null : (
+            <button
+              type="button"
+              onClick={() => {
+                setDetails((open) => !open);
+              }}
+              aria-expanded={details}
+              className="min-h-11 text-body font-medium btn-text"
+            >
+              {details ? "Hide details" : "Add details"}
+            </button>
+          )}
+
+          {details && !outcomeOnly ? (
             <div className="space-y-4">
               <div>
                 <label htmlFor="amend-name" className="mb-1 block text-body font-medium">
@@ -260,20 +283,22 @@ export function AmendVisitSheet({ entry, teamIds = [], onClose, onSaved }: Props
             </div>
           ) : null}
 
-          <div>
-            <label htmlFor="amend-description" className="mb-1 block text-body font-medium">
-              Notes
-            </label>
-            <textarea
-              id="amend-description"
-              rows={3}
-              value={draft.description}
-              onChange={(event) => {
-                set("description", event.target.value);
-              }}
-              className="field py-2"
-            />
-          </div>
+          {outcomeOnly ? null : (
+            <div>
+              <label htmlFor="amend-description" className="mb-1 block text-body font-medium">
+                Notes
+              </label>
+              <textarea
+                id="amend-description"
+                rows={3}
+                value={draft.description}
+                onChange={(event) => {
+                  set("description", event.target.value);
+                }}
+                className="field py-2"
+              />
+            </div>
+          )}
 
           {/* Beside Save changes rather than atop the form, as on the record
               form: with the details open or the text large, the top is

@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  CRON_PATH,
   WAITING_PATH,
+  isCronPath,
   isApiPath,
+  isPrivacyPath,
   isPublicPath,
   isPwaPath,
   isWaitingPath,
@@ -14,6 +17,7 @@ describe("isPublicPath", () => {
     "/api/auth",
     "/api/auth/session",
     "/api/auth/callback/credentials",
+    "/privacy",
     "/offline",
     "/manifest.webmanifest",
     "/serwist/sw.js",
@@ -35,6 +39,7 @@ describe("isPublicPath", () => {
     expect(isPublicPath("/sign-in-secretly")).toBe(false);
     expect(isPublicPath("/api/authorise")).toBe(false);
     expect(isPublicPath("/offline-secrets")).toBe(false);
+    expect(isPublicPath("/privacy-x")).toBe(false);
     expect(isPublicPath("/serwistx")).toBe(false);
   });
 });
@@ -53,6 +58,14 @@ describe("the waiting page", () => {
   });
 });
 
+describe("isPrivacyPath", () => {
+  it("matches only the policy", () => {
+    expect(isPrivacyPath("/privacy")).toBe(true);
+    expect(isPrivacyPath("/sign-in")).toBe(false);
+    expect(isPrivacyPath("/privacy/x")).toBe(false);
+  });
+});
+
 describe("isPwaPath", () => {
   it.each(["/offline", "/manifest.webmanifest", "/serwist/sw.js", "/serwist/sw.js.map"])(
     "recognises %s, which the browser may fetch without cookies",
@@ -61,7 +74,7 @@ describe("isPwaPath", () => {
     },
   );
 
-  it.each(["/sign-in", "/api/auth/csrf", "/history", "/serwistx", "/offline-secrets"])(
+  it.each(["/sign-in", "/privacy", "/api/auth/csrf", "/history", "/serwistx", "/offline-secrets"])(
     "does not match %s",
     (path) => {
       expect(isPwaPath(path)).toBe(false);
@@ -127,5 +140,19 @@ describe("signInRedirect", () => {
 
   it("sends a search on the home screen to a bare sign-in", () => {
     expect(signInRedirect("/", "?q=Tan")).toBe("/sign-in");
+  });
+});
+
+describe("isCronPath", () => {
+  it("names the retention job's trigger and nothing near it", () => {
+    expect(CRON_PATH).toBe("/api/retention/run");
+    expect(isCronPath("/api/retention/run")).toBe(true);
+    expect(isCronPath("/api/retention/run/")).toBe(false);
+    expect(isCronPath("/api/retention")).toBe(false);
+    expect(isCronPath("/api/retention/runs")).toBe(false);
+  });
+
+  it("is not a public path: the proxy skips the session check for it, nothing more", () => {
+    expect(isPublicPath(CRON_PATH)).toBe(false);
   });
 });

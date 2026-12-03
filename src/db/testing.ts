@@ -20,7 +20,7 @@ export function createTestPool(): Pool {
 /* Removes all seeded and test data, respecting foreign key order. */
 export async function truncateAll(pool: Pool): Promise<void> {
   await pool.query(`
-    TRUNCATE follow_ups, visit_teammates, visits, session_team_members, session_teams,
+    TRUNCATE erasure_requests, retention_runs, follow_ups, visit_teammates, visits, session_team_members, session_teams,
              session_participants, session_households, households, session_blocks,
              outing_sessions,
              accounts, auth_sessions, verification_tokens, sign_ins, blocks, users
@@ -101,7 +101,11 @@ export function applyTestConfig(env: Record<string, string | undefined> = proces
   url.username = "";
   url.password = "";
   const path = join(dir, "config.yaml");
-  writeFileSync(path, `database:\n  url: ${JSON.stringify(url.toString())}\n`);
+  writeFileSync(
+    path,
+    `database:\n  url: ${JSON.stringify(url.toString())}\n` +
+      "privacy:\n  organisation: Test Operator\n  dpoEmail: dpo@example.com\n",
+  );
   env["CONFIG_PATH"] = path;
 }
 

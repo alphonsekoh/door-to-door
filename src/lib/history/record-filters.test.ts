@@ -91,7 +91,7 @@ describe("parseFilters", () => {
   });
 
   it("accepts every level the contract does know", () => {
-    for (const level of ["low", "medium", "high", "no_response"]) {
+    for (const level of ["low", "medium", "high", "no_response", "declined"]) {
       expect(parseFilters(new URLSearchParams(`interestLevel=${level}`)).interestLevel).toBe(level);
     }
   });
@@ -257,7 +257,7 @@ describe("sortRecords", () => {
       block?: string;
       street?: string;
       member?: string | null;
-      level?: "low" | "medium" | "high" | "no_response";
+      level?: "low" | "medium" | "high" | "declined" | "no_response";
       when?: string;
     } = {},
   ): HistoryEntry {
@@ -313,21 +313,24 @@ describe("sortRecords", () => {
     expect(sortRecords(rows, by("door", "descending")).at(0)?.household.unitNumber).toBe("#10-5");
   });
 
-  it("orders by interest, high above no answer", () => {
+  it("orders by interest, high above declined above no answer", () => {
     const rows = [
       at("#01", { level: "no_response" }),
       at("#02", { level: "high" }),
       at("#03", { level: "low" }),
       at("#04", { level: "medium" }),
+      at("#05", { level: "declined" }),
     ];
     expect(units(sortRecords(rows, by("interest", "descending")))).toEqual([
       "#02",
       "#04",
       "#03",
+      "#05",
       "#01",
     ]);
     expect(units(sortRecords(rows, by("interest", "ascending")))).toEqual([
       "#01",
+      "#05",
       "#03",
       "#04",
       "#02",

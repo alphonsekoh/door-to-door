@@ -8,6 +8,7 @@ import type {
 import {
   LOCAL_COPY_TTL_MS,
   copyExpired,
+  liveBlocks,
   liveThreads,
   noteThreads,
   withThreads,
@@ -178,6 +179,15 @@ describe("noteOuting", () => {
     const later = noteOuting(copyWithBlock(), ALICE, active(), NOW + 1_000);
     expect(later.blocks.map((b) => b.block.id)).toEqual([BLK_123]);
     expect(later.savedAt).toBe(NOW + 1_000);
+  });
+
+  it("drops a block 12 hours after its own read, though the copy was written since", () => {
+    const base = copyWithBlock();
+    const kept = noteOuting(base, ALICE, active(), NOW + LOCAL_COPY_TTL_MS);
+    expect(kept.blocks.map((b) => b.block.id)).toEqual([BLK_123]);
+    const later = noteOuting(kept, ALICE, active(), NOW + LOCAL_COPY_TTL_MS + 1);
+    expect(later.blocks).toEqual([]);
+    expect(later.savedAt).toBe(NOW + LOCAL_COPY_TTL_MS + 1);
   });
 
   it("drops a block opened earlier that is no longer on the outing", () => {
@@ -648,6 +658,14 @@ describe("readCopy, with threads", () => {
   it("reads back a copy that holds a thread", () => {
     const copy = must(noteThreads(listedCopy(), ALICE.id, TONIGHT, [history()], NOW));
     expect(readCopy(structuredClone(copy))).toEqual(copy);
+  });
+});
+
+describe("liveBlocks", () => {
+  it("keeps a block through exactly 12 hours from its own read, not a moment more", () => {
+    const blocks = copyWithBlock().blocks;
+    expect(liveBlocks(blocks, NOW + LOCAL_COPY_TTL_MS)).toEqual(blocks);
+    expect(liveBlocks(blocks, NOW + LOCAL_COPY_TTL_MS + 1)).toEqual([]);
   });
 });
 

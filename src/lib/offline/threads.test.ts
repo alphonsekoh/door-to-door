@@ -121,6 +121,16 @@ describe("queuedInThread", () => {
     expect(queuedInThread([a], BLOCK_ID, "#05-01", new Set(["a"]), 0)).toEqual([]);
   });
 
+  it("leaves out the stub of a record the server refused as erased", () => {
+    const stub = queuedRecord("#05-01", {
+      id: "a",
+      state: "synced",
+      syncedAt: 900,
+      lastError: { code: "household_erased" },
+    });
+    expect(queuedInThread([stub], BLOCK_ID, "#05-01", none, 0)).toEqual([]);
+  });
+
   it("keeps a sent record only when it was sent after the thread was read", () => {
     const sent = queuedRecord("#05-01", { id: "a", state: "synced", syncedAt: 500 });
     expect(queuedInThread([sent], BLOCK_ID, "#05-01", none, 499)).toEqual([sent]);

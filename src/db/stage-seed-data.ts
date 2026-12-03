@@ -1,5 +1,6 @@
 import type { FollowUpStatus, InterestLevel, Religion, SessionKind } from "@/db/schema";
 import { uuidv7 } from "@/lib/uuid";
+import { isOutcomeOnly } from "@/lib/visits/outcome-only";
 
 /*
  * A year of a busy team's records, for the stage stack only (#244): enough
@@ -232,7 +233,9 @@ const TITLES = ["Mr", "Mrs", "Ms", "Mdm"] as const;
 const RELIGIONS = ["buddhist", "christian", "hindu", "freethinker", "others"] as const;
 
 const DESCRIPTIONS = {
-  no_response: ["", "", "No answer.", "Gate locked, lights off.", "Dog barking, nobody came."],
+  /* An outcome only keeps no notes (D-289). */
+  no_response: [""],
+  declined: [""],
   low: [
     "Polite but not interested.",
     "Busy, said no thanks.",
@@ -271,8 +274,9 @@ const REMOVE_REASONS = [
 /* Most doors do not open; a few say yes. */
 function interestFor(roll: number): InterestLevel {
   if (roll < 0.45) return "no_response";
-  if (roll < 0.7) return "low";
-  if (roll < 0.88) return "medium";
+  if (roll < 0.52) return "declined";
+  if (roll < 0.74) return "low";
+  if (roll < 0.9) return "medium";
   return "high";
 }
 
@@ -616,7 +620,8 @@ export function generateStageData({
   for (const unit of units) {
     const knocked = visitsAt.get(unit.id);
     if (knocked === undefined) continue;
-    const answered = knocked.some((visit) => visit.interestLevel !== "no_response");
+    /* Identity is learnt from a talk: a declined or unanswered door gives none. */
+    const answered = knocked.some((visit) => !isOutcomeOnly(visit.interestLevel));
     const times = knocked.map((visit) => visit.createdAt);
     data.households.push({
       id: unit.id,

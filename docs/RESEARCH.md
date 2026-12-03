@@ -3372,6 +3372,27 @@ false`) on that date.
   re-run by the docs step. Real iPhone IndexedDB timing was not measured.
 - **Used by:** D-275-5, D-275-6, D-275-7
 
+### R-260 · Where the data is processed, and Neon's restore window (UNVERIFIED)
+
+- **Finding:** Neon is in ap-southeast-1 (Singapore) and the functions run in `sin1`
+  (ARCHITECTURE, Production database). Vercel is a US company whose network and logs may
+  process requests elsewhere. Neon's restore history window is not verified: 1 day is a
+  placeholder the owner is confirming in the Neon console. Vercel's log retention for the
+  plan in use is also unverified; the policy's 30-day log period rests on it (#279).
+- **Source:** owner ruling 2026-11-23; Neon console (pending).
+- **Used by:** D-273-5, D-273-6
+
+### R-261 · Vercel Cron: a daily GET with a bearer secret, UTC, allowed on Hobby (as cited in the #279 plan; not re-verified)
+
+- **Finding:** Vercel Cron calls a path in `vercel.json` with a `GET` once a schedule is
+  due, in UTC, and sends `Authorization: Bearer $CRON_SECRET` when that variable is set in
+  the project; a Hobby project may run a cron once a day. A function's `maxDuration` caps a
+  run, so the job is capped at 200 households and 200 accounts and sets `more`. Neon's
+  transaction-mode pooler does not hold session advisory locks (R-258, D-250), hence the
+  lease row.
+- **Source:** the planner's reading of Vercel's Cron Jobs documentation, 2026-11-25.
+- **Used by:** D-279-13, D-279-14, D-279-15
+
 ### R-262 · HSTS `includeSubDomains` scope and header handling, and what a CSP cannot stop
 
 - **Finding:** RFC 6797 applies `includeSubDomains` to the host that sent the header and
@@ -3384,6 +3405,17 @@ false`) on that date.
 - **Source:** RFC 6797 sections 6.1.2 and 8.1; the owner's 2026-12-01 ruling on #146
   (Vercel domain redirect from the apex to `www`). Read from the spec, not re-measured.
 - **Used by:** D-146-2, D-146-4
+
+### R-263 · PDPA duties the policy quotes: Do Not Call, breach notification, response times (as cited in #273; not independently re-verified)
+
+- **Finding:** Singapore's PDPA 2012 has a Do Not Call part (marketing messages to a
+  Singapore number need consent that can be evidenced, or a registry check); a notifiable
+  breach is assessed within 30 days and reported to the PDPC within 3 calendar days of
+  deciding it is notifiable. The policy's response times (30 days access and erasure, 10
+  business days to act on a withdrawal) are the owner's, not a statutory figure.
+- **Source:** issue #273's obligations list; the owner (2026-11-23). Not legal advice; the
+  owner is the compliance reviewer.
+- **Used by:** D-273-2, D-273-16, D-279-19
 
 ### R-265 · Safari 15.4 to 16.3 reads `:has()` but not range media queries
 

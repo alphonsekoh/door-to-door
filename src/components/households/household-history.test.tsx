@@ -314,6 +314,11 @@ describe("previous visits", () => {
     expect(screen.getByText("No response")).toBeInTheDocument();
   });
 
+  it("labels a declined visit as Declined", () => {
+    render(<Panel over={{ visits: [visit({ interestLevel: "declined", description: "" })] }} />);
+    expect(screen.getByText("Declined")).toBeInTheDocument();
+  });
+
   it("names who recorded it", () => {
     render(<Panel />);
     const list = screen.getByRole("list", { name: "Timeline" });
@@ -689,6 +694,35 @@ describe("acting on a note", () => {
       />,
     );
     expect(screen.queryByRole("button", { name: "Suggest a return visit" })).toBeNull();
+  });
+
+  it("offers a member no suggestion under a Declined visit, but one under No response", () => {
+    const { unmount } = render(
+      <Panel
+        anchorVisits
+        over={{ visits: [visit({ interestLevel: "declined", description: "" })] }}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Suggest a return visit" })).toBeNull();
+    unmount();
+    render(
+      <Panel
+        anchorVisits
+        over={{ visits: [visit({ interestLevel: "no_response", description: "" })] }}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Suggest a return visit" })).toBeInTheDocument();
+  });
+
+  it("keeps an admin's Add to follow-up list under a Declined visit", () => {
+    asViewer("admin", true);
+    render(
+      <Panel
+        anchorVisits
+        over={{ visits: [visit({ interestLevel: "declined", description: "" })] }}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Add to follow-up list" })).toBeInTheDocument();
   });
 
   it("does not offer anchoring unless asked", () => {
@@ -1095,5 +1129,59 @@ describe("older visits (#160)", () => {
       expect(shown()).toHaveLength(30);
     });
     expect(field).toHaveValue("#05-1234");
+  });
+});
+
+describe("when the unit's people ask for something (#279)", () => {
+  it("marks a contact that was withdrawn, beside the contact", () => {
+    render(
+      <Panel
+        over={{
+          household: {
+            ...history().household,
+            contactWithdrawnAt: "2026-03-15T10:00:00.000Z",
+          },
+        }}
+      />,
+    );
+    expect(screen.getByText("No calls or messages")).toBeVisible();
+  });
+
+  it("offers a member to pass on a request, and an admin on the page to erase", () => {
+    const { unmount } = render(<Panel />);
+    expect(
+      screen.getByRole("button", { name: "They asked us to delete their data" }),
+    ).toBeVisible();
+    unmount();
+
+    asViewer("admin", true);
+    render(<Panel />);
+    expect(screen.getByRole("button", { name: "Erase this unit's data…" })).toBeVisible();
+  });
+
+  it("reads the unit again once something was passed on", async () => {
+    const user = userEvent.setup();
+    const onChanged = vi.fn();
+    render(<Panel onChanged={onChanged} />);
+    await user.click(
+      screen.getByRole("button", { name: "Withdrew agreement to calls or messages" }),
+    );
+    await waitFor(() => {
+      expect(onChanged).toHaveBeenCalledOnce();
+    });
+  });
+
+  it("offers nothing for a unit erased and not visited since", () => {
+    render(
+      <Panel
+        over={{
+          household: { ...history().household, name: null, contact: null, religion: null },
+          visits: [],
+          answered: false,
+        }}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: /delete their data/ })).toBeNull();
+    expect(screen.getByText("Nobody has answered here yet")).toBeVisible();
   });
 });

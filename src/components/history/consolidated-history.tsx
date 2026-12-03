@@ -1,5 +1,6 @@
 "use client";
 
+import { INTEREST_OUTCOMES } from "@/lib/visits/outcome-only";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -48,13 +49,6 @@ const PAGE_SIZE = 100;
    quietly short. Eight pages hold the 2,000 records twenty of 100 did. */
 const EXPORT_PAGE_SIZE = 250;
 const EXPORT_MAX_PAGES = 8;
-
-const LEVELS: { value: InterestLevel; label: string }[] = [
-  { value: "high", label: "High" },
-  { value: "medium", label: "Medium" },
-  { value: "low", label: "Low" },
-  { value: "no_response", label: "No answer" },
-];
 
 const RELIGIONS: { value: Religion; label: string }[] = [
   { value: "buddhist", label: "Buddhist" },
@@ -410,7 +404,7 @@ export function ConsolidatedHistory() {
                 className="h-12 min-h-12 field"
               >
                 <option value="">Any interest</option>
-                {LEVELS.map((level) => (
+                {INTEREST_OUTCOMES.map((level) => (
                   <option key={level.value} value={level.value}>
                     {level.label}
                   </option>

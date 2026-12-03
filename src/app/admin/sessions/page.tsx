@@ -1,5 +1,6 @@
 import { AdminSessions } from "@/components/admin/admin-sessions";
 import { ApprovalCountCard } from "@/components/admin/approval-count-card";
+import { ErasureCountCard } from "@/components/admin/erasure-count-card";
 import { OverdueFollowUps } from "@/components/follow-ups/overdue-follow-ups";
 import { ReviewCountCard } from "@/components/follow-ups/review-count-card";
 import { PageHeader } from "@/components/ui/page-header";
@@ -19,6 +20,7 @@ export default async function AdminSessionsPage() {
         notices={
           <div className="space-y-3 empty:hidden lg:grid lg:grid-cols-3 lg:gap-3 lg:space-y-0">
             <ApprovalCountCard />
+            <ErasureCountCard />
             <ReviewCountCard />
             <OverdueFollowUps />
           </div>

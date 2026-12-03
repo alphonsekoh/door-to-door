@@ -13,14 +13,17 @@ import Link from "next/link";
 import { UnitNumber, WholeWords } from "@/components/ui/unit-number";
 import { DockedActions } from "@/components/ui/docked-actions";
 import { FollowUpSheet } from "@/components/follow-ups/follow-up-sheet";
+import { PrivacyActions } from "@/components/privacy/privacy-actions";
 import { PromoteButton } from "@/components/follow-ups/promote-button";
 import { UndoMarkedButton } from "@/components/follow-ups/undo-marked-button";
 import {
   type HistoryPanelHandle,
   HouseholdHistoryPanel,
+  holdsData,
   type Thread,
 } from "@/components/households/household-history";
 import { InterestPicker } from "@/components/ui/interest-picker";
+import { OutcomeOnlyNote } from "@/components/visits/outcome-only-note";
 import { NotSavedDialog } from "@/components/ui/not-saved-dialog";
 import { useSyncQueue } from "@/components/sync/sync-provider";
 import type {
@@ -54,6 +57,7 @@ import {
   historyLine,
 } from "@/lib/households/history-summary";
 import { useOnline } from "@/lib/hooks/use-online";
+import { isOutcomeOnly } from "@/lib/visits/outcome-only";
 import {
   type NotSaved,
   type NotSavedField,
@@ -75,6 +79,7 @@ import { newerThread, queuedInThread, threadAt } from "@/lib/offline/threads";
 import { type VisitFields, buildVisitRequest } from "@/lib/sync/enqueue";
 import { isEntryField } from "@/lib/whole-control";
 import { type OutingAnswer, askOutingWithin } from "@/lib/sync/outing";
+import { isErased } from "@/lib/sync/record";
 import type { QueuedVisit } from "@/lib/sync/types";
 import {
   type UnitFault,
@@ -132,6 +137,8 @@ type Saved = {
   visitId: string;
   householdId: string | null;
   unitNumber: string;
+  /* The outcome saved, which the Saved line's offer depends on. */
+  level: InterestLevel;
   /* What a note added after the save said, once one was. */
   noted: string | null;
   /* What the household offered before the form was cleared for the next
@@ -202,6 +209,8 @@ type Props = {
 function queuedStatus(unitNumber: string, record: QueuedVisit | undefined, sending: boolean) {
   const unit = <UnitNumber value={unitNumber} />;
   if (sending) return <>Sending {unit}…</>;
+  /* The server erased this unit before the record arrived (D-279). */
+  if (record !== undefined && isErased(record)) return <>Not kept {unit}.</>;
   /* One line at phone width, so the form below does not move when this
      changes; the bar above says what happens next. */
   if (record?.state === "held" || record?.state === "quarantined") {
@@ -456,6 +465,11 @@ export function RecordVisitForm({
     historyPanel.current?.show();
   };
   const blocked = refused ? blockedMessage(errors) : null;
+  /* What a no-answer or declined visit does not keep (D-289-6). Typed text
+     stays in state only, and comes back on an answered level. */
+  const outcomeOnly = interestLevel !== null && isOutcomeOnly(interestLevel);
+  const typedDetails =
+    [name, contact, description].some((value) => value.trim() !== "") || religion !== "";
 
   const dirty =
     unitNumber.trim() !== suggested ||
@@ -542,6 +556,7 @@ export function RecordVisitForm({
           visitId: record.id,
           householdId: null,
           unitNumber: unit,
+          level: interestLevel,
           noted: null,
           action,
           owed,
@@ -571,6 +586,7 @@ export function RecordVisitForm({
         visitId: visit.id,
         householdId: visit.householdId,
         unitNumber: unit,
+        level: interestLevel,
         noted: null,
         action,
         owed,
@@ -660,7 +676,8 @@ export function RecordVisitForm({
   /* Only what the household offered: a door already listed, or waiting for
      review, gets nothing a second note would be refused for, nor does a door
      on the follow-up session's list, which has its follow-up. */
-  const offer = saved?.noted === null ? offerLabel(saved.action, saved.onSessionList) : null;
+  const offer =
+    saved?.noted === null ? offerLabel(saved.action, saved.onSessionList, saved.level) : null;
   const offerFor = (current: Saved, label: string) =>
     current.action.kind === "promote" ? (
       <PromoteButton
@@ -941,6 +958,7 @@ export function RecordVisitForm({
           atDoor
           onSessionList
           thread={thread}
+          privacy={false}
           onChanged={refreshHistory}
         />
       )}
@@ -985,22 +1003,27 @@ export function RecordVisitForm({
         )}
       </div>
 
+      <OutcomeOnlyNote show={outcomeOnly} typed={typedDetails} />
+
       {/*
         Everything below is optional and hidden by default. A silent door needs
         none of it, and the two-tap path must not scroll past six empty fields.
+        None for a no-answer or declined visit, which keeps the outcome only.
       */}
-      <button
-        type="button"
-        onClick={() => {
-          setDetails((open) => !open);
-        }}
-        aria-expanded={details}
-        className="min-h-11 text-body font-medium btn-text"
-      >
-        {details ? "Hide details" : "Add details"}
-      </button>
+      {outcomeOnly ? null : (
+        <button
+          type="button"
+          onClick={() => {
+            setDetails((open) => !open);
+          }}
+          aria-expanded={details}
+          className="min-h-11 text-body font-medium btn-text"
+        >
+          {details ? "Hide details" : "Add details"}
+        </button>
+      )}
 
-      {details ? (
+      {details && !outcomeOnly ? (
         <div className="space-y-4">
           <div>
             <label htmlFor="name" className="mb-1 block text-body font-medium">
@@ -1079,6 +1102,19 @@ export function RecordVisitForm({
           key={history.household.id}
           history={history}
           active={active}
+          atDoor
+          onChanged={refreshHistory}
+        />
+      )}
+
+      {/* A thread's panel leaves these out, so they come after the interest
+          picker too: as in the history panel, they follow everything a member taps at every
+          door, so a slip toward the interest level cannot reach them. */}
+      {shown === null || thread === null ? null : (
+        <PrivacyActions
+          key={`privacy-${shown.history.household.id}`}
+          household={shown.history.household}
+          holdsData={holdsData(shown.history)}
           atDoor
           onChanged={refreshHistory}
         />

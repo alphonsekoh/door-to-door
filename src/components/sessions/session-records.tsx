@@ -1,5 +1,6 @@
 "use client";
 
+import { INTEREST_OUTCOMES } from "@/lib/visits/outcome-only";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { OwnRecords, TEAM_VIEW_NOTE } from "@/components/history/own-records";
@@ -16,13 +17,6 @@ import {
 } from "@/lib/teams/team-view";
 
 const PAGE_SIZE = 50;
-
-const LEVELS: { value: InterestLevel; label: string }[] = [
-  { value: "high", label: "High" },
-  { value: "medium", label: "Medium" },
-  { value: "low", label: "Low" },
-  { value: "no_response", label: "No answer" },
-];
 
 type State =
   | { status: "loading" }
@@ -170,7 +164,7 @@ export function SessionRecords({ sessionId }: { sessionId: string }) {
             className="h-12 min-h-12 field"
           >
             <option value="">Any interest</option>
-            {LEVELS.map((level) => (
+            {INTEREST_OUTCOMES.map((level) => (
               <option key={level.value} value={level.value}>
                 {level.label}
               </option>

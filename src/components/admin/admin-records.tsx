@@ -1,5 +1,6 @@
 "use client";
 
+import { INTEREST_OUTCOMES } from "@/lib/visits/outcome-only";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AmendVisitSheet } from "@/components/visits/amend-visit-sheet";
@@ -61,13 +62,6 @@ const SORTED_BY: Record<RecordSortKey, string> = {
   interest: "interest",
   member: "member",
 };
-
-const LEVELS: { value: InterestLevel; label: string }[] = [
-  { value: "high", label: "High" },
-  { value: "medium", label: "Medium" },
-  { value: "low", label: "Low" },
-  { value: "no_response", label: "No answer" },
-];
 
 type State =
   | { status: "loading" }
@@ -437,7 +431,7 @@ export function AdminRecords() {
               className="h-12 min-h-12 field"
             >
               <option value="">Any interest</option>
-              {LEVELS.map((level) => (
+              {INTEREST_OUTCOMES.map((level) => (
                 <option key={level.value} value={level.value}>
                   {level.label}
                 </option>
