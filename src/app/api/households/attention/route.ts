@@ -22,7 +22,7 @@ export const GET = withContract(
   },
   async ({ query }) => {
     await currentUser("admin");
-    const { limit, offset, minimumInterest } = query;
+    const { limit, offset, minimumInterest, sort } = query;
 
     const { rows, total } = await listHouseholdsNeedingAttention(getDatabase(), {
       /*
@@ -31,6 +31,7 @@ export const GET = withContract(
        * list whose name would be a lie.
        */
       minimumInterest: minimumInterest === "medium" ? "medium" : "high",
+      sort,
       limit,
       offset,
       ...(query.blockId === undefined ? {} : { blockId: query.blockId }),

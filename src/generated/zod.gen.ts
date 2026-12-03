@@ -724,6 +724,16 @@ export const zSessionHistoryList = z.object({
 });
 
 /**
+ * How Needs a return visit is ordered.
+ */
+export const zAttentionSort = z.enum([
+    'waiting',
+    'recent',
+    'door',
+    'interest'
+]);
+
+/**
  * A door that showed interest and has been left alone since. This is the
  * list the whole app exists to produce.
  *
@@ -1030,6 +1040,7 @@ export const zListHouseholdsResponse = zHouseholdList;
 export const zListHouseholdsNeedingAttentionQuery = z.object({
     minimumInterest: zInterestLevel.optional().default('high'),
     blockId: z.uuid().optional(),
+    sort: zAttentionSort.optional().default('waiting'),
     limit: z.int().gte(1).lte(100).optional().default(50),
     offset: z.int().gte(0).lte(10000).optional().default(0)
 });

@@ -4,6 +4,7 @@ import { INTEREST_OUTCOMES } from "@/lib/visits/outcome-only";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { HouseholdHistorySheet } from "@/components/households/household-history-sheet";
 import { AmendVisitSheet } from "@/components/visits/amend-visit-sheet";
 import { InterestChip } from "@/components/ui/interest-chip";
 import { VisitByline } from "@/components/visits/visit-byline";
@@ -85,6 +86,11 @@ export function ConsolidatedHistory() {
   /* Switching sessions quickly must not leave the previous session's teams. */
   const teamsGeneration = useRef(0);
   const [amending, setAmending] = useState<HistoryEntry | null>(null);
+  const [viewing, setViewing] = useState<{ householdId: string; door: string } | null>(null);
+  /* Where focus goes as the panel closes on a household whose records have
+     gone (an erasure; a reload to the first page); otherwise the door. */
+  const searchRef = useRef<HTMLInputElement>(null);
+  const returnTo = useRef<HTMLElement | null>(null);
   const [exporting, setExporting] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const exportFocus = usePressFocus();
@@ -256,13 +262,32 @@ export function ConsolidatedHistory() {
     }
   }
 
+  const stillShown =
+    viewing === null ||
+    state.status !== "ready" ||
+    state.entries.some(
+      (entry) =>
+        entry.household.id === viewing.householdId && matchesHistorySearch(entry, filters.q),
+    );
+  useEffect(() => {
+    returnTo.current = stillShown ? null : searchRef.current;
+  }, [stillShown]);
+
   if (state.status === "loading") {
-    return <p className="text-body text-foreground-muted">Loading…</p>;
+    return (
+      <p data-wide="" className="text-body text-foreground-muted">
+        Loading…
+      </p>
+    );
   }
 
   if (state.status === "error") {
     return (
-      <div role="alert" className="rounded-xl border border-border bg-surface-muted p-4">
+      <div
+        data-wide=""
+        role="alert"
+        className="rounded-xl border border-border bg-surface-muted p-4"
+      >
         <p className="text-body">{state.message}</p>
         <button
           type="button"
@@ -280,303 +305,348 @@ export function ConsolidatedHistory() {
   const groups = groupByHousehold(visible);
 
   return (
-    <div className="space-y-4">
-      <div className="space-y-2">
-        <div>
-          <label htmlFor="history-q" className="sr-only">
-            Search by unit, name or contact
-          </label>
-          <input
-            id="history-q"
-            type="search"
-            value={q}
-            onChange={(event) => {
-              setQ(event.target.value);
-            }}
-            placeholder="Unit, name or contact"
-            className="min-h-12 field"
-          />
-        </div>
-
-        <div className="grid grid-cols-2 gap-2">
+    /* From lg, where the page has room for it, the filters are a pane beside
+       the households (D-283-16's `planner`): it stays in view as they scroll,
+       with its own scroll where it is taller than the screen. Under that they
+       stack above them, as on a phone. */
+    <div data-wide="" className="@container/plan">
+      <div className="space-y-4 planner:grid planner:grid-cols-[var(--container-plan-pane)_minmax(0,1fr)] planner:items-start planner:space-y-0 planner:gap-x-4">
+        <div className="space-y-2 planner:sticky planner:sticky-below-sync planner:-m-1 planner:max-h-[calc(100dvh-var(--banner-top,0px)-var(--sync-row,0px))] planner:overflow-y-auto planner:p-1">
           <div>
-            <label htmlFor="history-block" className="sr-only">
-              Filter by block
+            <label htmlFor="history-q" className="sr-only">
+              Search by unit, name or contact
             </label>
-            <select
-              id="history-block"
-              value={filters.blockId}
+            <input
+              id="history-q"
+              ref={searchRef}
+              type="search"
+              value={q}
               onChange={(event) => {
-                setFilter("blockId", event.target.value);
+                setQ(event.target.value);
               }}
-              className="h-12 min-h-12 field"
-            >
-              <option value="">All blocks</option>
-              {blocks.map((block) => (
-                <option key={block.id} value={block.id}>
-                  Blk {block.name}
-                </option>
-              ))}
-            </select>
+              placeholder="Unit, name or contact"
+              className="min-h-12 field"
+            />
           </div>
 
-          <div>
-            <label htmlFor="history-session" className="sr-only">
-              Filter by session
-            </label>
-            <select
-              id="history-session"
-              value={filters.sessionId}
-              onChange={(event) => {
-                setFilter("sessionId", event.target.value);
-              }}
-              className="h-12 min-h-12 field"
-            >
-              <option value="">All sessions</option>
-              {sessions.map((session) => (
-                <option key={session.id} value={session.id}>
-                  {session.title}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {filters.sessionId === "" ? null : (
+          <div className="grid grid-cols-2 gap-2 planner:grid-cols-1">
             <div>
-              <label htmlFor="history-team" className="sr-only">
-                Filter by team
+              <label htmlFor="history-block" className="sr-only">
+                Filter by block
               </label>
               <select
-                id="history-team"
-                value={filters.teamId}
+                id="history-block"
+                value={filters.blockId}
                 onChange={(event) => {
-                  setFilter("teamId", event.target.value);
+                  setFilter("blockId", event.target.value);
                 }}
                 className="h-12 min-h-12 field"
               >
-                <option value="">Any team</option>
-                {teams.map((team) => (
-                  <option key={team.id} value={team.id}>
-                    {team.name}
+                <option value="">All blocks</option>
+                {blocks.map((block) => (
+                  <option key={block.id} value={block.id}>
+                    Blk {block.name}
                   </option>
                 ))}
               </select>
             </div>
-          )}
 
-          <div>
-            <label htmlFor="history-member" className="sr-only">
-              Filter by member
-            </label>
-            <select
-              id="history-member"
-              value={filters.memberId}
-              onChange={(event) => {
-                setFilter("memberId", event.target.value);
-              }}
-              className="h-12 min-h-12 field"
-            >
-              <option value="">Everyone</option>
-              {members.map((member) => (
-                <option key={member.id} value={member.id}>
-                  {member.name ?? member.email}
-                </option>
-              ))}
-            </select>
-          </div>
+            <div>
+              <label htmlFor="history-session" className="sr-only">
+                Filter by session
+              </label>
+              <select
+                id="history-session"
+                value={filters.sessionId}
+                onChange={(event) => {
+                  setFilter("sessionId", event.target.value);
+                }}
+                className="h-12 min-h-12 field"
+              >
+                <option value="">All sessions</option>
+                {sessions.map((session) => (
+                  <option key={session.id} value={session.id}>
+                    {session.title}
+                  </option>
+                ))}
+              </select>
+            </div>
 
-          <div>
-            <label htmlFor="history-interest" className="sr-only">
-              Filter by interest level
-            </label>
-            <select
-              id="history-interest"
-              value={filters.interestLevel}
-              onChange={(event) => {
-                setFilter("interestLevel", event.target.value as InterestLevel | "");
-              }}
-              className="h-12 min-h-12 field"
-            >
-              <option value="">Any interest</option>
-              {INTEREST_OUTCOMES.map((level) => (
-                <option key={level.value} value={level.value}>
-                  {level.label}
-                </option>
-              ))}
-            </select>
-          </div>
+            {filters.sessionId === "" ? null : (
+              <div>
+                <label htmlFor="history-team" className="sr-only">
+                  Filter by team
+                </label>
+                <select
+                  id="history-team"
+                  value={filters.teamId}
+                  onChange={(event) => {
+                    setFilter("teamId", event.target.value);
+                  }}
+                  className="h-12 min-h-12 field"
+                >
+                  <option value="">Any team</option>
+                  {teams.map((team) => (
+                    <option key={team.id} value={team.id}>
+                      {team.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
-          <div>
-            <label htmlFor="history-religion" className="sr-only">
-              Filter by religion
-            </label>
-            <select
-              id="history-religion"
-              value={filters.religion}
-              onChange={(event) => {
-                setFilter("religion", event.target.value as Religion | "");
-              }}
-              className="h-12 min-h-12 field"
-            >
-              <option value="">Any religion</option>
-              {RELIGIONS.map((religion) => (
-                <option key={religion.value} value={religion.value}>
-                  {religion.label}
-                </option>
-              ))}
-            </select>
-          </div>
+            <div>
+              <label htmlFor="history-member" className="sr-only">
+                Filter by member
+              </label>
+              <select
+                id="history-member"
+                value={filters.memberId}
+                onChange={(event) => {
+                  setFilter("memberId", event.target.value);
+                }}
+                className="h-12 min-h-12 field"
+              >
+                <option value="">Everyone</option>
+                {members.map((member) => (
+                  <option key={member.id} value={member.id}>
+                    {member.name ?? member.email}
+                  </option>
+                ))}
+              </select>
+            </div>
 
-          {/* Spans the row: nested in a grid cell each date input lost half
+            <div>
+              <label htmlFor="history-interest" className="sr-only">
+                Filter by interest level
+              </label>
+              <select
+                id="history-interest"
+                value={filters.interestLevel}
+                onChange={(event) => {
+                  setFilter("interestLevel", event.target.value as InterestLevel | "");
+                }}
+                className="h-12 min-h-12 field"
+              >
+                <option value="">Any interest</option>
+                {INTEREST_OUTCOMES.map((level) => (
+                  <option key={level.value} value={level.value}>
+                    {level.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="history-religion" className="sr-only">
+                Filter by religion
+              </label>
+              <select
+                id="history-religion"
+                value={filters.religion}
+                onChange={(event) => {
+                  setFilter("religion", event.target.value as Religion | "");
+                }}
+                className="h-12 min-h-12 field"
+              >
+                <option value="">Any religion</option>
+                {RELIGIONS.map((religion) => (
+                  <option key={religion.value} value={religion.value}>
+                    {religion.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Spans the row: nested in a grid cell each date input lost half
               its width and rendered as a clipped "dd/mm/". */}
-          {/* The visible label is short to fit a half-width cell; aria-label
+            {/* The visible label is short to fit a half-width cell; aria-label
               keeps the full name a screen reader announced before. */}
-          <div className="col-span-2 grid grid-cols-2 gap-2">
-            <div>
-              <label htmlFor="history-from" className="mb-1 block text-body font-medium">
-                From
-              </label>
-              <input
-                id="history-from"
-                aria-label="Recorded from"
-                type="date"
-                value={filters.from}
-                onChange={(event) => {
-                  setFilter("from", event.target.value);
-                }}
-                className="min-h-12 field"
-              />
-            </div>
-            <div>
-              <label htmlFor="history-to" className="mb-1 block text-body font-medium">
-                To
-              </label>
-              <input
-                id="history-to"
-                aria-label="Recorded to"
-                type="date"
-                value={filters.to}
-                onChange={(event) => {
-                  setFilter("to", event.target.value);
-                }}
-                className="min-h-12 field"
-              />
+            <div className="col-span-2 grid grid-cols-2 gap-2 planner:col-span-1 planner:grid-cols-1">
+              <div>
+                <label htmlFor="history-from" className="mb-1 block text-body font-medium">
+                  From
+                </label>
+                <input
+                  id="history-from"
+                  aria-label="Recorded from"
+                  type="date"
+                  value={filters.from}
+                  onChange={(event) => {
+                    setFilter("from", event.target.value);
+                  }}
+                  className="min-h-12 field"
+                />
+              </div>
+              <div>
+                <label htmlFor="history-to" className="mb-1 block text-body font-medium">
+                  To
+                </label>
+                <input
+                  id="history-to"
+                  aria-label="Recorded to"
+                  type="date"
+                  value={filters.to}
+                  onChange={(event) => {
+                    setFilter("to", event.target.value);
+                  }}
+                  className="min-h-12 field"
+                />
+              </div>
             </div>
           </div>
-        </div>
 
-        <div className="flex gap-2">
-          <button
-            type="button"
-            disabled={exporting}
-            onClick={() => void exportCsv()}
-            className="min-h-11 flex-1 btn-secondary rounded-lg text-body font-medium"
-          >
-            {exporting ? "Exporting…" : "Export CSV"}
-          </button>
-          {hasHistoryFilter(filters) ? (
+          <div className="flex gap-2">
             <button
               type="button"
-              onClick={() => {
-                setQ("");
-                chooseFilters("");
-              }}
-              className="min-h-11 rounded-lg px-3 text-body font-medium btn-text"
+              disabled={exporting}
+              onClick={() => void exportCsv()}
+              className="min-h-11 flex-1 btn-secondary rounded-lg text-body font-medium"
             >
-              Clear filters
+              {exporting ? "Exporting…" : "Export CSV"}
             </button>
-          ) : null}
+            {hasHistoryFilter(filters) ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setQ("");
+                  chooseFilters("");
+                }}
+                className="min-h-11 rounded-lg px-3 text-body font-medium btn-text"
+              >
+                Clear filters
+              </button>
+            ) : null}
+          </div>
+
+          {notice === null ? null : (
+            <p role="status" className="text-caption text-foreground-muted">
+              {notice}
+            </p>
+          )}
         </div>
 
-        {notice === null ? null : (
-          <p role="status" className="text-caption text-foreground-muted">
-            {notice}
-          </p>
-        )}
-      </div>
-
-      {groups.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-border bg-surface-muted p-5 text-body text-foreground-muted">
-          {entries.length === 0 && search === ""
-            ? "Nothing has been recorded yet."
-            : "Nothing here matches those filters."}
-        </p>
-      ) : (
-        <ul className="space-y-2">
-          {groups.map((group) => {
-            const { household, block } = group;
-            return (
-              <li key={group.key} className="rounded-xl border border-border bg-surface p-4">
-                {/* The count drops under, on the right, once the door would
+        <div className="min-w-0 space-y-4">
+          {groups.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-border bg-surface-muted p-5 text-body text-foreground-muted">
+              {entries.length === 0 && search === ""
+                ? "Nothing has been recorded yet."
+                : "Nothing here matches those filters."}
+            </p>
+          ) : (
+            <ul className="space-y-2">
+              {groups.map((group) => {
+                const { household, block } = group;
+                return (
+                  <li key={group.key} className="rounded-xl border border-border bg-surface p-4">
+                    {/* The count drops under, on the right, once the door would
                     have under 12ch: squeezed, the name was cut to a few
                     letters at the largest text. */}
-                <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-                  <Link
-                    href={`/households/${household.id}`}
-                    className="flex min-h-11 min-w-0 flex-[1_1_12ch] flex-col justify-center"
-                  >
-                    <span className="block text-body font-semibold tabular-nums">
-                      Blk {block.name}, <UnitNumber value={household.unitNumber} />
-                    </span>
-                    {household.name === null ? null : (
-                      <span className="block truncate text-caption text-foreground-muted">
-                        {household.name}
-                      </span>
-                    )}
-                  </Link>
-                  <span className="ml-auto shrink-0 text-caption text-foreground-muted">
-                    {group.entries.length} {group.entries.length === 1 ? "visit" : "visits"}
-                  </span>
-                </div>
-
-                {/* Oldest first, so the trajectory reads left to right. */}
-                <ol className="mt-3 space-y-2">
-                  {group.entries.map((entry) => (
-                    <li key={entry.visit.id}>
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                      <Link
+                        href={`/households/${household.id}`}
+                        className="flex min-h-11 min-w-0 flex-[1_1_12ch] flex-col justify-center lg:hidden"
+                      >
+                        <span className="block text-body font-semibold tabular-nums">
+                          Blk {block.name}, <UnitNumber value={household.unitNumber} />
+                        </span>
+                        {household.name === null ? null : (
+                          <span className="block truncate text-caption text-foreground-muted">
+                            {household.name}
+                          </span>
+                        )}
+                      </Link>
+                      {/* From lg the door opens its history beside the list
+                      (D-283-23), and is a link to its page below that. */}
                       <button
                         type="button"
                         onClick={() => {
-                          setAmending(entry);
+                          setViewing({
+                            householdId: household.id,
+                            door: `Blk ${block.name} · ${household.unitNumber}`,
+                          });
                         }}
-                        className="flex min-h-11 w-full flex-wrap items-center gap-x-3 gap-y-1 press-row py-1 text-left"
+                        className="hidden min-h-11 min-w-0 flex-[1_1_12ch] flex-col justify-center text-left lg:flex"
                       >
-                        <span className="min-w-0 flex-[1_1_12ch]">
-                          <span className="block text-caption break-words text-foreground-muted">
-                            {formatDay(entry.visit.createdAt)} · {entry.session.title}
-                          </span>
-                          <VisitByline visit={entry.visit} prefix="By " />
-                          {entry.visit.description === "" ? null : (
-                            <span className="block truncate text-caption">
-                              {entry.visit.description}
-                            </span>
-                          )}
+                        <span className="block text-body font-semibold tabular-nums">
+                          <span className="sr-only">History for</span>{" "}
+                          {`Blk ${block.name}, ${household.unitNumber}`}
                         </span>
-                        <InterestChip level={entry.visit.interestLevel} />
+                        {household.name === null ? null : (
+                          <span className="block truncate text-caption text-foreground-muted">
+                            {household.name}
+                          </span>
+                        )}
                       </button>
-                    </li>
-                  ))}
-                </ol>
-              </li>
-            );
-          })}
-        </ul>
-      )}
+                      <span className="ml-auto shrink-0 text-caption text-foreground-muted">
+                        {group.entries.length} {group.entries.length === 1 ? "visit" : "visits"}
+                      </span>
+                    </div>
 
-      {/* From the rows loaded, not a count of taps: a reload after an
+                    {/* Oldest first, so the trajectory reads left to right. */}
+                    <ol className="mt-3 space-y-2">
+                      {group.entries.map((entry) => (
+                        <li key={entry.visit.id}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAmending(entry);
+                            }}
+                            className="flex min-h-11 w-full flex-wrap items-center gap-x-3 gap-y-1 press-row py-1 text-left"
+                          >
+                            <span className="min-w-0 flex-[1_1_12ch]">
+                              <span className="block text-caption break-words text-foreground-muted">
+                                {formatDay(entry.visit.createdAt)} · {entry.session.title}
+                              </span>
+                              <VisitByline visit={entry.visit} prefix="By " />
+                              {entry.visit.description === "" ? null : (
+                                <span className="block truncate text-caption">
+                                  {entry.visit.description}
+                                </span>
+                              )}
+                            </span>
+                            <InterestChip level={entry.visit.interestLevel} />
+                          </button>
+                        </li>
+                      ))}
+                    </ol>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+
+          {/* From the rows loaded, not a count of taps: a reload after an
           amendment or Try again starts the list again from its first page. */}
-      {entries.length < total ? (
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => {
-            notePressMore();
-            void load(filters, entries.length);
-          }}
-          className="min-h-12 w-full btn-secondary rounded-xl text-body font-medium"
-        >
-          {busy ? "Loading…" : `Show more (${String(entries.length)} of ${String(total)})`}
-        </button>
-      ) : null}
+          {entries.length < total ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                notePressMore();
+                void load(filters, entries.length);
+              }}
+              className="min-h-12 w-full btn-secondary rounded-xl text-body font-medium"
+            >
+              {busy ? "Loading…" : `Show more (${String(entries.length)} of ${String(total)})`}
+            </button>
+          ) : null}
+        </div>
+      </div>
+
+      <SheetPresence>
+        {viewing === null ? null : (
+          <HouseholdHistorySheet
+            householdId={viewing.householdId}
+            door={viewing.door}
+            returnFocus={returnTo}
+            onClose={() => {
+              setViewing(null);
+            }}
+            onChanged={() => void load(filters, 0)}
+          />
+        )}
+      </SheetPresence>
 
       <SheetPresence>
         {amending === null ? null : (

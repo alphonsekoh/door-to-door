@@ -5,7 +5,9 @@ import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AmendVisitSheet } from "@/components/visits/amend-visit-sheet";
 import { UndoMarkedButton } from "@/components/follow-ups/undo-marked-button";
+import { HouseholdHistorySheet } from "@/components/households/household-history-sheet";
 import { InterestChip } from "@/components/ui/interest-chip";
+import { LIST_HEAD_CELL, SortHeader } from "@/components/ui/sort-header";
 import { RecordOnBehalfForm } from "@/components/visits/record-on-behalf-form";
 import { VisitByline } from "@/components/visits/visit-byline";
 import type {
@@ -25,6 +27,7 @@ import {
   markedDoneLine,
   undoMarkedDone,
 } from "@/lib/follow-ups/marked-done";
+import { formatDay, formatTime } from "@/lib/history/dates";
 import { asHouseholdSummary } from "@/lib/history/history";
 import { useAddressFilters } from "@/lib/hooks/use-address-filters";
 import { useOnline } from "@/lib/hooks/use-online";
@@ -32,19 +35,35 @@ import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import { useSearchTerm } from "@/lib/hooks/use-search-term";
 import { loadAllUsers } from "@/lib/session/users";
 import {
+  DEFAULT_RECORD_SORT,
+  EMPTY_FILTERS,
+  FIRST_RECORD_DIRECTION,
   hasAnyFilter,
   hasServerFilter,
+  isDefaultSort,
   matchesSearch,
   parseFilters,
+  sortRecords,
   toHistoryQuery,
   toSearchParams,
   type RecordFilters,
+  type RecordSortKey,
 } from "@/lib/history/record-filters";
+import { type SortDirection, nextSort } from "@/lib/tables/sort";
 import { SheetPresence } from "@/components/ui/sheet";
 import { UnitNumber, WholeWords } from "@/components/ui/unit-number";
 
 const PAGE_SIZE = 100;
 const POLL_INTERVAL_MS = 30_000;
+
+/* The direction too: Records turns round on a second press, so the line must
+   say which way it is going. */
+const SORTED_BY: Record<RecordSortKey, Record<SortDirection, string>> = {
+  recorded: { ascending: "oldest first", descending: "newest first" },
+  door: { ascending: "door, A to Z", descending: "door, Z to A" },
+  interest: { ascending: "interest, lowest first", descending: "interest, highest first" },
+  member: { ascending: "member, A to Z", descending: "member, Z to A" },
+};
 
 type State =
   | { status: "loading" }
@@ -96,7 +115,12 @@ export function AdminRecords() {
   const [state, setState] = useState<State>({ status: "loading" });
   const [members, setMembers] = useState<User[]>([]);
   const [amending, setAmending] = useState<HistoryEntry | null>(null);
+  const [viewing, setViewing] = useState<HistoryEntry | null>(null);
   const [recording, setRecording] = useState(false);
+  /* Where focus goes as the panel closes on a household whose rows have gone
+     (a changed interest the filter drops, an erasure); otherwise the door. */
+  const searchRef = useRef<HTMLInputElement>(null);
+  const returnTo = useRef<HTMLElement | null>(null);
   const [marked, setMarked] = useState<Marked | null>(null);
   const online = useOnline();
   /* The record whose Undo is on its way, as on the member's Saved line. */
@@ -195,6 +219,10 @@ export function AdminRecords() {
 
   /* Written to the URL too, so the view can be sent to someone else and
      survives a reload. The search term is not: it names people. */
+  function sortBy(key: RecordSortKey): void {
+    setFilter("sort", nextSort(filters.sort, key, FIRST_RECORD_DIRECTION[key]));
+  }
+
   function setFilter<K extends Exclude<keyof RecordFilters, "q">>(
     key: K,
     value: RecordFilters[K],
@@ -202,13 +230,30 @@ export function AdminRecords() {
     chooseFilters(toSearchParams({ ...filters, [key]: value }));
   }
 
+  const stillShown =
+    viewing === null ||
+    state.status !== "ready" ||
+    state.entries.some(
+      (entry) => entry.household.id === viewing.household.id && matchesSearch(entry, filters.q),
+    );
+  useEffect(() => {
+    returnTo.current = stillShown ? null : searchRef.current;
+  }, [stillShown]);
+
   if (state.status === "loading") {
-    return <p className="text-body text-foreground-muted">Loading…</p>;
+    return (
+      <p data-wide="" className="text-body text-foreground-muted">
+        Loading…
+      </p>
+    );
   }
 
   if (state.status === "none") {
     return (
-      <div className="rounded-xl border border-dashed border-border bg-surface-muted p-5">
+      <div
+        data-wide=""
+        className="rounded-xl border border-dashed border-border bg-surface-muted p-5"
+      >
         <p className="text-body font-medium">No session is running.</p>
         <p className="mt-1 text-body text-foreground-muted">
           Start one from Sessions, then the records will appear here as members knock.
@@ -219,7 +264,11 @@ export function AdminRecords() {
 
   if (state.status === "error") {
     return (
-      <div role="alert" className="rounded-xl border border-border bg-surface-muted p-4">
+      <div
+        data-wide=""
+        role="alert"
+        className="rounded-xl border border-border bg-surface-muted p-4"
+      >
         <p className="text-body">{state.message}</p>
         <button
           type="button"
@@ -255,13 +304,16 @@ export function AdminRecords() {
 
   const { session, entries, total } = state;
   const teams = state.teams ?? [];
-  const visible = entries.filter((entry) => matchesSearch(entry, filters.q));
+  const visible = sortRecords(
+    entries.filter((entry) => matchesSearch(entry, filters.q)),
+    filters.sort,
+  );
   const blocks = session.blocks.map((entry) => entry.block);
   const markedText = marked === null ? null : markedDoneLine(0, marked.ids, marked.undo);
   const undoIds = markedText?.undo ?? null;
 
   return (
-    <div className="space-y-4">
+    <div data-wide="" className="space-y-4">
       {/* At large text the button drops under the title rather than push
           the screen sideways. */}
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-2">
@@ -315,6 +367,7 @@ export function AdminRecords() {
           </label>
           <input
             id="records-search"
+            ref={searchRef}
             type="search"
             value={q}
             onChange={(event) => {
@@ -416,7 +469,7 @@ export function AdminRecords() {
             type="button"
             onClick={() => {
               setQ("");
-              chooseFilters("");
+              chooseFilters(toSearchParams({ ...EMPTY_FILTERS, sort: filters.sort }));
             }}
             className="min-h-11 text-body font-medium btn-text"
           >
@@ -432,38 +485,84 @@ export function AdminRecords() {
             : "Nothing here matches those filters."}
         </p>
       ) : (
-        <ul className="overflow-hidden rounded-xl border border-border bg-surface">
-          {visible.map((entry) => (
-            <li key={entry.visit.id}>
+        /* A real table with its roles said outright, a table only where there
+           is room for one (D-283-14); below that, the cards a phone has. */
+        <div className="@container/data-table">
+          {isDefaultSort(filters.sort) ? null : (
+            <p className="mb-4 text-caption text-foreground-muted list-table:hidden">
+              Sorted by {SORTED_BY[filters.sort.key][filters.sort.direction]}.{" "}
               <button
                 type="button"
                 onClick={() => {
-                  setAmending(entry);
+                  setFilter("sort", DEFAULT_RECORD_SORT);
                 }}
-                className="flex min-h-14 w-full flex-wrap items-center gap-x-3 gap-y-1 border-b border-border press-row px-4 py-2 text-left last:border-b-0"
+                className="min-h-11 font-medium btn-text"
               >
-                {/* At large text the chip drops under the unit rather than cut
-                    its block and name to a few letters. */}
-                <span className="min-w-0 flex-[1_1_12ch]">
-                  <span className="block text-body font-semibold tabular-nums">
-                    <UnitNumber value={entry.household.unitNumber} />
-                  </span>
-                  <span className="block truncate text-caption text-foreground-muted">
-                    Blk {entry.block.name}
-                    {entry.household.name === null ? "" : ` · ${entry.household.name}`}
-                  </span>
-                  <VisitByline visit={entry.visit} prefix="By " />
-                  {entry.visit.description === "" ? null : (
-                    <span className="mt-0.5 block truncate text-caption text-foreground-muted">
-                      {entry.visit.description}
-                    </span>
-                  )}
-                </span>
-                <InterestChip level={entry.visit.interestLevel} />
+                Newest first
               </button>
-            </li>
-          ))}
-        </ul>
+            </p>
+          )}
+          <table
+            role="table"
+            aria-label="Records of this session"
+            className="block w-full overflow-hidden rounded-xl border border-border bg-surface list-table:table list-table:border-collapse list-table:overflow-visible list-table:rounded-none list-table:border-0 list-table:bg-transparent"
+          >
+            <thead role="rowgroup" className="hidden list-table:table-header-group">
+              <tr role="row" className="list-table:table-row">
+                <SortHeader
+                  cell={LIST_HEAD_CELL}
+                  label="Recorded"
+                  sortKey="recorded"
+                  sort={filters.sort}
+                  onSort={sortBy}
+                />
+                <SortHeader
+                  cell={LIST_HEAD_CELL}
+                  label="Door"
+                  sortKey="door"
+                  sort={filters.sort}
+                  onSort={sortBy}
+                />
+                <SortHeader
+                  cell={LIST_HEAD_CELL}
+                  label="Interest"
+                  sortKey="interest"
+                  sort={filters.sort}
+                  onSort={sortBy}
+                />
+                <SortHeader
+                  cell={LIST_HEAD_CELL}
+                  label="Member"
+                  sortKey="member"
+                  sort={filters.sort}
+                  onSort={sortBy}
+                />
+                <th role="columnheader" scope="col" className={`${LIST_HEAD_CELL} list-table:py-2`}>
+                  Description
+                </th>
+                <th role="columnheader" scope="col" className={LIST_HEAD_CELL}>
+                  <span className="sr-only">Amend</span>
+                </th>
+              </tr>
+            </thead>
+            {/* One body whatever the first row is: a key that moved with it
+                would remount the table and drop focus. */}
+            <tbody role="rowgroup" className="block list-table:table-row-group">
+              {visible.map((entry) => (
+                <RecordRow
+                  key={entry.visit.id}
+                  entry={entry}
+                  onAmend={() => {
+                    setAmending(entry);
+                  }}
+                  onHistory={() => {
+                    setViewing(entry);
+                  }}
+                />
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
 
       {total > entries.length ? (
@@ -471,6 +570,20 @@ export function AdminRecords() {
           Showing the first {entries.length} of {total} records.
         </p>
       ) : null}
+
+      <SheetPresence>
+        {viewing === null ? null : (
+          <HouseholdHistorySheet
+            householdId={viewing.household.id}
+            door={`Blk ${viewing.block.name} · ${viewing.household.unitNumber}`}
+            returnFocus={returnTo}
+            onClose={() => {
+              setViewing(null);
+            }}
+            onChanged={() => void load(filters)}
+          />
+        )}
+      </SheetPresence>
 
       <SheetPresence>
         {amending === null ? null : (
@@ -514,5 +627,111 @@ export function AdminRecords() {
         ) : null}
       </SheetPresence>
     </div>
+  );
+}
+
+/*
+ * One record, a card below a table's width and a row in it, in one tree. The
+ * card is the whole of it a button, as ever: the Amend button's own box is a
+ * speck and its ::after is stretched across the row (as a card's link is), and
+ * it is the column's own button where there is a table. The
+ * door's button, and the columns the card says in its lines, are the table's.
+ */
+function RecordRow({
+  entry,
+  onAmend,
+  onHistory,
+}: {
+  entry: HistoryEntry;
+  onAmend: () => void;
+  onHistory: () => void;
+}) {
+  const { household, block, visit } = entry;
+  const door = `Blk ${block.name} · ${household.unitNumber}`;
+  return (
+    <tr
+      role="row"
+      className="relative flex min-h-14 scroll-clear-list-head flex-wrap items-center gap-x-3 gap-y-1 border-b border-border press-row-within px-4 py-2 last:border-b-0 list-table:static list-table:table-row list-table:min-h-0 list-table:p-0 list-table:has-[[data-row-action]:active]:bg-transparent"
+    >
+      <td
+        role="cell"
+        className="hidden text-body whitespace-nowrap list-table:table-cell list-table:px-3 list-table:py-2 list-table:align-middle"
+      >
+        {formatDay(visit.createdAt)}
+        <span className="block text-caption text-foreground-muted">
+          {formatTime(visit.createdAt)}
+        </span>
+      </td>
+      <th
+        role="rowheader"
+        scope="row"
+        className="block min-w-0 flex-[1_1_12ch] text-start font-normal list-table:table-cell list-table:px-3 list-table:py-2 list-table:align-middle"
+      >
+        {/* At large text the chip drops under the unit rather than cut its
+            block and name to a few letters. */}
+        <span className="block list-table:hidden">
+          <span className="block text-body font-semibold tabular-nums">
+            <UnitNumber value={household.unitNumber} />
+          </span>
+          <span className="block truncate text-caption text-foreground-muted">
+            Blk {block.name}
+            {household.name === null ? "" : ` · ${household.name}`}
+          </span>
+          <VisitByline visit={visit} prefix="By " />
+          {visit.description === "" ? null : (
+            <span className="mt-0.5 block truncate text-caption text-foreground-muted">
+              {visit.description}
+            </span>
+          )}
+        </span>
+        {/* From a table the door opens the household's history beside the
+            list (D-283-23). */}
+        <button
+          type="button"
+          aria-label={`History for ${door}`}
+          onClick={onHistory}
+          className="hidden min-h-11 min-w-11 items-center text-body font-semibold whitespace-nowrap btn-text tabular-nums list-table:inline-flex"
+        >
+          {`Blk ${block.name}, ${household.unitNumber}`}
+        </button>
+        {household.name === null ? null : (
+          <span className="hidden text-caption wrap-anywhere text-foreground-muted list-table:block">
+            {household.name}
+          </span>
+        )}
+      </th>
+      <td
+        role="cell"
+        className="shrink-0 list-table:table-cell list-table:px-3 list-table:py-2 list-table:align-middle"
+      >
+        <InterestChip level={visit.interestLevel} />
+      </td>
+      <td
+        role="cell"
+        className="hidden list-table:table-cell list-table:min-w-32 list-table:px-3 list-table:py-2 list-table:align-middle"
+      >
+        <VisitByline visit={visit} />
+      </td>
+      <td
+        role="cell"
+        className="hidden text-body list-table:table-cell list-table:px-3 list-table:py-2 list-table:align-middle"
+      >
+        <span className="line-clamp-3 wrap-anywhere">{visit.description}</span>
+      </td>
+      <td
+        role="cell"
+        className="absolute inset-0 list-table:static list-table:table-cell list-table:px-3 list-table:py-2 list-table:align-middle"
+      >
+        <button
+          type="button"
+          data-row-action=""
+          aria-label={`Amend the record at ${door}`}
+          onClick={onAmend}
+          className="block size-px after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-primary list-table:size-auto list-table:min-h-11 list-table:btn-secondary list-table:rounded-lg list-table:px-4 list-table:text-body list-table:font-medium list-table:after:hidden list-table:focus-visible:[outline-style:auto]"
+        >
+          <span className="sr-only list-table:not-sr-only">Amend</span>
+        </button>
+      </td>
+    </tr>
   );
 }

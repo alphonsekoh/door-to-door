@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useRef } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ConsolidatedHistory } from "@/components/history/consolidated-history";
 import type { HistoryEntry, InterestLevel } from "@/generated/types.gen";
@@ -7,10 +8,51 @@ import type * as ApiClientModule from "@/lib/api-client";
 import { focusDropped, pressByKey } from "../../../test/focus-dropped";
 
 /* A door's label, drawn in pieces so its unit number never breaks: the
-   innermost element holding the whole of it. */
+   innermost element in the card's link holding the whole of it. The door's
+   button says it again, and is for lg (it is CSS that shows one). */
 const door = (label: string) => (_: string, element: Element | null) =>
-  element?.textContent === label &&
+  element?.closest("a") != null &&
+  element.textContent === label &&
   ![...element.children].some((child) => child.textContent === label);
+
+/* The panel is tested on its own (household-history-sheet.test.tsx); here it is
+   what a door opens, and what it tells the list. */
+vi.mock("@/components/households/household-history-sheet", () => ({
+  HouseholdHistorySheet: ({
+    householdId,
+    door,
+    returnFocus,
+    onClose,
+    onChanged,
+  }: {
+    householdId: string;
+    door: string;
+    returnFocus?: { current: HTMLElement | null };
+    onClose: () => void;
+    onChanged: () => void;
+  }) => {
+    /* As the real panel gives focus back: to what opened it, or to the element
+       named when that has gone. */
+    const opener = useRef(document.activeElement);
+    return (
+      <div role="dialog" aria-label={`History of ${door}`} data-household={householdId}>
+        <button type="button" onClick={onChanged}>
+          Change something
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            const target = opener.current?.isConnected ? opener.current : returnFocus?.current;
+            if (target instanceof HTMLElement) target.focus();
+            onClose();
+          }}
+        >
+          Close the panel
+        </button>
+      </div>
+    );
+  },
+}));
 
 const { apiFetch } = vi.hoisted(() => ({ apiFetch: vi.fn() }));
 vi.mock("@/lib/api-client", async () => {
@@ -603,7 +645,7 @@ describe("ConsolidatedHistory", () => {
     render(<ConsolidatedHistory />);
     const row = await card("Blk 123, #05-123");
 
-    await user.click(within(row).getByRole("button"));
+    await user.click(within(within(row).getByRole("list")).getByRole("button"));
     await user.click(screen.getByRole("radio", { name: "High" }));
 
     apiFetch.mockImplementation((path: string) => {
@@ -630,7 +672,7 @@ describe("ConsolidatedHistory", () => {
     render(<ConsolidatedHistory />);
     const row = await card("Blk 123, #05-123");
 
-    await user.click(within(row).getByRole("button"));
+    await user.click(within(within(row).getByRole("list")).getByRole("button"));
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
@@ -924,7 +966,7 @@ describe("ConsolidatedHistory", () => {
     await screen.findByText(door("Blk 123, #05-123"));
 
     const row = await card("Blk 123, #05-123");
-    await user.click(within(row).getByRole("button"));
+    await user.click(within(within(row).getByRole("list")).getByRole("button"));
     expect(screen.getByRole("dialog", { name: "Amend #05-123" })).toBeInTheDocument();
   });
 
@@ -1200,9 +1242,14 @@ describe("teams", () => {
     render(<ConsolidatedHistory />);
 
     const known = await card("Blk 123, #05-123");
-    expect(within(known).getByText("Tan")).toBeInTheDocument();
+    // Under the door as a link, and as the button that opens its history from lg.
+    expect(within(known).getAllByText("Tan")).toHaveLength(2);
     expect(within(known).getByText("Asked for Mandarin material")).toBeInTheDocument();
     expect(within(known).getByRole("link")).toHaveAttribute("href", "/households/h1");
+    // The button's name carries the door and who lives there, as it reads.
+    expect(
+      within(known).getByRole("button", { name: /^History for Blk 123, #05-123\s*Tan$/ }),
+    ).toBeInTheDocument();
     // A door nobody has named shows just its unit.
     expect(within(await card("Blk 123, #05-124")).getByRole("link")).toHaveTextContent(
       /^Blk 123, #05-124$/,
@@ -1240,5 +1287,77 @@ describe("teams", () => {
 
     expect(await screen.findByText("Could not export those records.")).toBeInTheDocument();
     expect(csv).toBe("");
+  });
+});
+
+describe("the wide layout (#283)", () => {
+  const filterPane = () => screen.getByLabelText("Filter by block").closest("div.space-y-2");
+
+  it("puts the filters in a pane of their own, the households in the other", async () => {
+    serve([entry("h1")]);
+    render(<ConsolidatedHistory />);
+    const row = await card("Blk 123, #05-123");
+
+    const pane = filterPane();
+    expect(pane).not.toBeNull();
+    expect(pane?.contains(row)).toBe(false);
+  });
+
+  it("opens a household's history from its door, keeping the page's grouping", async () => {
+    const user = userEvent.setup();
+    serve([entry("h1"), entry("h1")]);
+    render(<ConsolidatedHistory />);
+    await screen.findByText(door("Blk 123, #05-123"));
+
+    // Still one card for the door, linking to its page below lg.
+    expect(screen.getAllByRole("link")).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "History for Blk 123, #05-123" }));
+    expect(screen.getByRole("dialog", { name: "History of Blk 123 · #05-123" })).toHaveAttribute(
+      "data-household",
+      "h1",
+    );
+  });
+
+  it("reads the list from its first page again after a change in the panel, and closes it", async () => {
+    const user = userEvent.setup();
+    serve([entry("h1")]);
+    render(<ConsolidatedHistory />);
+    await screen.findByText(door("Blk 123, #05-123"));
+    await user.click(screen.getByRole("button", { name: "History for Blk 123, #05-123" }));
+    const reads = () =>
+      apiFetch.mock.calls.filter(([path]) => String(path).startsWith("/history?")).length;
+    const before = reads();
+
+    await user.click(screen.getByRole("button", { name: "Change something" }));
+    await waitFor(() => {
+      expect(reads()).toBe(before + 1);
+    });
+    expect(
+      String(
+        apiFetch.mock.calls.filter(([path]) => String(path).startsWith("/history?")).at(-1)?.[0],
+      ),
+    ).toContain("offset=0");
+    await user.click(screen.getByRole("button", { name: "Close the panel" }));
+    expect(screen.queryByRole("dialog", { name: /History of/ })).not.toBeInTheDocument();
+  });
+
+  it("sends focus back to the door, or to the search once the household's records have gone", async () => {
+    const user = userEvent.setup();
+    serve([entry("h1"), entry("h2", { unitNumber: "#05-124" })]);
+    render(<ConsolidatedHistory />);
+    await screen.findByText(door("Blk 123, #05-123"));
+
+    await user.click(screen.getByRole("button", { name: "History for Blk 123, #05-123" }));
+    await user.click(screen.getByRole("button", { name: "Close the panel" }));
+    expect(screen.getByRole("button", { name: "History for Blk 123, #05-123" })).toHaveFocus();
+
+    await user.click(screen.getByRole("button", { name: "History for Blk 123, #05-123" }));
+    serve([entry("h2", { unitNumber: "#05-124" })]);
+    await user.click(screen.getByRole("button", { name: "Change something" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "History for Blk 123, #05-123" })).toBeNull();
+    });
+    await user.click(screen.getByRole("button", { name: "Close the panel" }));
+    expect(screen.getByLabelText("Search by unit, name or contact")).toHaveFocus();
   });
 });

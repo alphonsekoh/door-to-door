@@ -1,9 +1,10 @@
-import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { type AnyColumn, and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { DbOrTx } from "@/db/client";
 import { blocks, followUps, households, users, visits, type FollowUpStatus } from "@/db/schema";
 import { firstOrThrow, getOrThrow } from "@/server/db-utils";
 import { liveFollowUp } from "@/server/follow-ups/list-rule";
+import type { AttentionSort } from "@/generated/types.gen";
 import { NotFoundError } from "@/server/http/errors";
 import { attachTeams } from "@/server/teams/access";
 import type { HouseholdRow, VisitRow } from "@/server/visits/service";
@@ -360,6 +361,44 @@ const AT_LEAST: Record<"medium" | "high", ("medium" | "high")[]> = {
   high: ["high"],
 };
 
+/* A door's text in natural order, so block 9 comes before block 10, #05-2
+   before #05-12 and A10 before B2: split into its runs of digits and of
+   anything else, the digits padded to one width. The text itself breaks a tie. */
+function naturalKey(text: AnyColumn) {
+  return sql`array(
+    select case when t.m[1] ~ '^\\d' then lpad(t.m[1], 24, '0') else t.m[1] end
+    from regexp_matches(${text}, '(\\d+|\\D+)', 'g') with ordinality as t(m, i)
+    order by t.i
+  )`;
+}
+
+/*
+ * Every order ends on the visit id, so doors that tie keep one place from
+ * page to page. `waiting` is oldest first: the longer a yes has been left,
+ * the more it has cost.
+ */
+function attentionOrder(sort: AttentionSort) {
+  const waiting = [asc(visits.createdAt), asc(visits.id)];
+  switch (sort) {
+    case "waiting":
+      return waiting;
+    case "recent":
+      return [desc(visits.createdAt), asc(visits.id)];
+    case "door":
+      return [
+        asc(naturalKey(blocks.name)),
+        asc(blocks.name),
+        asc(naturalKey(blocks.street)),
+        asc(blocks.street),
+        asc(naturalKey(households.unitNumber)),
+        asc(households.unitNumber),
+        asc(visits.id),
+      ];
+    case "interest":
+      return [asc(sql`case ${visits.interestLevel} when 'high' then 0 else 1 end`), ...waiting];
+  }
+}
+
 /*
  * Doors that said yes and were never gone back to.
  *
@@ -378,6 +417,7 @@ export async function listHouseholdsNeedingAttention(
   options: {
     minimumInterest: "medium" | "high";
     blockId?: string | undefined;
+    sort?: AttentionSort | undefined;
     limit: number;
     offset: number;
   },
@@ -416,9 +456,7 @@ export async function listHouseholdsNeedingAttention(
       .innerJoin(households, eq(households.id, visits.householdId))
       .innerJoin(blocks, eq(blocks.id, households.blockId))
       .where(filter)
-      /* Oldest first: the longer a yes has been left, the more it has cost. The
-         id keeps doors whose last visits tie in one order from page to page. */
-      .orderBy(asc(visits.createdAt), asc(visits.id))
+      .orderBy(...attentionOrder(options.sort ?? "waiting"))
       .limit(options.limit)
       .offset(options.offset)
       .then((found) => attachTeams(db, found)),

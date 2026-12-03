@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ReactElement } from "react";
+import { type ReactElement, useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import {
   AttentionList,
@@ -13,9 +13,11 @@ import type * as ApiClientModule from "@/lib/api-client";
 import { focusDropped, pressByKey } from "../../../test/focus-dropped";
 
 /* A door's label, drawn in pieces so its unit number never breaks: the
-   innermost element holding the whole of it. */
+   innermost element in a card's link holding the whole of it. The table's door
+   button says it again, and is for the table (it is CSS that shows one). */
 const door = (label: string) => (_: string, element: Element | null) =>
-  element?.textContent === label &&
+  element?.closest("a") != null &&
+  element.textContent === label &&
   ![...element.children].some((child) => child.textContent === label);
 
 const { apiFetch } = vi.hoisted(() => ({ apiFetch: vi.fn() }));
@@ -31,6 +33,45 @@ const { searchParams } = vi.hoisted(() => ({
 }));
 vi.mock("next/navigation", () => ({
   useSearchParams: () => searchParams.value,
+}));
+
+/* The panel is tested on its own (household-history-sheet.test.tsx); here it is
+   what the table's door opens, and what it tells the list. */
+vi.mock("@/components/households/household-history-sheet", () => ({
+  HouseholdHistorySheet: ({
+    householdId,
+    door,
+    returnFocus,
+    onClose,
+    onChanged,
+  }: {
+    householdId: string;
+    door: string;
+    returnFocus?: { current: HTMLElement | null };
+    onClose: () => void;
+    onChanged: () => void;
+  }) => {
+    /* As the real panel gives focus back: to what opened it, or to the element
+       named when that has gone. */
+    const opener = useRef(document.activeElement);
+    return (
+      <div role="dialog" aria-label={`History of ${door}`} data-household={householdId}>
+        <button type="button" onClick={onChanged}>
+          Change something
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            const target = opener.current?.isConnected ? opener.current : returnFocus?.current;
+            if (target instanceof HTMLElement) target.focus();
+            onClose();
+          }}
+        >
+          Close the panel
+        </button>
+      </div>
+    );
+  },
 }));
 
 const { useRole } = vi.hoisted(() => ({ useRole: vi.fn() }));
@@ -232,7 +273,7 @@ describe("AttentionList", () => {
     render(<AttentionList />);
 
     expect(await screen.findByText(door("Blk 123, #05-123"))).toBeInTheDocument();
-    expect(screen.getByText(/Mr Tan/)).toBeInTheDocument();
+    expect(within(screen.getByRole("link")).getByText(/Mr Tan/)).toBeInTheDocument();
   });
 
   it("asks for the first page, high interest only, in every block by default", async () => {
@@ -250,6 +291,8 @@ describe("AttentionList", () => {
     render(<AttentionList />);
 
     expect(await screen.findByText(/last visited 3 days ago/)).toBeInTheDocument();
+    // And the table's Last visit column, with the day beside it.
+    expect(screen.getByRole("cell", { name: /3 days ago/ })).toBeInTheDocument();
   });
 
   it("shows the interest level in words", async () => {
@@ -261,7 +304,8 @@ describe("AttentionList", () => {
   it("carries the note from the visit that put it on the list", async () => {
     serveRows([row("#05-123", { description: "Asked for a Bible" })]);
     render(<AttentionList />);
-    expect(await screen.findByText("Asked for a Bible")).toBeInTheDocument();
+    // On the card, and under the name in the table.
+    expect(await screen.findAllByText("Asked for a Bible")).toHaveLength(2);
   });
 
   it("links to the unit's full timeline", async () => {
@@ -938,5 +982,167 @@ describe("adding a door to the follow-up list", () => {
       expect(screen.queryByRole("dialog")).toBeNull();
     });
     expect(apiFetch).not.toHaveBeenCalledWith("/follow-ups", expect.anything());
+  });
+});
+
+describe("the table's sort (#283)", () => {
+  const four = [row("#05-12"), row("#05-13"), row("#06-01"), row("#07-02")];
+  const head = (name: string) => screen.getByRole("columnheader", { name: new RegExp(name) });
+
+  it("shows the order asked for on its head, and the default as the longest waiting", async () => {
+    serveRows(four);
+    render(<AttentionList />);
+    await screen.findByText(door("Blk 123, #05-12"));
+
+    expect(head("Last visit")).toHaveAttribute("aria-sort", "ascending");
+    expect(head("Door")).toHaveAttribute("aria-sort", "none");
+    expect(head("Interest")).toHaveAttribute("aria-sort", "none");
+    expect(screen.queryByText(/^Sorted by/)).not.toBeInTheDocument();
+  });
+
+  it("reads the sort from the address, asks the server for it and shows it", async () => {
+    searchParams.value = new URLSearchParams("sort=interest");
+    serveRows(four);
+    render(<AttentionList />);
+    await screen.findByText(door("Blk 123, #05-12"));
+
+    expect(listRequests()).toEqual(["/households/attention?limit=50&offset=0&sort=interest"]);
+    expect(head("Interest")).toHaveAttribute("aria-sort", "descending");
+    expect(head("Last visit")).toHaveAttribute("aria-sort", "none");
+  });
+
+  it("writes a pressed head to the address and reads the list again from the first page", async () => {
+    const user = userEvent.setup();
+    serveRows(four);
+    const { rerender } = render(<AttentionList />);
+    await screen.findByText(door("Blk 123, #05-12"));
+
+    await user.click(within(head("Door")).getByRole("button"));
+    expect(address()).toBe("/admin/attention?sort=door");
+    follow(rerender);
+    await waitFor(() => {
+      expect(listRequests().at(-1)).toBe("/households/attention?limit=50&offset=0&sort=door");
+    });
+    expect(head("Door")).toHaveAttribute("aria-sort", "ascending");
+  });
+
+  it("turns Last visit between the longest waiting and the newest", async () => {
+    const user = userEvent.setup();
+    serveRows(four);
+    render(<AttentionList />);
+    await screen.findByText(door("Blk 123, #05-12"));
+
+    await user.click(within(head("Last visit")).getByRole("button"));
+    expect(address()).toBe("/admin/attention?sort=recent");
+    expect(head("Last visit")).toHaveAttribute("aria-sort", "descending");
+
+    await user.click(within(head("Last visit")).getByRole("button"));
+    expect(address()).toBe("/admin/attention");
+  });
+
+  it("keeps the block and the toggle when a head is pressed, and the sort when they change", async () => {
+    const user = userEvent.setup();
+    searchParams.value = new URLSearchParams(`blockId=${BLOCK_B}`);
+    serveRows(four);
+    render(<AttentionList />);
+    await screen.findByText(door("Blk 123, #05-12"));
+
+    await user.click(within(head("Interest")).getByRole("button"));
+    expect(address()).toBe(`/admin/attention?blockId=${BLOCK_B}&sort=interest`);
+    await user.click(screen.getByRole("button", { name: "Include medium interest" }));
+    expect(address()).toBe(
+      `/admin/attention?blockId=${BLOCK_B}&minimumInterest=medium&sort=interest`,
+    );
+  });
+
+  it("keeps the next page in the order asked for, from the rows already read", async () => {
+    const user = userEvent.setup();
+    searchParams.value = new URLSearchParams("sort=door");
+    serveRows([row("#05-12"), row("#05-13")], 4);
+    render(<AttentionList />);
+    await screen.findByText(door("Blk 123, #05-12"));
+
+    await user.click(screen.getByRole("button", { name: "Show more (2 of 4)" }));
+    await waitFor(() => {
+      expect(listRequests().at(-1)).toBe("/households/attention?limit=50&offset=2&sort=door");
+    });
+  });
+
+  it("says, where there is no table, that the list is sorted, and goes back to the default", async () => {
+    const user = userEvent.setup();
+    searchParams.value = new URLSearchParams("sort=recent");
+    serveRows(four);
+    render(<AttentionList />);
+    await screen.findByText(door("Blk 123, #05-12"));
+
+    expect(screen.getByText(/^Sorted by newest last visit\./)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Longest waiting first" }));
+    expect(address()).toBe("/admin/attention");
+  });
+
+  it("makes every head a real column head", async () => {
+    serveRows(four);
+    render(<AttentionList />);
+    await screen.findByText(door("Blk 123, #05-12"));
+
+    expect(
+      screen.getAllByRole("columnheader").map((header) => header.textContent.replace(/[▲▼]/, "")),
+    ).toEqual(["Door", "Name", "Interest", "Last visit", "Visits", "Add to list"]);
+    for (const name of ["Door", "Interest", "Last visit"]) {
+      expect(within(head(name)).getByRole("button")).toBeInTheDocument();
+    }
+  });
+});
+
+describe("the door in the table (#283)", () => {
+  it("opens the household's history in the panel, and stays a link to its page as a card", async () => {
+    const user = userEvent.setup();
+    serveRows([row("#05-12", { name: "Mr Tan" })]);
+    render(<AttentionList />);
+    await screen.findByText(door("Blk 123, #05-12"));
+
+    expect(screen.getByRole("link")).toHaveAttribute("href", "/households/h-#05-12");
+    await user.click(screen.getByRole("button", { name: "History for Blk 123 · #05-12" }));
+    const panel = screen.getByRole("dialog", { name: "History of Blk 123 · #05-12" });
+    expect(panel).toHaveAttribute("data-household", "h-#05-12");
+  });
+
+  it("reads the list again from the first page when something changed in the panel", async () => {
+    const user = userEvent.setup();
+    serveRows([row("#05-12")]);
+    render(<AttentionList />);
+    await screen.findByText(door("Blk 123, #05-12"));
+    await user.click(screen.getByRole("button", { name: "History for Blk 123 · #05-12" }));
+    const before = listRequests().length;
+
+    await user.click(screen.getByRole("button", { name: "Change something" }));
+    await waitFor(() => {
+      expect(listRequests()).toHaveLength(before + 1);
+    });
+    expect(listRequests().at(-1)).toBe("/households/attention?limit=50&offset=0");
+  });
+
+  it("sends focus back to the search when the door has left the list, and to the door otherwise", async () => {
+    const user = userEvent.setup();
+    let rows = [row("#05-12"), row("#05-13")];
+    serve(() => page(rows));
+    render(<AttentionList />);
+    await screen.findByText(door("Blk 123, #05-12"));
+
+    // Still listed: nothing is named, so focus goes back to the door.
+    await user.click(screen.getByRole("button", { name: "History for Blk 123 · #05-12" }));
+    await user.click(screen.getByRole("button", { name: "Close the panel" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "History for Blk 123 · #05-12" })).toHaveFocus();
+
+    // Listed from inside the panel: the row is gone after the re-read.
+    await user.click(screen.getByRole("button", { name: "History for Blk 123 · #05-12" }));
+    rows = [row("#05-13")];
+    await user.click(screen.getByRole("button", { name: "Change something" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "History for Blk 123 · #05-12" })).toBeNull();
+    });
+    await user.click(screen.getByRole("button", { name: "Close the panel" }));
+    expect(searchBox()).toHaveFocus();
   });
 });
