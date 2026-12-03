@@ -215,6 +215,23 @@ describe("sortPlanRows", () => {
     ]);
   });
 
+  it("puts a level this build does not know after every other, whichever way it runs (#297)", () => {
+    const levels: Spec[] = (["maybe", "no_response", "high"] as const).map((interest) => ({
+      id: interest,
+      block: "1",
+      unit: "#01-01",
+      interest: interest as InterestLevel,
+    }));
+    const by = (direction: "ascending" | "descending") =>
+      ids(sortPlanRows(rows(levels), { key: "interest", direction }));
+    expect(by("descending")).toEqual(["high", "no_response", "maybe"]);
+    expect(by("ascending")).toEqual(["no_response", "high", "maybe"]);
+    // It ranks below any wanted level, so a filter drops it rather than throwing.
+    expect(ids(filterPlanRows(rows(levels), { ...NO_FILTERS, interest: "medium" }))).toEqual([
+      "high",
+    ]);
+  });
+
   it("puts the longest unvisited first, then the latest, nulls last both ways", () => {
     expect(sorted("lastVisit", "ascending")).toEqual(["e", "b", "a", "c", "d"]);
     expect(sorted("lastVisit", "descending")).toEqual(["c", "a", "b", "e", "d"]);

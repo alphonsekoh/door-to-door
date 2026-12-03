@@ -19,6 +19,7 @@ export const WITHDRAW_REASONS: readonly Reason[] = [
   { value: "changed_mind", ...BY_VALUE.changed_mind },
 ];
 
-export function withdrawReasonLabel(reason: ErasureWithdrawReason): string {
-  return BY_VALUE[reason].label;
+/* The raw value for a reason this build does not know. */
+export function withdrawReasonLabel(reason: string): string {
+  return (BY_VALUE as Partial<Record<string, { label: string }>>)[reason]?.label ?? reason;
 }

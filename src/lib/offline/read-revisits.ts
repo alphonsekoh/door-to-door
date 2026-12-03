@@ -1,6 +1,7 @@
 import type { RevisitEntry, RevisitList } from "@/generated/types.gen";
 import { zRevisitList } from "@/generated/zod.gen";
 import { SEND_TIMEOUT_MS } from "@/lib/sync/transport";
+import { fitsContract } from "@/lib/tolerant-read";
 
 /*
  * A follow-up session's list as the server holds it now, for the offline
@@ -20,7 +21,7 @@ export async function readRevisits(
     });
     if (!response.ok) return null;
     const body: unknown = await response.json();
-    return zRevisitList.safeParse(body).success ? (body as RevisitList).data : null;
+    return fitsContract(zRevisitList, body) ? (body as RevisitList).data : null;
   } catch {
     return null;
   }

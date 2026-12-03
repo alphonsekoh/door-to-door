@@ -71,10 +71,14 @@ export const FIRST_DIRECTION: Record<PlanSortKey, SortDirection> = {
   due: "ascending",
 };
 
-/* From the one best-first list, so a new outcome cannot be left unranked. */
+/* From the one best-first list, so a new outcome cannot be left unranked.
+   A level this build does not know has no rank (#297). */
 const INTEREST_RANK = Object.fromEntries(
   INTEREST_OUTCOMES.map((outcome, index) => [outcome.value, INTEREST_OUTCOMES.length - 1 - index]),
 ) as Record<InterestLevel, number>;
+
+const rankOf = (level: string): number | undefined =>
+  (INTEREST_RANK as Partial<Record<string, number>>)[level];
 
 const numeric = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
 
@@ -86,11 +90,12 @@ function byPlace(a: PlanRow, b: PlanRow): number {
   );
 }
 
-/* Null when the row has nothing in this column: such rows stay last either way. */
+/* Null when the row has nothing in this column, or a level with no rank:
+   such rows stay last either way. */
 function valueOf(row: PlanRow, key: Exclude<PlanSortKey, "block">): number | null {
   switch (key) {
     case "interest":
-      return row.interest === null ? null : INTEREST_RANK[row.interest];
+      return row.interest === null ? null : (rankOf(row.interest) ?? null);
     case "lastVisit":
       return row.lastVisitAt === null ? null : Date.parse(row.lastVisitAt);
     case "due":
@@ -130,7 +135,7 @@ export function filterPlanRows(rows: readonly PlanRow[], filters: PlanFilters): 
     if (filters.blockId !== "" && row.blockId !== filters.blockId) return false;
     if (filters.interest !== "any") {
       const wanted = INTEREST_RANK[filters.interest === "high" ? "high" : "medium"];
-      if (row.interest === null || INTEREST_RANK[row.interest] < wanted) return false;
+      if (row.interest === null || (rankOf(row.interest) ?? -1) < wanted) return false;
     }
     return !filters.overdueOnly || row.overdue;
   });

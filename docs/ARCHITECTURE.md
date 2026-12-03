@@ -402,6 +402,10 @@ look for the same names. Only the plain-http runs, E2E and Compose, turn it off
   the app, and a relay hands its value on in a transition, so a screen whose own script
   is late keeps its server HTML. Until that screen is live, the shell reads `loading`
   (D-113-7).
+- A screen that throws is drawn by `src/app/error.tsx` (`ErrorState`) inside `AppShell`, so the
+  nav, sync bar and update banner stay; a throw in the shell itself falls to
+  `src/app/global-error.tsx`, which has its own document, no nav and no Update (D-297-1,
+  D-297-2). `useWaitingUpdate` serves the banner and the error state (D-297-4).
 - `useRole()` is UI affordance only. Its role comes from the latest `GET /users/me`
   (`loadCurrentUser()`) when that matches the token's user, else from the token. It
   subscribes to that role, not the account store, so an answer that changes nothing
@@ -682,7 +686,7 @@ save ─► IndexedDB ─► controller (trigger) ─► Web Lock ─► GET /ap
 - `src/lib/sync/`: `enqueue` builds the item, `engine` sends a run, `classify` decides
   each outcome, `backoff` times retries, `controller` owns triggers, the lock and the
   timer. `idb-queue` and `memory-queue` implement `SyncQueue`; `record` validates every
-  read, salvaging a record whose knock and owner are intact (D-34-8). `signed-in`
+  read, salvaging a record whose knock and owner are intact (D-34-8) and reading its `serverVisit` tolerantly (D-297-8). `signed-in`
   checks the cookie's member before each batch, and confirms a sign-out. `forget-sent`
   drops the signing-out member's sent records (`deleteSentBy`, D-129-6). After a run
   storage fails, the controller waits 5 s doubling to 5 min before its timer fires again
@@ -693,7 +697,7 @@ save ─► IndexedDB ─► controller (trigger) ─► Web Lock ─► GET /ap
   `SyncStatusBar` (pinned only while something is unsent) and `SyncQueueSheet` (a chunk
   of its own, fetched when the page is idle) show it and retry it. The unit list overlays
   unsent records (`unit-overlay.ts`).
-- Outcomes are D-33-16 (per item) and D-33-17 (whole batch); the cap and isolation are
+- Outcomes are D-33-16 (per item) and D-33-17 (whole batch; a result is read one by one, D-297-7); the cap and isolation are
   D-33-26, D-33-6 and D-33-27 (a whole-request failure is never charged to a record). A
   `413` is handled as a `400` (D-126-11).
 - A batch is at most 25 records (`BATCH_SIZE`). The contract accepts 100, and 25 leaves
@@ -712,7 +716,8 @@ offline: SW fallback /offline ─► OfflineShell ─► loadLocalCopy, usableCo
 - The copy (`src/lib/offline/`, `v: 4`) holds the member, the session and its blocks (`outingBlocks`, D-278-3), each opened
   block's `HouseholdSummary[]`, a follow-up session's list and the threads of its
   households (`useThreadCache`, 12 h each, D-275-10 to D-275-12), validated with the
-  generated Zod on read (D-77-3, D-117-17). The shell reads the list again once the
+  generated Zod on read (D-77-3, D-117-17), which accepts an unknown interest level or
+  religion (`fitsContract`, D-297-5). The shell reads the list again once the
   server answers. A follow-up session's list alone makes the copy usable: the shell's
   home is then the list, then "Blocks in this session". A follow-up session offers every
   block it has (D-278-1): opened ones whole, a listed one never opened from the list,

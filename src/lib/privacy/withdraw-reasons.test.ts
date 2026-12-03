@@ -13,4 +13,8 @@ describe("withdraw reasons", () => {
     expect(withdrawReasonLabel("mistake")).toBe("Logged by mistake");
     expect(withdrawReasonLabel("changed_mind")).toBe("They changed their mind");
   });
+
+  it("gives a reason this build does not know as it was sent, never a throw (#297)", () => {
+    expect(withdrawReasonLabel("duplicate")).toBe("duplicate");
+  });
 });

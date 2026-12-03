@@ -1,6 +1,7 @@
-import { zSyncVisitsResponse } from "@/generated/zod.gen";
-import type { VisitSyncItem, VisitSyncRequest, VisitSyncResponse } from "@/generated/types.gen";
+import { zVisitSyncResult } from "@/generated/zod.gen";
+import type { VisitSyncItem, VisitSyncRequest, VisitSyncResult } from "@/generated/types.gen";
 import { ApiRequestError, apiFetch } from "@/lib/api-client";
+import { fitsContract } from "@/lib/tolerant-read";
 import type { SendOutcome } from "@/lib/sync/types";
 
 /*
@@ -39,8 +40,18 @@ export async function sendBatch(
        there is fetch itself giving up, or the timeout. */
     return error instanceof SyntaxError ? { kind: "invalid" } : { kind: "network" };
   }
-  /* Checked, then used as parsed JSON: zod's output types every optional
-     field as possibly undefined, which the contract's types forbid. */
-  if (!zSyncVisitsResponse.safeParse(response).success) return { kind: "invalid" };
-  return { kind: "ok", results: (response as VisitSyncResponse).results };
+  /* Read result by result (D-297-7): a result this build cannot read is left
+     out, so its record is charged a missing result and sent again, while the
+     others apply. An unknown status is never read as sent. Checked, then used
+     as parsed JSON: zod's output types every optional field as possibly
+     undefined, which the contract's types forbid. */
+  const results: unknown =
+    typeof response === "object" && response !== null ? Reflect.get(response, "results") : null;
+  if (!Array.isArray(results)) return { kind: "invalid" };
+  return {
+    kind: "ok",
+    results: results.filter((result) =>
+      fitsContract(zVisitSyncResult, result),
+    ) as VisitSyncResult[],
+  };
 }

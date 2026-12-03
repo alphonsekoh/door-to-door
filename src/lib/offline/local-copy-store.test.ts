@@ -166,6 +166,38 @@ describe("the local copy on disk", () => {
     expect(await loadLocalCopy(NOW)).toEqual({ ...copy(), threads: [recent] });
   });
 
+  it("keeps a copy that holds an interest level this build does not know", async () => {
+    const recent = thread("01", NOW);
+    const newer: LocalCopy = {
+      ...copy(),
+      threads: [
+        {
+          ...recent,
+          history: {
+            ...recent.history,
+            visits: [
+              {
+                id: "0190a000-0000-7000-8000-000000000091",
+                householdId: recent.history.household.id,
+                sessionId: "0190a000-0000-7000-8000-0000000000dd",
+                member: { id: ALICE, name: "Alice" },
+                team: null,
+                interestLevel: "maybe" as never,
+                description: "",
+                clientCreatedAt: STAMP,
+                createdAt: STAMP,
+                updatedAt: STAMP,
+              },
+            ],
+          },
+        },
+      ],
+    };
+    await writeRaw(newer);
+    expect(await loadLocalCopy(NOW)).toEqual(newer);
+    expect(await raw()).toEqual(newer);
+  });
+
   it("reads an unreadable copy as nothing, and deletes it", async () => {
     await writeRaw({ v: 99, member: "someone" });
     expect(await loadLocalCopy()).toBeNull();

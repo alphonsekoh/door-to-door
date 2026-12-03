@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { zRecordedVisit, zVisit, zVisitSyncItem } from "@/generated/zod.gen";
+import { fitsContract } from "@/lib/tolerant-read";
 import type { QueuedVisit } from "@/lib/sync/types";
 
 /*
@@ -51,16 +52,19 @@ function field(raw: unknown, key: string): unknown {
 export function readRecord(raw: unknown): QueuedVisit {
   /* The checked value as stored, not zod's copy: zod's output types every
      optional field as possibly undefined, which the contract's types forbid. */
-  const whole = zEnvelope.safeParse(raw);
-  if (whole.success && whole.data.id === whole.data.item.id) return raw as QueuedVisit;
+  const salvage = zSalvageable.safeParse(raw);
+  const itemIsOurs = salvage.success && salvage.data.id === salvage.data.item.id;
+  /* The server's copy of the visit may hold a level this build does not
+     know, as a sync answer may (D-297-8); the knock itself is still checked
+     strictly by `zSalvageable` above. */
+  if (itemIsOurs && fitsContract(zEnvelope, raw)) return raw as QueuedVisit;
 
   const id = String(field(raw, "id"));
   const ownerId = field(raw, "ownerId");
   const stamp = field(raw, "enqueuedAt");
   const enqueuedAt = typeof stamp === "number" ? stamp : 0;
 
-  const salvage = zSalvageable.safeParse(raw);
-  if (salvage.success && salvage.data.id === salvage.data.item.id) {
+  if (salvage.success && itemIsOurs) {
     /* Its age from the knock, which was validated, and from the stored stamp
        only when that is older: an unreadable or zero stamp must not read as
        1970 (the next purge would delete a sendable record), nor a restamp

@@ -84,8 +84,8 @@ at phone viewports, on Chromium (Pixel 5) and WebKit (iPhone 13), and three wide
 projects (a Galaxy Fold unfolded, a desktop, an iPad sideways) that run only the tests
 titled `@wide` (D-283-11): signing in (Google
 through a local stand-in, never the real one), ending sign-ins, recording a visit online
-and offline, a session's lifecycle, a follow-up session, teams, the account screen, the
-PWA, the largest text, and the admin lists' address (an old `?q=` link, Needs a return
+and offline, a session's lifecycle, a follow-up session, teams, the account screen, a screen's
+error state, the PWA, the largest text, and the admin lists' address (an old `?q=` link, Needs a return
 visit's filters). CI runs it on every pull request into `stage` or `main`, and on one into
 `dev` or a feature branch only with the `e2e` label; once enabled, `.githooks/pre-push` runs
 it in CI's Linux container before each push that changes code, unless that tree has passed

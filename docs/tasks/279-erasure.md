@@ -81,7 +81,7 @@ _(owner)_.
   `household_erased`, recognised by `isErased`; there is no new `RecordState` and no
   `isSettled`. It carries only id, block, unit, session and times. Carves out D-33-2 (the
   erased stub). _Refined by D-279-29, D-279-30._ _(owner, Q2.)_
-- **D-279-17 · App start purges for every owner, signed in or not** (`purge-on-start.ts`,
+- **D-279-17 · App start purges for every owner, signed in or not** _(corrupt-record rule refined by D-297-8)_ (`purge-on-start.ts`,
   from `SyncProvider`'s mount): sent records and stubs older than 24 hours; any record
   still unsent 30 days after it was saved, held, stopped and unreadable ones included (or
   at once when its time cannot be read); an expired copy, by calling `loadLocalCopy`.

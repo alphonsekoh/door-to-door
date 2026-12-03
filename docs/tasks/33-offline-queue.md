@@ -58,7 +58,7 @@ Owner decisions are marked **(owner)**.
   Locks the run goes ahead in-tab. Tabs tell each other to re-read over
   `BroadcastChannel`. _Why:_ the server's idempotency keeps a double send harmless, so
   the lock is an economy, not a guarantee. _Research:_ R-45.
-- **D-33-8 · Every stored record is validated on read.** _"Never deleted" superseded by D-279-17: a corrupt record is deleted 30 days after it was saved, or at once if its time cannot be read._ A record failing the generated
+- **D-33-8 · Every stored record is validated on read.** _Refined by D-297-8: a sent record's `serverVisit` may hold an unknown level or religion; its own item stays strict._ _"Never deleted" superseded by D-279-17: a corrupt record is deleted 30 days after it was saved, or at once if its time cannot be read._ A record failing the generated
   schema comes back quarantined as `corrupt`: never thrown, never deleted, never sent,
   not retryable. _Why:_ storage outlives the code that wrote it; deleting may drop a
   real knock.
@@ -105,7 +105,7 @@ Owner decisions are marked **(owner)**.
 - **D-33-17 · Whole-batch responses.** No signal: queue-level backoff, nothing charged.
   `429`: wait 60 s, kept even on Retry. `401` or another member signed in: paused until
   the next page load. `403 account_deactivated` and `422 clock_skew`: retried at most
-  every 5 min (D-83-4, D-76-7). `5xx` or an unparseable `200`: backoff. _Why:_ the
+  every 5 min (D-83-4, D-76-7). `5xx` or an unparseable `200`: backoff (_refined by D-297-7: unparseable now means not JSON, or `results` not a list; an unreadable result is charged as missing, so an all-unreadable 200 is charged per record, which departs from D-33-6 and D-87-2_). _Why:_ the
   server's own answer decides the wait; a tap past a `429` would only earn another.
 - **D-33-18 · Retry resets attempts and skew count and lifts the engine's own waits**
   (backoff, isolation, 5-minute probes), but not a `429` wait or a sign-out pause.

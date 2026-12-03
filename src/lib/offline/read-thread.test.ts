@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readThread } from "@/lib/offline/read-thread";
-import { history, householdId } from "../../../test/thread-fixtures";
+import { history, householdId, visit } from "../../../test/thread-fixtures";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -21,6 +21,16 @@ describe("readThread", () => {
       `/api/households/${householdId("1")}?limit=20&offset=0`,
       expect.objectContaining({ cache: "no-store" }),
     );
+  });
+
+  it("keeps a history holding an interest level and a religion this build does not know", async () => {
+    const newer = history(
+      1,
+      [visit("0190a000-0000-7000-8000-000000000091", { interestLevel: "maybe" as never })],
+      "jedi" as never,
+    );
+    respond(200, () => Promise.resolve(newer));
+    expect(await readThread(householdId("1"))).toEqual(newer);
   });
 
   it.each([
