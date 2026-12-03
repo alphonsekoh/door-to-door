@@ -11,6 +11,7 @@ import type {
 } from "@/generated/types.gen";
 import { ApiRequestError } from "@/lib/api-client";
 import type * as ApiClientModule from "@/lib/api-client";
+import { methodOf } from "../../../test/at";
 import { focusDropped, pressByKey } from "../../../test/focus-dropped";
 import { listedPage as listedHouseholds } from "../../../test/listed-page";
 
@@ -610,9 +611,7 @@ describe("a household that leaves the session (#300)", () => {
     expect(line.closest("ul")).not.toBeNull();
 
     await user.keyboard("{Enter}");
-    expect(
-      apiFetch.mock.calls.filter(([, init]) => (init as { method?: string }).method === "DELETE"),
-    ).toHaveLength(1);
+    expect(apiFetch.mock.calls.filter((call) => methodOf(call) === "DELETE")).toHaveLength(1);
   });
 
   it("goes among the blocks when it was its block's last", async () => {
