@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OutingTeam } from "@/components/teams/outing-team";
@@ -520,6 +520,100 @@ describe("on a team", () => {
     view.rerender(<OutingTeam sessionId="s1" tick={1} />);
     await waitFor(() => {
       expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    });
+  });
+});
+
+/* Leave and Pair up go as the outcome is drawn, so the confirm or sheet they
+   opened closes after them and hands focus to the sentence that replaced them
+   (#300, D-300-7). */
+describe("where focus goes when the button has gone (#300)", () => {
+  const ben = [participant("me", "Ann Tan", "t1"), participant("ben", "Ben Lim", "t1")];
+
+  it.each([
+    ["by key", true],
+    ["opened by a tap", false],
+  ])("Leave, %s, ends on 'You are not on a team yet.'", async (_how, byKey) => {
+    world.participants = ben;
+    world.teams = [team("Ann & Ben")];
+    writes = () => {
+      world.teams = [];
+      world.participants = [participant("me", "Ann Tan"), participant("ben", "Ben Lim")];
+    };
+    const user = userEvent.setup();
+    render(<OutingTeam sessionId="s1" tick={0} />);
+    const leave = await screen.findByRole("button", { name: "Leave" });
+    if (byKey) await pressByKey(user, leave);
+    else fireEvent.click(leave);
+    await user.click(
+      within(screen.getByRole("alertdialog")).getByRole("button", { name: "Leave team" }),
+    );
+
+    const line = await screen.findByText("You are not on a team yet.");
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    });
+    expect(line).toHaveFocus();
+    expect(line).toHaveAttribute("tabindex", "-1");
+  });
+
+  it("Cancel on Leave returns to Leave, the team still being there", async () => {
+    world.participants = ben;
+    world.teams = [team("Ann & Ben")];
+    const user = userEvent.setup();
+    render(<OutingTeam sessionId="s1" tick={0} />);
+    const leave = await screen.findByRole("button", { name: "Leave" });
+    await pressByKey(user, leave);
+    await user.click(screen.getByRole("button", { name: "Keep as it is" }));
+    await waitFor(() => {
+      expect(leave).toHaveFocus();
+    });
+  });
+
+  it("Create team, opened by a tap, ends on the team's name", async () => {
+    world.participants = [participant("me", "Ann Tan"), participant("ben", "Ben Lim")];
+    writes = () => {
+      world.teams = [team("Ann & Ben")];
+      world.participants = ben;
+      return world.teams[0];
+    };
+    const user = userEvent.setup();
+    render(<OutingTeam sessionId="s1" tick={0} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Pair up" }));
+    const sheet = screen.getByRole("dialog", { name: "Pair up" });
+    await user.click(within(sheet).getByRole("button", { name: /Ben Lim/ }));
+    await user.click(within(sheet).getByRole("button", { name: "Create team" }));
+
+    const line = await screen.findByText("Ann & Ben");
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    expect(line).toHaveFocus();
+    expect(line).toHaveAttribute("tabindex", "-1");
+  });
+
+  it("Cancel on Pair up returns to Pair up, there being no team yet", async () => {
+    world.participants = [participant("me", "Ann Tan"), participant("ben", "Ben Lim")];
+    const user = userEvent.setup();
+    render(<OutingTeam sessionId="s1" tick={0} />);
+    const pair = await screen.findByRole("button", { name: "Pair up" });
+    await pressByKey(user, pair);
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => {
+      expect(pair).toHaveFocus();
+    });
+  });
+
+  it("Rename, which leaves nothing behind, still returns to Rename", async () => {
+    world.participants = ben;
+    world.teams = [team("Ann & Ben")];
+    const user = userEvent.setup();
+    render(<OutingTeam sessionId="s1" tick={0} />);
+    const rename = await screen.findByRole("button", { name: "Rename" });
+    await pressByKey(user, rename);
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => {
+      expect(rename).toHaveFocus();
     });
   });
 });
