@@ -11,6 +11,7 @@ import type { FollowUp, FollowUpList } from "@/generated/types.gen";
 import { apiFetch } from "@/lib/api-client";
 import { groupListedByHousehold, loadAllListed } from "@/lib/follow-ups/listed";
 import { removedByline } from "@/lib/history/follow-ups";
+import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import { useAddressFilters } from "@/lib/hooks/use-address-filters";
 import { formatDay } from "@/lib/history/dates";
 import { displayName } from "@/lib/teams/team-ui";
@@ -75,6 +76,8 @@ export function AdminFollowUps() {
   const [state, setState] = useState<State>({ status: "loading" });
   const [counts, setCounts] = useState<Counts>({ review: null, list: null });
   const [loadingMore, setLoadingMore] = useState(false);
+  /* Show more is disabled while it reads, and gets focus back as it is enabled. */
+  const { notePress, giveBack } = usePressFocus();
   const [editing, setEditing] = useState<FollowUp | null>(null);
   /* What a promotion said, kept until the next tab or change. */
   const [notice, setNotice] = useState<string | null>(null);
@@ -277,9 +280,11 @@ export function AdminFollowUps() {
               type="button"
               disabled={loadingMore}
               onClick={() => {
+                notePress();
                 setLoadingMore(true);
                 void load(state.notes.length).finally(() => {
                   setLoadingMore(false);
+                  giveBack();
                 });
               }}
               className="min-h-11 w-full btn-secondary rounded-xl text-body font-medium"

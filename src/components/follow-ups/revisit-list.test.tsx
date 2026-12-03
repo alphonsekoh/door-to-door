@@ -425,6 +425,33 @@ describe("RevisitList", () => {
     ).toBeInTheDocument();
   });
 
+  /* The same drop after a change that worked (#233, D-208-6). */
+  it.each([
+    ["Mark done", ACTIVE, entry("#05-123")],
+    ["Reopen", PICKED, entry("#05-123", { notes: [note("a", { doneAt: DONE_TONIGHT })] })],
+  ])("gives focus back to the row's %s after it worked", async (label, session, shown) => {
+    let finish: (value: unknown) => void = () => undefined;
+    apiFetch.mockImplementation((_path: string, init?: { method?: string }) =>
+      init?.method === "PATCH"
+        ? new Promise((resolve) => {
+            finish = resolve;
+          })
+        : Promise.resolve(list([shown])),
+    );
+    const user = userEvent.setup();
+    render(<RevisitList active={session} tick={1} isAdmin={false} />);
+    const button = await screen.findByRole("button", { name: `${label}, #05-123` });
+    await pressByKey(user, button);
+    await screen.findByRole("button", { name: "Saving…" });
+    await focusDropped();
+
+    finish({});
+    await waitFor(() => {
+      expect(button).toBeEnabled();
+    });
+    expect(button).toHaveFocus();
+  });
+
   it("says a refused reopen once, and reads the list again", async () => {
     const done = entry("#05-123", { notes: [note("a", { doneAt: DONE_TONIGHT })] });
     let reads = 0;

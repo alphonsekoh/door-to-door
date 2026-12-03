@@ -10,6 +10,7 @@ import type { FollowUp, FollowUpList } from "@/generated/types.gen";
 import { apiFetch } from "@/lib/api-client";
 import { useActiveSession } from "@/lib/hooks/use-active-session";
 import { useAddressFilters } from "@/lib/hooks/use-address-filters";
+import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import { useRole } from "@/lib/hooks/use-role";
 import { SheetPresence } from "@/components/ui/sheet";
 
@@ -91,6 +92,8 @@ export function FollowUpsScreen() {
   const [now] = useState(() => new Date());
   const [state, setState] = useState<State>({ status: "loading" });
   const [loadingMore, setLoadingMore] = useState(false);
+  /* Show more is disabled while it reads, and gets focus back as it is enabled. */
+  const { notePress, giveBack } = usePressFocus();
   const [editing, setEditing] = useState<FollowUp | null>(null);
   /* Switching views quickly must not let an older answer land last. */
   const generation = useRef(0);
@@ -213,9 +216,11 @@ export function FollowUpsScreen() {
               type="button"
               disabled={loadingMore}
               onClick={() => {
+                notePress();
                 setLoadingMore(true);
                 void load(state.notes.length).finally(() => {
                   setLoadingMore(false);
+                  giveBack();
                 });
               }}
               className="min-h-11 w-full btn-secondary rounded-xl text-body font-medium"

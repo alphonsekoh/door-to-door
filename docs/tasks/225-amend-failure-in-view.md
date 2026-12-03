@@ -31,7 +31,7 @@ test; `sheet.tsx` is untouched.
   of the bar. Save changes is not scrolled to, unlike D-213-1's alert-then-button pair.
   This applies D-195-1, D-164-7 and D-213-1 inside a sheet. _Why:_ the bar is always
   pinned in view, and D-214-9 skips it.
-- **D-225-4 · The scroll runs after `useRefusalFocus`'s refocus.** The effect is declared
+- **D-225-4 · The scroll runs after `useRefusalFocus`'s refocus (renamed by D-233-3).** The effect is declared
   below the hook, so Save changes gets focus back first, with `preventScroll`. The alert
   takes no focus. _Why:_ D-208-4, D-214-3 and D-214-5; D-214-2 leaves focus on the button.
 - **D-225-5 · Only a failure appearing scrolls.** Nothing scrolls when the sheet opens
@@ -81,7 +81,7 @@ test; `sheet.tsx` is untouched.
   end 16px above the bar. The E2E suite: 185 passed, 7 skipped.
 - Bites, on mutated copies through a scratch Vitest alias with the worktree untouched
   (reviewer): with the scroll removed 4 tests fail, with the effect above
-  `useRefusalFocus` 1 fails, and with the alert back at the top and the scroll kept 1
+  `useRefusalFocus` (renamed by D-233-3) 1 fails, and with the alert back at the top and the scroll kept 1
   fails. The verifier adds: `block: "end"` fails 1, the scroll put off a frame fails 3, and
   the margin removed fails 1 (a class check; jsdom has no `env()`). All 25 tests pass at
   7a97204 and at 5a5ff04.

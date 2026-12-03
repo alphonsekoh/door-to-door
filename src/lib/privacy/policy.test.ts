@@ -39,7 +39,7 @@ describe("the policy's facts", () => {
 
   it("is last updated on a real day", () => {
     expect(Number.isNaN(new Date(POLICY_UPDATED).getTime())).toBe(false);
-    expect(formatDay(POLICY_UPDATED)).toBe("2 Dec 2026");
+    expect(formatDay(POLICY_UPDATED)).toBe("3 Dec 2026");
   });
 
   it("states the owner's retention periods", () => {
@@ -108,6 +108,9 @@ describe("the periods the code applies (#279)", () => {
       expect.arrayContaining(["requests", "erasures", "phones"]),
     );
     expect(keepOf("erasures")).toContain("no personal data");
+    expect(RETENTION.find((row) => row.id === "erasures")?.what).toBe(
+      "The record of a request to erase data: when it was asked, who passed it on and when, when and by whom it was carried out or withdrawn, and why it was withdrawn",
+    );
   });
 
   it("allows ten weekdays to act on a request", () => {

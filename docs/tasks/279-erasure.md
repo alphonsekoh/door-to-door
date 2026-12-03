@@ -23,11 +23,11 @@ _(owner)_.
   delete the visits, no detach.)_
 - **D-279-2 · `erasure_requests` holds no personal data.** One of `household_id` or
   `user_id`, when asked, who logged it, when and by whom it was carried out. One open
-  request per subject (partial unique indexes); rows are kept as the compliance record.
+  request per subject (partial unique indexes); rows are kept as the compliance record. _Refined by D-282-4: open also excludes withdrawn._
   _Why:_ who asked is the subject itself; a name would be more data to erase.
 - **D-279-3 · A retention erasure writes no request row.** `erased_at` and the
   `retention_runs` counts are its record. The job closes any open request it meets, with
-  `erased_by` null (D-279-23). _Refined by D-289-32:_ not at a unit with no personal data, which is only pruned.
+  `erased_by` null (D-279-23). _Refined by D-289-32:_ not at a unit with no personal data, which is only pruned. _Refined by D-282-8:_ nor a withdrawn one.
 - **D-279-4 · Last activity at a household** is the newest visit `created_at` or note
   `created_at`, `updated_at`, `listed_at`, `done_at` or `deleted_at`. Amends do not
   count. _Refined by D-289-16:_ a no-response or declined visit does not count. _Why:_ D-273-4 says "any follow-up activity", and a removal does not touch
@@ -94,7 +94,7 @@ _(owner)_.
   contract field is optional so older phone copies still validate. _(owner, Q6.)_
 - **D-279-19 · "Erase by" is 10 weekdays after the request,** Monday to Friday in the
   device's time zone, no holidays: the stricter of the policy's two response times.
-- **D-279-20 · Placement.** _Refined by D-279-27: in thread mode the unit panel's buttons sit at the form's foot._ Members pass on a household's request and mark a withdrawal
+- **D-279-20 · Placement.** _Refined by D-282-11: an admin may withdraw a request, on Erasure requests only._ _Refined by D-279-27: in thread mode the unit panel's buttons sit at the form's foot._ Members pass on a household's request and mark a withdrawal
   from the unit panel; admins log either kind, erase from the unit page, from
   `/admin/privacy` (Erasure requests) and from a member's page, and clear a withdrawal. A
   member asks for their own account's erasure by email to the operator or via an admin;
@@ -102,15 +102,15 @@ _(owner)_.
 - **D-279-21 · The policy text changes here.** Erasure, retention rows (visits, accounts,
   sign-up requests, the erasure record), phones (30 days at most), calls and messages, and
   "exported copies are deleted too" (D-279-24). A large backlog "can take a few days"
-  (D-279-13), not "within a day". Refines D-273-15. _(owner, Q8 for exports.)_ _Refined by D-289-22: an "unanswered" visit row._
+  (D-279-13), not "within a day". Refines D-273-15. _(owner, Q8 for exports.)_ _Refined by D-289-22: an "unanswered" visit row._ _Refined by D-282-13: the erasure record's row names withdrawals._
 - **D-279-22 · A unit with zero visits now exists.** `visitCount(0)` reads "No visits".
   Refines D-196-20.
 - **D-279-23 · Closing requests.** The job, and `eraseRequest` for an account that is
-  already erased, close an open request with `erased_by` null. _Refined by D-289-32: not at a unit with no personal data._ _Why:_ a request must not
+  already erased, close an open request with `erased_by` null. _Refined by D-289-32: not at a unit with no personal data._ _Refined by D-282-6, D-282-8: a withdrawn request is not closed, and a withdrawal takes the household's lock._ _Why:_ a request must not
   wait for an erasure that already happened.
 - **D-279-24 · CSV exports are the admin's to clean.** The erase sheet reminds the admin to
   delete exports that hold the unit; retention erasures prompt nothing. _(owner, Q8.)_
-- **D-279-25 · A retention erasure for age alone is dated at its cutoff;** one that meets
+- **D-279-25 · A retention erasure for age alone is dated at its cutoff;** _(refined by D-282-8: a withdrawn request counts as none)_ one that meets
   an open request is dated at the run, as an admin's erasure is. Neither moves an earlier
   `erased_at` back; `updated_at` and the run row hold when it happened. _Why:_ a record
   saved since the cutoff and synced late is new fieldwork, not erased data; but once the
@@ -159,7 +159,6 @@ Fix rounds on PR #276, after `dev` was merged in:
 - Retention erasures prompt no deletion of CSV exports, though the policy says exported
   copies are deleted.
 - A bare erased unit still shows in a follow-up session's picks.
-- A request cannot be withdrawn.
 - Vercel's log retention is unverified (R-260).
 - An All records export walked by offset during an erasure can skip a row.
 - An erased household's cached thread can show offline ("as last read with signal") until 12

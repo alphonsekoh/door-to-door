@@ -12,6 +12,7 @@ import { WholeWords } from "@/components/ui/unit-number";
 import type { ActiveSession } from "@/generated/types.gen";
 import { ApiRequestError, apiFetch } from "@/lib/api-client";
 import { failureLine } from "@/lib/failure-line";
+import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import { useRole } from "@/lib/hooks/use-role";
 import { knownSessionKind } from "@/lib/session/known-kind";
 
@@ -32,29 +33,38 @@ export function ActiveSessionScreen() {
   const [tick, setTick] = useState(0);
 
   const { noteOuting } = useLocalCopyWriter();
+  /* Refresh is disabled while it reads. Any read that lands re-enables it
+     and gives focus back using the press Refresh noted; with none noted
+     (a poll alone) the give-back moves nothing. A failure takes the button
+     away. */
+  const { notePress, giveBack } = usePressFocus();
 
-  const load = useCallback(async (isRefresh = false) => {
-    if (isRefresh) setRefreshing(true);
-    try {
-      const data = await apiFetch<ActiveSession>("/sessions/active");
-      setState({ status: "ready", data });
-      setTick((current) => current + 1);
-      knownSessionKind.note(data.session.kind);
-    } catch (error) {
-      // No active session is an ordinary state, not a failure.
-      if (error instanceof ApiRequestError && error.status === 404) {
-        setState({ status: "none" });
-        knownSessionKind.note(null);
-      } else {
-        setState({
-          status: "error",
-          message: failureLine(error, "Could not load the session."),
-        });
+  const load = useCallback(
+    async (isRefresh = false) => {
+      if (isRefresh) setRefreshing(true);
+      try {
+        const data = await apiFetch<ActiveSession>("/sessions/active");
+        setState({ status: "ready", data });
+        setTick((current) => current + 1);
+        knownSessionKind.note(data.session.kind);
+      } catch (error) {
+        // No active session is an ordinary state, not a failure.
+        if (error instanceof ApiRequestError && error.status === 404) {
+          setState({ status: "none" });
+          knownSessionKind.note(null);
+        } else {
+          setState({
+            status: "error",
+            message: failureLine(error, "Could not load the session."),
+          });
+        }
+      } finally {
+        setRefreshing(false);
+        giveBack();
       }
-    } finally {
-      setRefreshing(false);
-    }
-  }, []);
+    },
+    [giveBack],
+  );
 
   useEffect(() => {
     /*
@@ -113,7 +123,16 @@ export function ActiveSessionScreen() {
       {state.status === "loading" ? (
         <p className="text-body text-foreground-muted">Loading…</p>
       ) : (
-        <SessionBody state={state} load={load} refreshing={refreshing} tick={tick} />
+        <SessionBody
+          state={state}
+          load={load}
+          onRefresh={() => {
+            notePress();
+            void load(true);
+          }}
+          refreshing={refreshing}
+          tick={tick}
+        />
       )}
     </>
   );
@@ -122,11 +141,13 @@ export function ActiveSessionScreen() {
 function SessionBody({
   state,
   load,
+  onRefresh,
   refreshing,
   tick,
 }: {
   state: Exclude<State, { status: "loading" }>;
   load: (isRefresh?: boolean) => Promise<void>;
+  onRefresh: () => void;
   refreshing: boolean;
   tick: number;
 }) {
@@ -171,7 +192,7 @@ function SessionBody({
         </p>
         <button
           type="button"
-          onClick={() => void load(true)}
+          onClick={onRefresh}
           disabled={refreshing}
           className="min-h-11 shrink-0 btn-secondary rounded-lg px-3 text-caption font-medium"
         >

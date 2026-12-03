@@ -107,6 +107,31 @@ describe("joining the outing", () => {
     expect(writesTo()[0]?.[0]).toBe("/sessions/s1/join");
   });
 
+  /* Join becomes a sentence, which takes the focus the browser dropped
+     (#233, D-208-6): on the words only, never the card around them. */
+  it("gives focus to 'You've joined this session' once Join worked", async () => {
+    let finish: (value: unknown) => void = () => undefined;
+    writes = () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      });
+    const user = userEvent.setup();
+    render(<OutingTeam sessionId="s1" tick={0} />);
+    const button = await screen.findByRole("button", { name: "Join this session" });
+    await pressByKey(user, button);
+    expect(button).toBeDisabled();
+    await focusDropped();
+
+    world.participants = [participant("me", "Ann Tan")];
+    finish(participant("me", "Ann Tan"));
+    const line = await screen.findByText("You've joined this session");
+    await waitFor(() => {
+      expect(line).toHaveFocus();
+    });
+    expect(line).toHaveAttribute("tabindex", "-1");
+    expect(screen.getByRole("region", { name: "Your team" })).not.toHaveAttribute("tabindex");
+  });
+
   it("explains a refusal because the outing ended", async () => {
     render(<OutingTeam sessionId="s1" tick={0} />);
     const button = await screen.findByRole("button", { name: "Join this session" });

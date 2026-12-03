@@ -10,6 +10,7 @@ import {
 } from "@/components/follow-ups/attention-list";
 import type { HouseholdAttention, InterestLevel } from "@/generated/types.gen";
 import type * as ApiClientModule from "@/lib/api-client";
+import { focusDropped, pressByKey } from "../../../test/focus-dropped";
 
 /* A door's label, drawn in pieces so its unit number never breaks: the
    innermost element in a card's link holding the whole of it. The table's door
@@ -563,6 +564,23 @@ describe("filtering by block and interest", () => {
     await everyBlock.refuse(new TypeError("Failed to fetch"));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.getByText(door("Blk 123, #07-07"))).toBeInTheDocument();
+  });
+
+  it("gives focus back to Show more after a page that leaves more", async () => {
+    const user = userEvent.setup();
+    const next = held();
+    serve((query) => (query.get("offset") === "0" ? page([row("#01-01")], 3) : next.promise));
+    render(<AttentionList />);
+    await screen.findByText(door("Blk 123, #01-01"));
+    const button = screen.getByRole("button", { name: "Show more (1 of 3)" });
+    await pressByKey(user, button);
+    expect(button).toBeDisabled();
+    await focusDropped();
+
+    await next.answer(page([row("#01-02")], 3));
+    expect(doors()).toEqual(["#01-01", "#01-02"]);
+    expect(button).toBeEnabled();
+    expect(button).toHaveFocus();
   });
 
   it("never adds a Show more page to a block chosen while it was out", async () => {

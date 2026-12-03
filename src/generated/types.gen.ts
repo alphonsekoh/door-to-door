@@ -921,15 +921,58 @@ export const ErasureSubjectKind = { HOUSEHOLD: 'household', ACCOUNT: 'account' }
 export type ErasureSubjectKind = typeof ErasureSubjectKind[keyof typeof ErasureSubjectKind];
 
 /**
+ * Where a request stands. `open` waits for an admin; `erased` was
+ * carried out, by an admin or met by the retention job; `withdrawn` was
+ * taken back by an admin before it was carried out. Erased and
+ * withdrawn are final: a withdrawn request is never reopened, a new one
+ * is logged instead.
+ *
+ */
+export const ErasureRequestStatus = {
+    OPEN: 'open',
+    ERASED: 'erased',
+    WITHDRAWN: 'withdrawn'
+} as const;
+
+/**
+ * Where a request stands. `open` waits for an admin; `erased` was
+ * carried out, by an admin or met by the retention job; `withdrawn` was
+ * taken back by an admin before it was carried out. Erased and
+ * withdrawn are final: a withdrawn request is never reopened, a new one
+ * is logged instead.
+ *
+ */
+export type ErasureRequestStatus = typeof ErasureRequestStatus[keyof typeof ErasureRequestStatus];
+
+/**
+ * Why a request was withdrawn: it was logged by `mistake` (the wrong
+ * unit or account, or the person did not ask), or the person
+ * `changed_mind` before it was carried out. A fixed choice, not free
+ * text, so the request still holds no personal data.
+ *
+ */
+export const ErasureWithdrawReason = { MISTAKE: 'mistake', CHANGED_MIND: 'changed_mind' } as const;
+
+/**
+ * Why a request was withdrawn: it was logged by `mistake` (the wrong
+ * unit or account, or the person did not ask), or the person
+ * `changed_mind` before it was carried out. A fixed choice, not free
+ * text, so the request still holds no personal data.
+ *
+ */
+export type ErasureWithdrawReason = typeof ErasureWithdrawReason[keyof typeof ErasureWithdrawReason];
+
+/**
  * A person's request to have their data erased, and, once an admin has
- * carried it out, the record that it was: when and by whom. It holds no
- * personal data of its own: who asked is the subject itself, never a
- * name.
+ * carried it out or withdrawn it, the record of that: when, by whom
+ * and, for a withdrawal, why. It holds no personal data of its own: who
+ * asked is the subject itself, never a name.
  *
  */
 export type ErasureRequest = {
     id: string;
     kind: ErasureSubjectKind;
+    status: ErasureRequestStatus;
     /**
      * For a `household` request, the unit as it is now: once erased,
      * the unit alone. Null for an `account` request.
@@ -956,15 +999,29 @@ export type ErasureRequest = {
     loggedBy: UserSummary;
     loggedAt: string;
     /**
-     * When the data was erased; null while the request is open.
+     * When the data was erased; null while the request is open, and on
+     * a withdrawn one.
+     *
      */
     erasedAt: string | null;
     /**
-     * The admin who carried it out. Null while open, and when the
-     * retention job erased the same data first.
+     * The admin who carried it out. Null while open, on a withdrawn
+     * request, and when the retention job erased the same data first.
      *
      */
     erasedBy: UserSummary | null;
+    /**
+     * When an admin withdrew it; null unless `status` is `withdrawn`.
+     */
+    withdrawnAt: string | null;
+    /**
+     * The admin who withdrew it; null unless `status` is `withdrawn`.
+     */
+    withdrawnBy: UserSummary | null;
+    /**
+     * Why it was withdrawn; null unless `status` is `withdrawn`.
+     */
+    withdrawReason: ErasureWithdrawReason | null;
 };
 
 export type ErasureRequestList = {
@@ -991,6 +1048,13 @@ export type CreateErasureRequestRequest = {
      *
      */
     requestedAt?: string;
+};
+
+/**
+ * Withdrawing a request always needs a reason.
+ */
+export type WithdrawErasureRequestRequest = {
+    reason: ErasureWithdrawReason;
 };
 
 /**
@@ -3161,9 +3225,9 @@ export type ListErasureRequestsData = {
     path?: never;
     query?: {
         /**
-         * Waiting (`open`) or carried out (`erased`).
+         * Waiting (`open`), carried out (`erased`) or withdrawn (`withdrawn`).
          */
-        status?: 'open' | 'erased';
+        status?: ErasureRequestStatus;
         /**
          * Rows per page.
          */
@@ -3317,8 +3381,9 @@ export type EraseErasureRequestErrors = {
      */
     404: Error;
     /**
-     * `conflict`: the request was already carried out, or it is the
-     * caller's own account, or the account is the last active admin.
+     * `conflict`: the request was already carried out, or withdrawn, or
+     * it is the caller's own account, or the account is the last active
+     * admin.
      *
      */
     409: Error;
@@ -3334,6 +3399,68 @@ export type EraseErasureRequestResponses = {
 };
 
 export type EraseErasureRequestResponse = EraseErasureRequestResponses[keyof EraseErasureRequestResponses];
+
+export type WithdrawErasureRequestData = {
+    body: WithdrawErasureRequestRequest;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/erasure-requests/{id}/withdraw';
+};
+
+export type WithdrawErasureRequestErrors = {
+    /**
+     * The id is not a UUID, or the reason is missing or not one of the choices.
+     */
+    400: Error;
+    /**
+     * No valid session. Also returned for a valid token whose account no
+     * longer exists, or whose sign-in has ended (signed out, ended by an
+     * admin, or ended by a deactivation since reversed): the account and
+     * the sign-in are looked up on every request, so such a cookie is
+     * treated as signed out.
+     *
+     */
+    401: Error;
+    /**
+     * `forbidden`: the caller is not an admin, including the member who
+     * logged it. Also every refusal of the shared `Forbidden` response.
+     *
+     */
+    403: Error;
+    /**
+     * No such resource, or not visible to this user.
+     */
+    404: Error;
+    /**
+     * `conflict`: the request was already carried out (by an admin or
+     * the retention job), or already withdrawn.
+     *
+     */
+    409: Error;
+    /**
+     * `content_too_large`: the request body is over 256 KiB (see "Request
+     * size"). Nothing was parsed or applied.
+     *
+     */
+    413: Error;
+    /**
+     * The request has a body that is not `application/json`.
+     */
+    415: Error;
+};
+
+export type WithdrawErasureRequestError = WithdrawErasureRequestErrors[keyof WithdrawErasureRequestErrors];
+
+export type WithdrawErasureRequestResponses = {
+    /**
+     * The request, withdrawn.
+     */
+    200: ErasureRequest;
+};
+
+export type WithdrawErasureRequestResponse = WithdrawErasureRequestResponses[keyof WithdrawErasureRequestResponses];
 
 export type RunRetentionData = {
     body?: never;

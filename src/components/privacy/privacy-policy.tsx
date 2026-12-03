@@ -125,6 +125,7 @@ function bodies({ organisation, dpoEmail }: PrivacyContact): Record<SectionId, R
         <List>
           <li>We stop using it within {RESPONSE_TIMES.withdrawal}.</li>
           <li>We erase it within {RESPONSE_TIMES.erasure}.</li>
+          <li>If you change your mind before we erase it, tell us and we withdraw your request.</li>
           <li>
             Erasing a household deletes its name, contact and religion, its visits with their notes,
             and its follow-up notes and removal reasons. We keep the unit, and when and by whom it

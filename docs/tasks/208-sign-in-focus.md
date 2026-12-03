@@ -27,7 +27,7 @@ the page. The form now gives it back after a refusal. Built in 70d0622 and 13600
   it is a button, before anything is disabled. Go from the password field keeps focus
   there. An iPhone tap focuses no button, so focus stays on the page as before. _Why:_
   give back only what the browser took. _Extended by D-214-2 and D-214-3 (owner,
-  2026-11-19):_ the app-wide rule for a busy-disabled button, through `useRefusalFocus`.
+  2026-11-19):_ the app-wide rule for a busy-disabled button, through `useRefusalFocus` (renamed by D-233-3).
 - **D-208-4 · The refocus uses `focus({ preventScroll: true })`, in the refusal's layout
   effect, before its `scrollIntoView`.** _Why:_ a plain `focus()` scrolls to the button,
   and the page must move only as far as the message needs (D-151-7, D-151-10).

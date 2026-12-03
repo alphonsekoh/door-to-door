@@ -22,7 +22,7 @@ import {
 import { formatDay } from "@/lib/history/dates";
 import { useFailureInView } from "@/lib/hooks/use-failure-in-view";
 import { useOnline } from "@/lib/hooks/use-online";
-import { useRefusalFocus } from "@/lib/hooks/use-refusal-focus";
+import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import { useRole } from "@/lib/hooks/use-role";
 
 /*
@@ -53,7 +53,7 @@ export function PromoteSheet({
   const sending = useRef(false);
   /* Back on the action pressed, inside the sheet, from the page it fell to.
      A half done add counts: the action is then the retry, or Done. */
-  const { notePress, refused } = useRefusalFocus();
+  const { notePress, giveBack } = usePressFocus();
   const failureSaid = useFailureInView<HTMLParagraphElement>(failure);
   const partialSaid = useFailureInView<HTMLParagraphElement>(partial);
 
@@ -65,11 +65,11 @@ export function PromoteSheet({
     setFailure(null);
     try {
       const message = await step();
-      if (message === null) refused();
+      if (message === null) giveBack();
       else onPromoted(message);
     } catch (error) {
       setFailure(describeFollowUpFailure(error));
-      refused();
+      giveBack();
     } finally {
       sending.current = false;
       setBusy(false);

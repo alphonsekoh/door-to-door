@@ -13,6 +13,7 @@ vi.mock("@/auth", () => ({ auth }));
 
 const { GET: listRequests, POST: createRequest } = await import("./route");
 const { POST: eraseRoute } = await import("./[id]/erase/route");
+const { POST: withdrawRoute } = await import("./[id]/withdraw/route");
 const { POST: markWithdrawn, DELETE: clearWithdrawn } =
   await import("../households/[id]/contact-withdrawal/route");
 const { POST: recordVisit } = await import("../visits/route");
@@ -74,6 +75,10 @@ type RequestBody = {
   loggedBy: { id: string; name: string | null };
   erasedAt: string | null;
   erasedBy: { id: string } | null;
+  status: string;
+  withdrawnAt: string | null;
+  withdrawnBy: { id: string; name: string | null } | null;
+  withdrawReason: string | null;
 };
 type ListBody = {
   data: RequestBody[];
@@ -84,6 +89,12 @@ type ListBody = {
 const failure = async (response: Response) => ((await response.json()) as ErrorBody).error;
 const ask = (body: unknown) => call(createRequest, "POST", "/erasure-requests", {}, body);
 const erase = (id: string) => call(eraseRoute, "POST", `/erasure-requests/${id}/erase`, { id });
+const withdraw = (id: string, body: unknown = { reason: "mistake" }) =>
+  call(withdrawRoute, "POST", `/erasure-requests/${id}/withdraw`, { id }, body);
+const withdrawnList = async (): Promise<ListBody> =>
+  (await (
+    await call(listRequests, "GET", "/erasure-requests?status=withdrawn")
+  ).json()) as ListBody;
 const open = async (): Promise<ListBody> =>
   (await (await call(listRequests, "GET", "/erasure-requests")).json()) as ListBody;
 const count = async (table: string, where = "true"): Promise<number> =>
@@ -701,5 +712,131 @@ describe("erasing an account", () => {
         )
       ).erased_at,
     ).not.toBeNull();
+  });
+});
+
+describe("withdrawing a request", () => {
+  const log = async (kind: "household" | "account", id: string, as = asAdmin) => {
+    as();
+    return ((await (await ask({ kind, id })).json()) as RequestBody).id;
+  };
+  const stamp = (id: string) =>
+    row<{ erased_at: Date | null; withdrawn_at: Date | null; withdrawn_by: string | null }>(
+      `SELECT erased_at, withdrawn_at, withdrawn_by FROM erasure_requests WHERE id = $1`,
+      [id],
+    );
+
+  it.each([
+    ["household", HOUSEHOLD],
+    ["account", BEN],
+  ] as const)("withdraws an open %s request with who, when and why", async (kind, subject) => {
+    const id = await log(kind, subject, kind === "household" ? asAlice : asAdmin);
+    asAdmin();
+    const response = await withdraw(id, { reason: "changed_mind" });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      id,
+      status: "withdrawn",
+      erasedAt: null,
+      erasedBy: null,
+      withdrawnBy: { id: ADMIN },
+      withdrawReason: "changed_mind",
+      loggedBy: { id: kind === "household" ? ALICE : ADMIN },
+    });
+    expect((await stamp(id)).withdrawn_at).not.toBeNull();
+
+    const waiting = await open();
+    expect(waiting.data).toHaveLength(0);
+    expect(waiting.pagination.total).toBe(0);
+    const withdrawn = await withdrawnList();
+    expect(withdrawn.data.map((request) => request.id)).toEqual([id]);
+    expect(withdrawn.data[0]?.status).toBe("withdrawn");
+    expect(
+      (
+        (await (
+          await call(listRequests, "GET", "/erasure-requests?status=erased")
+        ).json()) as ListBody
+      ).data,
+    ).toHaveLength(0);
+  });
+
+  it("erases nothing, and lets the subject be asked for again with a new request", async () => {
+    const id = await log("household", HOUSEHOLD);
+    await withdraw(id);
+    expect(
+      (await row<{ name: string }>(`SELECT name FROM households WHERE id = $1`, [HOUSEHOLD])).name,
+    ).toBe("Mr Tan");
+    expect(await count("visits", `household_id = '${HOUSEHOLD}'`)).toBe(1);
+
+    const again = await ask({ kind: "household", id: HOUSEHOLD });
+    expect(again.status).toBe(201);
+    const next = (await again.json()) as RequestBody;
+    expect(next.id).not.toBe(id);
+    expect(next.status).toBe("open");
+    expect(await count("erasure_requests")).toBe(2);
+  });
+
+  it("lists the withdrawn ones newest first", async () => {
+    const first = await log("household", HOUSEHOLD);
+    const second = await log("household", OTHER_HOUSEHOLD);
+    await withdraw(first);
+    await withdraw(second);
+    await pool.query(
+      `UPDATE erasure_requests SET withdrawn_at = now() + interval '1 hour' WHERE id = $1`,
+      [second],
+    );
+    expect((await withdrawnList()).data.map((request) => request.id)).toEqual([second, first]);
+  });
+
+  it("refuses a request carried out, and leaves it as it was", async () => {
+    const id = await log("household", HOUSEHOLD);
+    await erase(id);
+    const refused = await withdraw(id);
+    expect(refused.status).toBe(409);
+    expect((await failure(refused)).message).toBe("That request has already been carried out.");
+    expect(await stamp(id)).toMatchObject({ withdrawn_at: null, withdrawn_by: null });
+  });
+
+  it("refuses a request already withdrawn, and keeps the first reason and admin", async () => {
+    const id = await log("household", HOUSEHOLD);
+    await withdraw(id, { reason: "mistake" });
+    auth.mockImplementation(() => signedInAs(pool, { id: ADMIN2, role: "admin" }));
+    const refused = await withdraw(id, { reason: "changed_mind" });
+    expect(refused.status).toBe(409);
+    expect((await failure(refused)).message).toBe("That request has been withdrawn.");
+    expect(
+      await row(`SELECT withdrawn_by, withdraw_reason FROM erasure_requests WHERE id = $1`, [id]),
+    ).toEqual({ withdrawn_by: ADMIN, withdraw_reason: "mistake" });
+  });
+
+  it("refuses to erase a withdrawn request, and erases nothing", async () => {
+    const id = await log("household", HOUSEHOLD);
+    await withdraw(id);
+    const refused = await erase(id);
+    expect(refused.status).toBe(409);
+    expect((await failure(refused)).message).toBe("That request has been withdrawn.");
+    expect(
+      (await row<{ name: string }>(`SELECT name FROM households WHERE id = $1`, [HOUSEHOLD])).name,
+    ).toBe("Mr Tan");
+    expect((await stamp(id)).erased_at).toBeNull();
+  });
+
+  it("is an admin's alone, and an anonymous caller is not signed in", async () => {
+    const id = await log("household", HOUSEHOLD, asAlice);
+    asAlice();
+    expect((await withdraw(id)).status).toBe(403);
+    auth.mockImplementation(() => Promise.resolve(null));
+    expect((await withdraw(id)).status).toBe(401);
+    expect((await stamp(id)).withdrawn_at).toBeNull();
+  });
+
+  it("refuses a missing or unknown reason, and a bad id, and answers 404 for an unknown request", async () => {
+    const id = await log("household", HOUSEHOLD);
+    for (const body of [{}, { reason: "bored" }, { reason: null }]) {
+      expect((await withdraw(id, body)).status).toBe(400);
+    }
+    expect((await withdraw("not-a-uuid")).status).toBe(400);
+    expect((await withdraw("27927900-0000-4000-8000-0000000000ff")).status).toBe(404);
+    expect((await stamp(id)).withdrawn_at).toBeNull();
   });
 });

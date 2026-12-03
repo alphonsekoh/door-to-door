@@ -10,7 +10,7 @@ import { PAGE_EXPIRED, signInWithPassword } from "@/lib/session/password-sign-in
 import { clearLocalCopy } from "@/lib/offline/local-copy-store";
 import { clearServiceWorkerCaches } from "@/lib/pwa/sw-client";
 import { useLive } from "@/lib/hooks/use-live";
-import { useRefusalFocus } from "@/lib/hooks/use-refusal-focus";
+import { usePressFocus } from "@/lib/hooks/use-press-focus";
 
 /* Derived from the JSX prop: React 19 deprecates the standalone FormEvent type. */
 type SubmitEvent = Parameters<NonNullable<ComponentProps<"form">["onSubmit"]>>[0];
@@ -57,7 +57,7 @@ export function SignInForm({ googleDomains = null }: { googleDomains?: readonly 
   const finishing = useRef<Promise<void>>(Promise.resolve());
   const failureNotice = useRef<HTMLParagraphElement>(null);
   /* Both buttons are disabled until the answer comes (D-208-2). */
-  const { notePress, refused } = useRefusalFocus();
+  const { notePress, giveBack } = usePressFocus();
 
   /* A sign-out that just brought the member here is checked once more, as the
      answer to a request the page before sent can have signed them back in. */
@@ -102,7 +102,7 @@ export function SignInForm({ googleDomains = null }: { googleDomains?: readonly 
     } catch {
       setLeaving(false);
       setFailure(GOOGLE_UNFINISHED);
-      refused();
+      giveBack();
     }
   }
 
@@ -127,7 +127,7 @@ export function SignInForm({ googleDomains = null }: { googleDomains?: readonly 
       // Never distinguish unknown email from wrong password. An expired page
       // is the CSRF check alone, which reads no credentials.
       setFailure(outcome === "expired" ? PAGE_EXPIRED : GENERIC_FAILURE);
-      refused();
+      giveBack();
       return;
     }
     /* A second member signing in on a shared phone must not read the first

@@ -181,6 +181,30 @@ describe("AddMemberForm", () => {
     expect(alert).not.toHaveFocus();
   });
 
+  /* The form leaves with the person it added, and Add someone takes its
+     place: focus goes there (#233, D-233-5). */
+  it("gives focus to Add someone once the person is added and the form has gone", async () => {
+    let finish: (value: unknown) => void = () => undefined;
+    apiFetch.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const onAdded = vi.fn();
+    render(<AddMemberForm onAdded={onAdded} googleDomains={DOMAINS} />);
+    const user = await open();
+    await user.type(screen.getByLabelText("Email"), "new@t.local");
+    await user.type(screen.getByLabelText("Initial password"), "password123");
+    await pressByKey(user, screen.getByRole("button", { name: "Add to the team" }));
+    await screen.findByRole("button", { name: "Adding…" });
+    await focusDropped();
+
+    finish({ id: "u9", email: "new@t.local" });
+    const opener = await screen.findByRole("button", { name: "Add someone" });
+    expect(opener).toHaveFocus();
+    expect(onAdded).toHaveBeenCalledTimes(1);
+  });
+
   it("copes with a non-Error failure", async () => {
     apiFetch.mockRejectedValue("boom");
     render(<AddMemberForm onAdded={vi.fn()} googleDomains={DOMAINS} />);

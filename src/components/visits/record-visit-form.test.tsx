@@ -1748,6 +1748,38 @@ describe("validation and failure", () => {
   });
 });
 
+describe("focus after a Save that went straight to the server (#233)", () => {
+  it("gives focus back to Save once the server has the visit", async () => {
+    let finish: (value: unknown) => void = () => undefined;
+    apiFetch.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const user = userEvent.setup();
+    render(
+      <RecordVisitForm
+        sessionId={null}
+        loadSession={noSession}
+        blockId={BLOCK}
+        known={[]}
+        onRecorded={vi.fn()}
+      />,
+    );
+    await user.type(screen.getByLabelText("Unit number"), "#05-123");
+    await user.click(screen.getByRole("radio", { name: "High" }));
+    const save = screen.getByRole("button", { name: "Save and next" });
+    await pressByKey(user, save);
+    await screen.findByRole("button", { name: "Saving…" });
+    await focusDropped();
+
+    finish({ id: "v1", householdId: "h1", followUpsMarkedDone: [] });
+    await screen.findByRole("status");
+    expect(save).toBeEnabled();
+    expect(save).toHaveFocus();
+  });
+});
+
 describe("the Not saved pop-up (#119)", () => {
   const renderForm = () => {
     const user = userEvent.setup();
@@ -2406,6 +2438,45 @@ describe("saving into the offline queue", () => {
     expect(save).toHaveFocus();
   });
 
+  /* The same drop after a Save that worked (#233, D-208-6): the queue takes
+     the record, and the next door is typed from where the thumb is. */
+  it("gives focus back to Save once the queue has the record", async () => {
+    let stow: (record: QueuedVisit) => void = () => undefined;
+    let drafted: VisitDraft | null = null;
+    withQueue(
+      vi.fn((draft: VisitDraft) => {
+        drafted = draft;
+        return new Promise<QueuedVisit>((resolve) => {
+          stow = resolve;
+        });
+      }),
+    );
+    const user = userEvent.setup();
+    render(
+      <RecordVisitForm
+        sessionId={SESSION}
+        loadSession={noSession}
+        blockId={BLOCK}
+        known={[]}
+        onRecorded={onRecorded}
+      />,
+    );
+    await user.type(screen.getByLabelText("Unit number"), "#06-201");
+    await user.click(screen.getByRole("radio", { name: "High" }));
+    const save = screen.getByRole("button", { name: "Save and next" });
+    await pressByKey(user, save);
+    await screen.findByRole("button", { name: "Saving…" });
+    await focusDropped();
+
+    await act(async () => {
+      if (drafted !== null) stow(stored(drafted));
+      await Promise.resolve();
+    });
+    await screen.findByRole("status");
+    expect(save).toBeEnabled();
+    expect(save).toHaveFocus();
+  });
+
   it("says so when no outing is running, rather than blaming the signal", async () => {
     const queue = withQueue();
     const user = userEvent.setup();
@@ -2926,6 +2997,46 @@ describe("in a follow-up session", () => {
       refuse(new TypeError("Failed to fetch"));
       await within(status).findByText("Not undone. Check your signal and try again.");
       expect(undo).toHaveFocus();
+    });
+
+    /* Undo leaves with the answer that settles it, so its words take focus:
+       the sentence that says what happened, never the line around it (#233). */
+    it.each([
+      ["worked", () => Promise.resolve({}), "Undone. Follow-up reopened."],
+      [
+        "was refused",
+        () =>
+          Promise.reject(
+            new ApiRequestError(409, { error: { code: "follow_up_exists", message: REASON } }),
+          ),
+        `Not undone. ${REASON}`,
+      ],
+    ])("gives focus to what Undo says once it %s", async (_how, reopen, words) => {
+      let settle: () => Promise<unknown> = () => Promise.resolve({});
+      let release: () => void = () => undefined;
+      server(["n#05-123"], () => {
+        settle = reopen;
+        return new Promise((resolve, reject) => {
+          release = () => {
+            settle().then(resolve, reject);
+          };
+        });
+      });
+      const { user, status } = await saveAt();
+      const undo = within(status).getByRole("button", { name: UNDO });
+      await pressByKey(user, undo);
+      await within(status).findByRole("button", { name: "Undoing…" });
+      await focusDropped();
+
+      release();
+      const line = await rowSaying(status, words);
+      await waitFor(() => {
+        expect(document.activeElement).toHaveTextContent(words);
+      });
+      // The words only: not the paragraph that held Undo, nor the status line.
+      expect(document.activeElement).not.toBe(line);
+      expect(document.activeElement).not.toBe(status);
+      expect(line).toContainElement(document.activeElement as HTMLElement);
     });
 
     it("sends one undo for two taps, and says it is working", async () => {

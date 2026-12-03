@@ -15,6 +15,7 @@ import type {
 import { apiFetch } from "@/lib/api-client";
 import { failureLine } from "@/lib/failure-line";
 import { useAddressFilters } from "@/lib/hooks/use-address-filters";
+import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import { useRole } from "@/lib/hooks/use-role";
 import { parseScope, scopeSearch } from "@/lib/teams/team-view";
 
@@ -95,6 +96,8 @@ export function OwnHistoryScreen() {
 function OwnOutings() {
   const [state, setState] = useState<State>({ status: "loading" });
   const [loadingMore, setLoadingMore] = useState(false);
+  /* Show more is disabled while it reads, and gets focus back as it is enabled. */
+  const { notePress, giveBack } = usePressFocus();
 
   const load = useCallback(async (offset: number) => {
     try {
@@ -167,9 +170,11 @@ function OwnOutings() {
               type="button"
               disabled={loadingMore}
               onClick={() => {
+                notePress();
                 setLoadingMore(true);
                 void load(sessions.length).finally(() => {
                   setLoadingMore(false);
+                  giveBack();
                 });
               }}
               className="min-h-12 w-full btn-secondary rounded-xl text-body font-medium"

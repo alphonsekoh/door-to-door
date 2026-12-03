@@ -7,7 +7,7 @@ import { ConfirmDialog, SheetPresence } from "@/components/ui/sheet";
 import type { SignIn, SignInList, User } from "@/generated/types.gen";
 import { ApiRequestError, apiFetch } from "@/lib/api-client";
 import { failureLine } from "@/lib/failure-line";
-import { useRefusalFocus } from "@/lib/hooks/use-refusal-focus";
+import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import { useRole } from "@/lib/hooks/use-role";
 import { formatDayTime } from "@/lib/history/dates";
 
@@ -56,7 +56,7 @@ export function MemberDetail({ userId }: { userId: string }) {
   /* Every Sign out is disabled until the list is read again. A refusal gives
      focus back to the one pressed then; Sign out everywhere's is noted on
      it, never on its confirm. */
-  const { notePress, refused } = useRefusalFocus();
+  const { notePress, giveBack } = usePressFocus();
   /* Only the newest read of the list is shown (D-28-7). */
   const generation = useRef(0);
 
@@ -128,7 +128,7 @@ export function MemberDetail({ userId }: { userId: string }) {
     await load({ keepList: failed });
     setEnding(null);
     setBusy(false);
-    if (failed) refused();
+    if (failed) giveBack();
   }
 
   /* `control`, with the failure about it just above it. */

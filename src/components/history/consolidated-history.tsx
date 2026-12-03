@@ -26,7 +26,7 @@ import { failureLine } from "@/lib/failure-line";
 import { historyToCsv } from "@/lib/csv";
 import { asHouseholdSummary } from "@/lib/history/history";
 import { useAddressFilters } from "@/lib/hooks/use-address-filters";
-import { useRefusalFocus } from "@/lib/hooks/use-refusal-focus";
+import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import { useSearchTerm } from "@/lib/hooks/use-search-term";
 import { loadAllUsers } from "@/lib/session/users";
 import { formatDay } from "@/lib/history/dates";
@@ -93,36 +93,45 @@ export function ConsolidatedHistory() {
   const returnTo = useRef<HTMLElement | null>(null);
   const [exporting, setExporting] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-  const exportFocus = useRefusalFocus();
+  const exportFocus = usePressFocus();
+  const { notePress: notePressMore, giveBack: giveBackMore } = usePressFocus();
   /* Each pick loads at once, so on a slow line an older answer can land last
      (D-28-7). A first page supersedes every load before it; a further page
      belongs to the list it extends. */
   const generation = useRef(0);
 
-  const load = useCallback(async (current: HistoryFilters, at: number) => {
-    const mine = at === 0 ? ++generation.current : generation.current;
-    setBusy(true);
-    try {
-      const page = await apiFetch<HistoryList>(
-        `/history?${toHistoryRequest(current, { limit: PAGE_SIZE, offset: at })}`,
-      );
-      if (mine !== generation.current) return;
-      setState((previous) => ({
-        status: "ready",
-        entries:
-          at === 0 || previous.status !== "ready" ? page.data : [...previous.entries, ...page.data],
-        total: page.pagination.total,
-      }));
-    } catch (error) {
-      if (mine !== generation.current) return;
-      setState({
-        status: "error",
-        message: failureLine(error, "Could not load the records."),
-      });
-    } finally {
-      if (mine === generation.current) setBusy(false);
-    }
-  }, []);
+  const load = useCallback(
+    async (current: HistoryFilters, at: number) => {
+      const mine = at === 0 ? ++generation.current : generation.current;
+      setBusy(true);
+      try {
+        const page = await apiFetch<HistoryList>(
+          `/history?${toHistoryRequest(current, { limit: PAGE_SIZE, offset: at })}`,
+        );
+        if (mine !== generation.current) return;
+        setState((previous) => ({
+          status: "ready",
+          entries:
+            at === 0 || previous.status !== "ready"
+              ? page.data
+              : [...previous.entries, ...page.data],
+          total: page.pagination.total,
+        }));
+      } catch (error) {
+        if (mine !== generation.current) return;
+        setState({
+          status: "error",
+          message: failureLine(error, "Could not load the records."),
+        });
+      } finally {
+        if (mine === generation.current) {
+          setBusy(false);
+          giveBackMore();
+        }
+      }
+    },
+    [giveBackMore],
+  );
 
   /* The three pickers are a convenience; losing any of them must not take the
      records with it. They do not change with the filters, so they are read
@@ -247,9 +256,9 @@ export function ConsolidatedHistory() {
       );
     } catch (error) {
       setNotice(failureLine(error, "Could not export those records."));
-      exportFocus.refused();
     } finally {
       setExporting(false);
+      exportFocus.giveBack();
     }
   }
 
@@ -613,7 +622,10 @@ export function ConsolidatedHistory() {
             <button
               type="button"
               disabled={busy}
-              onClick={() => void load(filters, entries.length)}
+              onClick={() => {
+                notePressMore();
+                void load(filters, entries.length);
+              }}
               className="min-h-12 w-full btn-secondary rounded-xl text-body font-medium"
             >
               {busy ? "Loading…" : `Show more (${String(entries.length)} of ${String(total)})`}
