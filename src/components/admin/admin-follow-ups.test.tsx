@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } fr
 import { AdminFollowUps, parseFollowUpTab } from "@/components/admin/admin-follow-ups";
 import type { FollowUp, FollowUpList } from "@/generated/types.gen";
 import type * as ApiClientModule from "@/lib/api-client";
+import userEvent from "@testing-library/user-event";
+import { focusDropped, pressByKey } from "../../../test/focus-dropped";
 
 const { apiFetch } = vi.hoisted(() => ({ apiFetch: vi.fn() }));
 vi.mock("@/lib/api-client", async () => {
@@ -426,6 +428,36 @@ describe("AdminFollowUps", () => {
     const pressed = screen.getAllByRole("button", { pressed: true });
     expect(pressed).toHaveLength(1);
     expect(pressed[0]).toHaveAccessibleName(tab);
+  });
+
+  it("gives focus back to Show more after a page that leaves more", async () => {
+    let finish: (value: unknown) => void = () => undefined;
+    apiFetch.mockImplementation((path: string) => {
+      if (path.endsWith("limit=1")) return Promise.resolve(page([note("1")], 3));
+      if (path.endsWith("offset=0")) {
+        return Promise.resolve({
+          data: [note("1")],
+          pagination: { limit: 20, offset: 0, total: 3, hasMore: true },
+        });
+      }
+      return new Promise((resolve) => {
+        finish = resolve;
+      });
+    });
+    const user = userEvent.setup();
+    render(<AdminFollowUps />);
+    const button = await screen.findByRole("button", { name: "Show more" });
+    await pressByKey(user, button);
+    expect(button).toBeDisabled();
+    await focusDropped();
+
+    finish({
+      data: [note("2")],
+      pagination: { limit: 20, offset: 1, total: 3, hasMore: true },
+    });
+    await screen.findByText("Note 2");
+    expect(button).toBeEnabled();
+    expect(button).toHaveFocus();
   });
 
   it("pages with Show more", async () => {

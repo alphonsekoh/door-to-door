@@ -6,7 +6,7 @@ import type { ErasureRequest } from "@/generated/types.gen";
 import { apiFetch } from "@/lib/api-client";
 import { failureLine } from "@/lib/failure-line";
 import { useFailureInView } from "@/lib/hooks/use-failure-in-view";
-import { useRefusalFocus } from "@/lib/hooks/use-refusal-focus";
+import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import { dayInput, requestedAtFor } from "@/lib/privacy/requested";
 
 export type EraseSubject = { kind: "household" | "account"; id: string; label: string };
@@ -62,7 +62,7 @@ export function EraseSheet({
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const sending = useRef(false);
-  const { notePress, refused } = useRefusalFocus();
+  const { notePress, giveBack } = usePressFocus();
   const failureSaid = useFailureInView<HTMLParagraphElement>(failure);
   const dateId = useId();
 
@@ -95,7 +95,7 @@ export function EraseSheet({
       onDone(erasing ? "Erased." : "Passed on. An admin will erase it.");
     } catch (error) {
       setFailure(failureLine(error, NO_ANSWER));
-      refused();
+      giveBack();
     } finally {
       sending.current = false;
       setBusy(false);

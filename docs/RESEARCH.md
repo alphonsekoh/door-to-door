@@ -3456,3 +3456,24 @@ false`) on that date.
   around lines 8620 and 20677. Read, not re-measured; the 1-in-32 failure under load is
   #216's own evidence.
 - **Used by:** D-216-1, D-216-3
+
+### R-268 · A successful press on a busy-disabled button also ends with focus on the page (measured)
+
+- **Finding:** R-213's method on a successful press: each request held until focus had
+  dropped (or 1.5 s), then let through to a real success; focus read after the success was
+  drawn, network idle and 10 frames. Two full runs, 180 readings, every reading the same.
+  - Every place where a key press (Pixel 5, iPhone 13) focused the button ended on
+    `<body>`: Save name, Export CSV, Show earlier visits, Mark done and Reopen on the
+    revisit list, Start and Reopen session, Make an admin, Refresh, Add to the registry,
+    Add to the team, Create draft, Join, Mark done on a note, Pair up's Create team.
+  - A Pixel 5 tap behaved as a key press. An iPhone tap focuses no button, so focus was
+    already on `<body>` or, in a sheet, on its panel.
+  - Save and next on the queued path (not held): `<body>` on 6 of 6 on a Pixel 5, 1 of 6
+    on an iPhone 13; the IndexedDB enqueue outlasts the drop on Chromium every time.
+  - A sheet that closes keeps D-90-9's return to its opener (Attach, opened by key).
+  - Mark done on a note is a button that leaves: every list that draws a `FollowUpItem`
+    is outstanding-only, so the note goes on the re-read.
+- **Source:** Playwright on a production build with the `e2e` config, Pixel 5 (Chromium)
+  and iPhone 13 (WebKit), service workers blocked (#233 planner, 2026-12). Extends R-213
+  from refusals to success.
+- **Used by:** D-233-1, D-233-2, D-233-4, D-233-11

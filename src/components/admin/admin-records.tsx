@@ -28,7 +28,7 @@ import {
 import { asHouseholdSummary } from "@/lib/history/history";
 import { useAddressFilters } from "@/lib/hooks/use-address-filters";
 import { useOnline } from "@/lib/hooks/use-online";
-import { useRefusalFocus } from "@/lib/hooks/use-refusal-focus";
+import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import { useSearchTerm } from "@/lib/hooks/use-search-term";
 import { loadAllUsers } from "@/lib/session/users";
 import {
@@ -102,8 +102,11 @@ export function AdminRecords() {
   /* The record whose Undo is on its way, as on the member's Saved line. */
   const undoing = useRef<string | null>(null);
   /* Undo is disabled while it reopens. One that got no answer stays for a
-     second try and has focus back; one refused goes, and its button too. */
-  const undoFocus = useRefusalFocus();
+     second try and has focus back; one refused goes, and its button too, and
+     so does one that worked: focus goes to the words that say what happened
+     (D-233-6). */
+  const undoFocus = usePressFocus();
+  const markedWords = useRef<HTMLSpanElement>(null);
   const markedLine = useRef<HTMLDivElement>(null);
   const markedId = marked?.visitId ?? null;
   /* Each pick loads at once, and the poll reads on its own, so on a slow line
@@ -247,7 +250,7 @@ export function AdminRecords() {
     const newest = undoing.current === current.visitId;
     if (newest) undoing.current = null;
     setMarked(onThis(outcome));
-    if (newest && outcome.kind === "failed") undoFocus.refused();
+    if (newest) undoFocus.giveBack(markedWords);
   }
 
   const { session, entries, total } = state;
@@ -282,7 +285,11 @@ export function AdminRecords() {
           role="status"
           className="flex min-h-14 scroll-clear-nav flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg border border-border bg-surface-muted px-3 py-1 text-body"
         >
-          <span className="min-w-0 flex-[1_1_16ch] break-words">
+          <span
+            ref={markedWords}
+            tabIndex={-1}
+            className="min-w-0 flex-[1_1_16ch] scroll-clear-nav break-words"
+          >
             Saved <UnitNumber value={marked.unitNumber} />
             {marked.memberName === null ? "" : ` for ${marked.memberName}`}.{" "}
             <WholeWords text={markedText.text} />

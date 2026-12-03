@@ -7,7 +7,7 @@ import { VisitByline } from "@/components/visits/visit-byline";
 import type { HouseholdSummary, InterestLevel, Religion, Visit } from "@/generated/types.gen";
 import { amendRoute, describeAmendFailure } from "@/lib/history/amend";
 import { apiFetch } from "@/lib/api-client";
-import { useRefusalFocus } from "@/lib/hooks/use-refusal-focus";
+import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import { useRole } from "@/lib/hooks/use-role";
 import { Sheet, SheetActions } from "@/components/ui/sheet";
 import { UnitNumber } from "@/components/ui/unit-number";
@@ -95,7 +95,7 @@ export function AmendVisitSheet({ entry, teamIds = [], onClose, onSaved }: Props
   const sending = useRef(false);
   /* Back on Save changes, inside the sheet, from the page it fell to. Above
      the failure's scroll, which comes after focus is back (D-208-4). */
-  const { notePress, refused } = useRefusalFocus();
+  const { notePress, giveBack } = usePressFocus();
   const said = useRef<HTMLParagraphElement>(null);
 
   /*
@@ -158,7 +158,7 @@ export function AmendVisitSheet({ entry, teamIds = [], onClose, onSaved }: Props
       onSaved();
     } catch (error) {
       setFailure(describeAmendFailure(error, route));
-      refused();
+      giveBack();
     } finally {
       sending.current = false;
       setSaving(false);

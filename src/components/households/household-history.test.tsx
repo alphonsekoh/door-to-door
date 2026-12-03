@@ -1003,6 +1003,31 @@ describe("older visits (#160)", () => {
     expect(focusAtScroll).toEqual([button]);
   });
 
+  /* The same drop after a success that leaves more to show (#233). It is
+     given back in the transition that enables the control, or it would meet
+     it still disabled (D-221-6). */
+  it("gives focus back to the control after a page that leaves more to show", async () => {
+    const answer = later();
+    const user = userEvent.setup();
+    render(<HouseholdHistoryPanel history={firstPage()} active={null} onChanged={noop} atDoor />);
+    placeControl();
+    const button = showEarlier();
+    await pressByKey(user, button);
+    expect(button).toBeDisabled();
+    await focusDropped();
+
+    answer.resolve(
+      history({
+        visits: run(10, 1),
+        pagination: { limit: 20, offset: 20, total: 50, hasMore: true },
+      }),
+    );
+    await waitFor(() => {
+      expect(button).toBeEnabled();
+    });
+    expect(button).toHaveFocus();
+  });
+
   it("leaves the page where it is when a failure lands after the member scrolled away, and moves it once they are back", async () => {
     const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
     const answer = later();

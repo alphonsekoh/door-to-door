@@ -556,7 +556,7 @@ describe("ConsolidatedHistory", () => {
 
   it("never draws a read for the filters just left that lands before the next pick's load starts", async () => {
     // The pick's load waits a tick; the screen already shows the new filter.
-    vi.useFakeTimers();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
       const held = new Map<string, Held>();
       apiFetch.mockImplementation((path: string) => {
@@ -842,6 +842,53 @@ describe("ConsolidatedHistory", () => {
 
     refuse(new TypeError("Load failed"));
     await screen.findByText("Could not export those records.");
+    expect(button).toHaveFocus();
+  });
+
+  /* The same drop after a success (#233, D-208-6). */
+  it("gives focus back to Export CSV after an export that worked", async () => {
+    const user = userEvent.setup();
+    serve([entry("h1")]);
+    render(<ConsolidatedHistory />);
+    await screen.findByText(door("Blk 123, #05-123"));
+    let finish: (value: unknown) => void = () => undefined;
+    apiFetch.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const button = screen.getByRole("button", { name: "Export CSV" });
+    await pressByKey(user, button);
+    await screen.findByRole("button", { name: "Exporting…" });
+    await focusDropped();
+
+    finish(list([entry("h1")]));
+    await screen.findByText("Exported 1 records.");
+    expect(button).toHaveFocus();
+  });
+
+  it("gives focus back to Show more after a page that left more to show", async () => {
+    const user = userEvent.setup();
+    serve([entry("h1")], 3);
+    render(<ConsolidatedHistory />);
+    await screen.findByText(door("Blk 123, #05-123"));
+    let finish: (value: unknown) => void = () => undefined;
+    apiFetch.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const button = screen.getByRole("button", { name: /Show more/ });
+    await pressByKey(user, button);
+    await screen.findByRole("button", { name: "Loading…" });
+    await focusDropped();
+
+    finish({
+      data: [entry("h2", { unitNumber: "#05-124" })],
+      pagination: { limit: 100, offset: 1, total: 3, hasMore: true },
+    });
+    await screen.findByText(door("Blk 123, #05-124"));
+    expect(button).toBeEnabled();
     expect(button).toHaveFocus();
   });
 

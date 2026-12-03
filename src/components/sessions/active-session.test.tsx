@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useEffect, useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -6,6 +6,7 @@ import { ActiveSessionScreen } from "@/components/sessions/active-session";
 import { ApiRequestError } from "@/lib/api-client";
 import type * as ApiClientModule from "@/lib/api-client";
 import { knownSessionKind } from "@/lib/session/known-kind";
+import { focusDropped, pressByKey } from "../../../test/focus-dropped";
 
 const { apiFetch } = vi.hoisted(() => ({ apiFetch: vi.fn() }));
 vi.mock("@/lib/api-client", async () => {
@@ -78,6 +79,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 describe("no active session", () => {
@@ -197,8 +199,74 @@ describe("refreshing", () => {
     expect(await screen.findByText("Blk 127")).toBeInTheDocument();
   });
 
+  /* Disabled while it reads, Refresh loses focus to the page (#233, D-208-6). */
+  it("gives focus back to Refresh once the read is drawn", async () => {
+    apiFetch.mockResolvedValueOnce(session([block("123")]));
+    render(<ActiveSessionScreen />);
+    await screen.findByText("Blk 123");
+    let finish: (value: unknown) => void = () => undefined;
+    apiFetch.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const user = userEvent.setup();
+    const button = screen.getByRole("button", { name: "Refresh" });
+    await pressByKey(user, button);
+    expect(screen.getByRole("button", { name: "Refreshing…" })).toBeDisabled();
+    await focusDropped();
+
+    finish(session([block("123"), block("127")]));
+    await screen.findByText("Blk 127");
+    expect(button).toBeEnabled();
+    expect(button).toHaveFocus();
+  });
+
+  it("gives focus back to Refresh when a poll lands before the Refresh read does", async () => {
+    /* jsdom's frames run on setInterval, so only the poll's is caught, not faked. */
+    let poll: () => void = () => undefined;
+    const realSetInterval = globalThis.setInterval;
+    vi.spyOn(globalThis, "setInterval").mockImplementation((handler, delay) => {
+      if (delay === 30_000) {
+        poll = () => {
+          handler();
+        };
+      }
+      return realSetInterval(handler, delay);
+    });
+    apiFetch.mockResolvedValueOnce(session([block("123")]));
+    render(<ActiveSessionScreen />);
+    await screen.findByText("Blk 123");
+    let finish: (value: unknown) => void = () => undefined;
+    apiFetch.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const user = userEvent.setup();
+    const button = screen.getByRole("button", { name: "Refresh" });
+    await pressByKey(user, button);
+    expect(screen.getByRole("button", { name: "Refreshing…" })).toBeDisabled();
+    await focusDropped();
+
+    apiFetch.mockResolvedValueOnce(session([block("123"), block("127")]));
+    await act(() => {
+      poll();
+      return Promise.resolve();
+    });
+    await screen.findByText("Blk 127");
+    expect(button).toBeEnabled();
+    expect(button).toHaveFocus();
+
+    await act(() => {
+      finish(session([block("123"), block("127")]));
+      return Promise.resolve();
+    });
+    expect(button).toHaveFocus();
+  });
+
   it("polls without the member touching anything", async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
     apiFetch.mockResolvedValue(session([block("123")]));
     render(<ActiveSessionScreen />);
     await vi.advanceTimersByTimeAsync(0);
@@ -209,7 +277,7 @@ describe("refreshing", () => {
   });
 
   it("stops polling once the screen is gone", async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
     apiFetch.mockResolvedValue(session([block("123")]));
     const { unmount } = render(<ActiveSessionScreen />);
     await vi.advanceTimersByTimeAsync(0);
@@ -230,7 +298,7 @@ describe("refreshing", () => {
     });
 
     it("asks nothing while hidden, and reads at once when seen again", async () => {
-      vi.useFakeTimers();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
       apiFetch.mockResolvedValue(session([block("123")]));
       render(<ActiveSessionScreen />);
       await vi.advanceTimersByTimeAsync(0);
@@ -248,7 +316,7 @@ describe("refreshing", () => {
     });
 
     it("does not read again on being seen when no poll fell while hidden", async () => {
-      vi.useFakeTimers();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
       apiFetch.mockResolvedValue(session([block("123")]));
       render(<ActiveSessionScreen />);
       await vi.advanceTimersByTimeAsync(0);
@@ -261,7 +329,7 @@ describe("refreshing", () => {
     });
 
     it("stops listening once the screen is gone", async () => {
-      vi.useFakeTimers();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
       apiFetch.mockResolvedValue(session([block("123")]));
       const { unmount } = render(<ActiveSessionScreen />);
       await vi.advanceTimersByTimeAsync(0);

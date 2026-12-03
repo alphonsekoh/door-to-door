@@ -303,6 +303,27 @@ describe("AccountScreen: renaming", () => {
     expect(alert).not.toHaveFocus();
   });
 
+  it("gives focus back to Save name once the name is saved", async () => {
+    const user = userEvent.setup();
+    await loaded();
+    let finish: (value: User) => void = () => undefined;
+    apiFetch.mockReturnValueOnce(
+      new Promise<User>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const button = screen.getByRole("button", { name: "Save name" });
+    await pressByKey(user, button);
+    expect(button).toBeDisabled();
+    await focusDropped();
+
+    finish(alice);
+    await waitFor(() => {
+      expect(button).toBeEnabled();
+    });
+    expect(button).toHaveFocus();
+  });
+
   it("puts the save button above the bottom nav and tall enough to tap", async () => {
     await loaded();
     const button = screen.getByRole("button", { name: "Save name" });

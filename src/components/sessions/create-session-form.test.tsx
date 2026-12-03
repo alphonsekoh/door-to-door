@@ -254,6 +254,32 @@ describe("CreateSessionForm", () => {
     expect(focusAtScroll).toEqual([button]);
   });
 
+  /* The form leaves with the draft it made, and New session takes its place:
+     focus goes there, and is brought into view (#233, D-233-5). */
+  it("gives focus to New session once the draft is created and the form has gone", async () => {
+    let finish: (value: unknown) => void = () => undefined;
+    server({
+      create: () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    });
+    const onCreated = vi.fn();
+    const user = await open(onCreated);
+    await user.type(screen.getByLabelText("Name this session"), "Saturday morning");
+    await pressByKey(user, create());
+    await screen.findByRole("button", { name: "Creating…" });
+    await focusDropped();
+
+    const { scrolled } = watchScrolls();
+    finish({ id: "s1", title: "Saturday morning", status: "draft" });
+    const opener = await screen.findByRole("button", { name: "New session" });
+    expect(opener).toHaveFocus();
+    expect(scrolled.mock.contexts).toEqual([opener]);
+    expect(scrolled).toHaveBeenCalledWith({ block: "nearest" });
+    expect(onCreated).toHaveBeenCalledTimes(1);
+  });
+
   /* Said atop the form, a failure pushed Create draft under the install
      banner, and at the largest text was above the screen (#232). */
   it("says a failure under Create draft, and brings the two into view together, clear of the nav", async () => {
