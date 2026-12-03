@@ -5,6 +5,7 @@ import { OwnHistoryScreen } from "@/components/history/own-history";
 import type { HistoryEntry, SessionHistorySummary } from "@/generated/types.gen";
 import { ApiRequestError } from "@/lib/api-client";
 import type * as ApiClientModule from "@/lib/api-client";
+import { focusDropped, pressByKey } from "../../../test/focus-dropped";
 
 const { apiFetch } = vi.hoisted(() => ({ apiFetch: vi.fn() }));
 vi.mock("@/lib/api-client", async () => {
@@ -174,6 +175,32 @@ describe("OwnHistoryScreen", () => {
 
     expect(await screen.findByText("March outing")).toBeInTheDocument();
     expect(screen.getByText("June outing")).toBeInTheDocument();
+  });
+
+  /* Disabled while it reads, Show earlier sessions loses focus to the page;
+     a page that leaves more to show gives it back (#233, D-208-6). */
+  it("gives focus back to Show earlier sessions after a page that leaves more", async () => {
+    const user = userEvent.setup();
+    serve(sessionPage([summary("s1", "June outing")], 3));
+    render(<OwnHistoryScreen />);
+    await screen.findByText("June outing");
+    let finish: (value: unknown) => void = () => undefined;
+    apiFetch.mockImplementation((path: string) =>
+      path.startsWith("/follow-ups")
+        ? Promise.resolve(notePage([]))
+        : new Promise((resolve) => {
+            finish = resolve;
+          }),
+    );
+    const button = screen.getByRole("button", { name: "Show earlier sessions" });
+    await pressByKey(user, button);
+    expect(button).toBeDisabled();
+    await focusDropped();
+
+    finish(sessionPage([summary("s2", "March outing")], 3));
+    await screen.findByText("March outing");
+    expect(button).toBeEnabled();
+    expect(button).toHaveFocus();
   });
 
   it("asks for the next page by how much is already shown", async () => {
@@ -396,6 +423,29 @@ describe("Me or My team", () => {
     expect(
       await screen.findByText("Nothing recorded by you or your team yet."),
     ).toBeInTheDocument();
+  });
+
+  it("gives focus back to Show earlier records after a page that leaves more", async () => {
+    const user = userEvent.setup();
+    searchParams.value = new URLSearchParams("view=team");
+    once(recordPage([record("#05-123")], 3));
+    render(<OwnHistoryScreen />);
+    const button = await screen.findByRole("button", { name: "Show earlier records" });
+    let finish: (value: unknown) => void = () => undefined;
+    queue.push(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    await pressByKey(user, button);
+    expect(button).toBeDisabled();
+    await focusDropped();
+
+    finish(recordPage([record("#05-124")], 3));
+    await screen.findByText("#05-124");
+    expect(button).toBeEnabled();
+    expect(button).toHaveFocus();
   });
 
   it("appends earlier records", async () => {

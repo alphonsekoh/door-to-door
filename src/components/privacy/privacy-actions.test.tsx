@@ -6,6 +6,7 @@ import { PrivacyActions } from "@/components/privacy/privacy-actions";
 import type { Household } from "@/generated/types.gen";
 import { ApiRequestError } from "@/lib/api-client";
 import type * as ApiClientModule from "@/lib/api-client";
+import { focusDropped, pressByKey } from "../../../test/focus-dropped";
 
 const { apiFetch } = vi.hoisted(() => ({ apiFetch: vi.fn() }));
 vi.mock("@/lib/api-client", async () => {
@@ -323,6 +324,114 @@ describe("a withdrawn agreement to calls or messages", () => {
     await user.click(mark);
     await waitFor(() => {
       expect(screen.queryByRole("alert")).toBeNull();
+    });
+  });
+
+  /* Disabled while it saves, the button loses focus to the page: after a
+     refusal as after a success (#233, D-208-6). The two buttons are one slot. */
+  describe("focus", () => {
+    const MARK = "Withdrew agreement to calls or messages";
+    const ALLOW = "Allow calls or messages again";
+
+    function held() {
+      let settle: { resolve: (value: unknown) => void; reject: (reason: unknown) => void } = {
+        resolve: () => undefined,
+        reject: () => undefined,
+      };
+      apiFetch.mockReturnValueOnce(
+        new Promise((resolve, reject) => {
+          settle = { resolve, reject };
+        }),
+      );
+      return {
+        resolve: () => {
+          settle.resolve({});
+        },
+        reject: (reason: unknown) => {
+          settle.reject(reason);
+        },
+      };
+    }
+
+    it("goes back to the button after a refusal", async () => {
+      const answer = held();
+      const user = userEvent.setup();
+      show();
+      const button = screen.getByRole("button", { name: MARK });
+      await pressByKey(user, button);
+      expect(button).toBeDisabled();
+      await focusDropped();
+
+      answer.reject(new TypeError("Load failed"));
+      await screen.findByRole("alert");
+      expect(button).toBeEnabled();
+      expect(button).toHaveFocus();
+    });
+
+    it("goes to the notice for a member, whose button leaves with the answer", async () => {
+      const answer = held();
+      const user = userEvent.setup();
+      show();
+      await pressByKey(user, screen.getByRole("button", { name: MARK }));
+      await focusDropped();
+
+      answer.resolve();
+      const notice = await screen.findByRole("status");
+      expect(screen.queryByRole("button", { name: MARK })).toBeNull();
+      await waitFor(() => {
+        expect(notice).toHaveFocus();
+      });
+      // The words only: the notice is a line of its own, with no control in it.
+      expect(notice).toHaveAttribute("tabindex", "-1");
+      expect(notice.querySelector("button")).toBeNull();
+    });
+
+    it("keeps the admin's one button, whichever way it reads, and goes back to it", async () => {
+      admin();
+      const answer = held();
+      const user = userEvent.setup();
+      const view = render(
+        <PrivacyActions household={household()} holdsData atDoor={false} onChanged={vi.fn()} />,
+      );
+      const button = screen.getByRole("button", { name: MARK });
+      await pressByKey(user, button);
+      await focusDropped();
+
+      answer.resolve();
+      await screen.findByRole("status");
+      await waitFor(() => {
+        expect(button).toBeEnabled();
+      });
+      expect(button).toHaveFocus();
+
+      // The parent reads the unit again: the same element, now offering Allow.
+      view.rerender(
+        <PrivacyActions
+          household={household({ contactWithdrawnAt: "2026-03-15T10:00:00.000Z" })}
+          holdsData
+          atDoor={false}
+          onChanged={vi.fn()}
+        />,
+      );
+      expect(screen.getByRole("button", { name: ALLOW })).toBe(button);
+      expect(button).toHaveFocus();
+    });
+
+    it("goes back to Allow after an admin allows it again", async () => {
+      admin();
+      const answer = held();
+      const user = userEvent.setup();
+      show({ contactWithdrawnAt: "2026-03-15T10:00:00.000Z" });
+      const button = screen.getByRole("button", { name: ALLOW });
+      await pressByKey(user, button);
+      await focusDropped();
+
+      answer.resolve();
+      await screen.findByRole("status");
+      await waitFor(() => {
+        expect(button).toBeEnabled();
+      });
+      expect(button).toHaveFocus();
     });
   });
 

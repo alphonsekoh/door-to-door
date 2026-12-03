@@ -6,6 +6,7 @@ import { ActiveSessionScreen } from "@/components/sessions/active-session";
 import { ApiRequestError } from "@/lib/api-client";
 import type * as ApiClientModule from "@/lib/api-client";
 import { knownSessionKind } from "@/lib/session/known-kind";
+import { focusDropped, pressByKey } from "../../../test/focus-dropped";
 
 const { apiFetch } = vi.hoisted(() => ({ apiFetch: vi.fn() }));
 vi.mock("@/lib/api-client", async () => {
@@ -195,6 +196,40 @@ describe("refreshing", () => {
     apiFetch.mockResolvedValueOnce(session([block("123"), block("127")]));
     await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
     expect(await screen.findByText("Blk 127")).toBeInTheDocument();
+  });
+
+  /* Disabled while it reads, Refresh loses focus to the page (#233, D-208-6). */
+  it("gives focus back to Refresh once the read is drawn", async () => {
+    apiFetch.mockResolvedValueOnce(session([block("123")]));
+    render(<ActiveSessionScreen />);
+    await screen.findByText("Blk 123");
+    let finish: (value: unknown) => void = () => undefined;
+    apiFetch.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const user = userEvent.setup();
+    const button = screen.getByRole("button", { name: "Refresh" });
+    await pressByKey(user, button);
+    expect(screen.getByRole("button", { name: "Refreshing…" })).toBeDisabled();
+    await focusDropped();
+
+    finish(session([block("123"), block("127")]));
+    await screen.findByText("Blk 127");
+    expect(button).toBeEnabled();
+    expect(button).toHaveFocus();
+  });
+
+  it("moves nothing when a poll lands with no press to give back", async () => {
+    apiFetch.mockResolvedValue(session([block("123")]));
+    render(<ActiveSessionScreen />);
+    await screen.findByText("Blk 123");
+    const other = screen.getByRole("link", { name: /123/ });
+    other.focus();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(other).toHaveFocus();
   });
 
   it("polls without the member touching anything", async () => {

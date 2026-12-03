@@ -6,6 +6,7 @@ import type { Role, User } from "@/generated/types.gen";
 import { ApiRequestError } from "@/lib/api-client";
 import type * as ApiClientModule from "@/lib/api-client";
 import { formatDay } from "@/lib/history/dates";
+import { focusDropped, pressByKey } from "../../../test/focus-dropped";
 import { nextFrame } from "../../../test/next-frame";
 
 const { apiFetch } = vi.hoisted(() => ({ apiFetch: vi.fn() }));
@@ -439,6 +440,43 @@ describe("MemberList", () => {
         }
       },
     );
+
+    /* The same drop after a change that worked (#233). Reactivate and
+       Deactivate are one slot, so the pressed element survives its label. */
+    it.each([
+      ["Make an admin", "Make a member", { role: "admin" as Role }],
+      ["Reactivate", "Deactivate", { deactivated: false }],
+    ])("goes back to the row's %s after it worked", async (label, then, change) => {
+      apiFetch.mockResolvedValue(
+        page([member("u1", "Alice"), member("u2", "Ben", { deactivated: true })]),
+      );
+      render(<MemberList googleDomains={null} />);
+      await screen.findByText(/^Ben/);
+      let finish: (value: unknown) => void = () => undefined;
+      apiFetch.mockReturnValueOnce(
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+      );
+      apiFetch.mockResolvedValueOnce(
+        label === "Reactivate"
+          ? page([member("u1", "Alice"), member("u2", "Ben", change)])
+          : page([member("u1", "Alice", change), member("u2", "Ben", { deactivated: true })]),
+      );
+      const user = userEvent.setup();
+      const target = label === "Reactivate" ? "Ben" : "Alice";
+      const button = within(row(target)).getByRole("button", { name: label });
+      await pressByKey(user, button);
+      expect(button).toBeDisabled();
+      await focusDropped();
+
+      finish({});
+      await waitFor(() => {
+        expect(within(row(target)).getByRole("button", { name: then })).toBeEnabled();
+      });
+      expect(button).toHaveFocus();
+      expect(within(row(target)).getByRole("button", { name: then })).toBe(button);
+    });
 
     it("ends on that row's Deactivate after its confirm, once the dialog has gone", async () => {
       const refuse = await listed();

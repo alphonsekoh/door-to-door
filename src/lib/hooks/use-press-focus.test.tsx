@@ -292,7 +292,9 @@ describe("usePressFocus", () => {
     it("takes it to the fallback, then into view, where the button has gone", async () => {
       const { attempt, answer } = held();
       const user = userEvent.setup();
-      const scrolled = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
+      const scrolled = vi
+        .spyOn(Element.prototype, "scrollIntoView")
+        .mockImplementation(() => undefined);
       render(<Attempt attempt={attempt} leaves />);
 
       const accept = await acceptedAfterADrop(() => user.click(go()), answer);
@@ -312,7 +314,9 @@ describe("usePressFocus", () => {
     it("leaves the fallback alone while the button is there to take it", async () => {
       const { attempt, answer } = held();
       const user = userEvent.setup();
-      const scrolled = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
+      const scrolled = vi
+        .spyOn(Element.prototype, "scrollIntoView")
+        .mockImplementation(() => undefined);
       render(<Attempt attempt={attempt} />);
 
       const accept = await acceptedAfterADrop(() => user.click(go()), answer);

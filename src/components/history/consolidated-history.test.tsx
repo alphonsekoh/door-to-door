@@ -845,6 +845,53 @@ describe("ConsolidatedHistory", () => {
     expect(button).toHaveFocus();
   });
 
+  /* The same drop after a success (#233, D-208-6). */
+  it("gives focus back to Export CSV after an export that worked", async () => {
+    const user = userEvent.setup();
+    serve([entry("h1")]);
+    render(<ConsolidatedHistory />);
+    await screen.findByText(door("Blk 123, #05-123"));
+    let finish: (value: unknown) => void = () => undefined;
+    apiFetch.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const button = screen.getByRole("button", { name: "Export CSV" });
+    await pressByKey(user, button);
+    await screen.findByRole("button", { name: "Exporting…" });
+    await focusDropped();
+
+    finish(list([entry("h1")]));
+    await screen.findByText("Exported 1 records.");
+    expect(button).toHaveFocus();
+  });
+
+  it("gives focus back to Show more after a page that left more to show", async () => {
+    const user = userEvent.setup();
+    serve([entry("h1")], 3);
+    render(<ConsolidatedHistory />);
+    await screen.findByText(door("Blk 123, #05-123"));
+    let finish: (value: unknown) => void = () => undefined;
+    apiFetch.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const button = screen.getByRole("button", { name: /Show more/ });
+    await pressByKey(user, button);
+    await screen.findByRole("button", { name: "Loading…" });
+    await focusDropped();
+
+    finish({
+      data: [entry("h2", { unitNumber: "#05-124" })],
+      pagination: { limit: 100, offset: 1, total: 3, hasMore: true },
+    });
+    await screen.findByText(door("Blk 123, #05-124"));
+    expect(button).toBeEnabled();
+    expect(button).toHaveFocus();
+  });
+
   it("says nothing has been recorded when nothing is filtered", async () => {
     serve([]);
     render(<ConsolidatedHistory />);

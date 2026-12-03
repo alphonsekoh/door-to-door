@@ -809,6 +809,43 @@ describe("AdminRecords", () => {
       expect(undo).toHaveFocus();
     });
 
+    /* Undo goes with the answer that settles it, so the words that say what
+       happened take focus: that span, never the line around it (#233). */
+    it.each([
+      ["worked", {}, "Undone. Follow-up reopened."],
+      ["was refused", new ApiRequestError(409), "Not undone. not found"],
+    ])("gives focus to what Undo says once it %s", async (_how, outcome, words) => {
+      const user = userEvent.setup();
+      const settle: (() => void)[] = [];
+      serveRecords(
+        [recorded("v1", ["n1"])],
+        () =>
+          new Promise((resolve, reject) => {
+            settle.push(() => {
+              if (outcome instanceof Error) reject(outcome);
+              else resolve(outcome);
+            });
+          }),
+      );
+      render(<AdminRecords />);
+      await screen.findByText(/Nothing has been recorded/);
+      await recordFor(user, "#05-123");
+      const status = await screen.findByRole("status");
+      await pressByKey(user, within(status).getByRole("button", { name: UNDO }));
+      await within(status).findByRole("button", { name: "Undoing…" });
+      await focusDropped();
+
+      settle[0]?.();
+      await waitFor(() => {
+        expect(status).toHaveTextContent(words);
+      });
+      const focused = document.activeElement;
+      expect(focused?.tagName).toBe("SPAN");
+      expect(focused).toHaveTextContent(`Saved #05-123 for Alice. ${words}`);
+      expect(status).toContainElement(focused as HTMLElement);
+      expect(focused).not.toBe(status);
+    });
+
     it("gives focus back to the newest Undo, which an older one's late failure does not spend", async () => {
       const user = userEvent.setup();
       const fails: ((reason: unknown) => void)[] = [];

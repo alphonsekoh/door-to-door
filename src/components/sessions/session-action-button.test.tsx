@@ -5,6 +5,7 @@ import { SessionActionButton } from "@/components/sessions/session-action-button
 import { ApiRequestError } from "@/lib/api-client";
 import type * as ApiClientModule from "@/lib/api-client";
 import { sessionAction } from "@/lib/session/sessions";
+import { focusDropped, pressByKey } from "../../../test/focus-dropped";
 import { nextFrame } from "../../../test/next-frame";
 
 const { apiFetch } = vi.hoisted(() => ({ apiFetch: vi.fn() }));
@@ -436,6 +437,40 @@ describe("SessionActionButton", () => {
       } finally {
         scrolled.mockRestore();
       }
+    });
+
+    /* The same drop after a press that worked (#233). The parent turns the
+       button into its next action; here it stays as it is. */
+    it.each([
+      ["Start session", start],
+      ["Reopen session", reopen],
+    ])("goes back to %s after it worked", async (label, spec) => {
+      let finish: (value: unknown) => void = () => undefined;
+      apiFetch.mockReturnValueOnce(
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+      );
+      const user = userEvent.setup();
+      render(
+        <SessionActionButton
+          sessionId="s1"
+          spec={spec}
+          read={0}
+          onDone={vi.fn()}
+          onStale={vi.fn()}
+        />,
+      );
+      const button = screen.getByRole("button", { name: label });
+      await pressByKey(user, button);
+      await screen.findByRole("button", { name: "Working…" });
+      await focusDropped();
+
+      finish({ id: "s1" });
+      await waitFor(() => {
+        expect(button).toBeEnabled();
+      });
+      expect(button).toHaveFocus();
     });
 
     it("ends on End after its confirm, once the dialog has gone", async () => {
