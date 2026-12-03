@@ -365,6 +365,17 @@ describe("the households a follow-up session goes back to", () => {
 
 describe("taking a household out", () => {
   it("asks first, then takes it out of the session only, and re-reads the blocks", async () => {
+    let removed = false;
+    server({
+      picks: () =>
+        Promise.resolve({
+          data: removed ? PICKS.filter((one) => one.household.id !== "h2") : PICKS,
+        }),
+      remove: () => {
+        removed = true;
+        return Promise.resolve(undefined);
+      },
+    });
     const { onChanged } = mount();
     fireEvent.click(
       await screen.findByRole("button", { name: "Remove Blk 123 · #h2 from this session" }),
@@ -407,7 +418,9 @@ describe("taking a household out", () => {
       fireEvent.click(confirm);
     });
     finish(undefined);
-    expect(await screen.findByRole("status")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(reads()).toBe(2);
+    });
     const deletes = apiFetch.mock.calls.filter(
       ([, init]) => (init as { method?: string } | undefined)?.method === "DELETE",
     );
@@ -544,6 +557,122 @@ describe("an ended follow-up session", () => {
     expect(screen.queryByRole("button", { name: "Add households" })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Remove/ })).toBeNull();
     expect(screen.queryByText(/so it stays|can't be removed/)).toBeNull();
+  });
+});
+
+/* A household that leaves after Remove is replaced, where it was, by a
+   sentence that takes focus (#300). The notice for Add households stays above
+   the list. */
+describe("a household that leaves the session (#300)", () => {
+  /* The remove is answered by hand; the picks read after it come from `after`. */
+  function serveRemove(after: SessionHousehold[]) {
+    const answer = { go: () => undefined as void };
+    let removed = false;
+    server({
+      picks: () => Promise.resolve({ data: removed ? after : PICKS }),
+      remove: () =>
+        new Promise((resolve) => {
+          answer.go = () => {
+            removed = true;
+            resolve(undefined);
+          };
+        }),
+    });
+    return answer;
+  }
+
+  const removeButton = (door: string) =>
+    screen.findByRole("button", { name: `Remove ${door} from this session` });
+  const confirmRemove = (user: ReturnType<typeof userEvent.setup>) =>
+    user.click(
+      within(screen.getByRole("alertdialog")).getByRole("button", { name: "Remove from session" }),
+    );
+  const SAID = "Removed from this session. It is still on the follow-up list.";
+
+  it("ends on its sentence among its block's rows, after the confirm gave focus back", async () => {
+    const user = userEvent.setup();
+    const answer = serveRemove([pick("h1", "123"), pick("h3", "125")]);
+    mount();
+    const opener = await removeButton("Blk 123 · #h2");
+    await pressByKey(user, opener);
+    await confirmRemove(user);
+    await focusDropped();
+
+    answer.go();
+    const line = await screen.findByText(SAID);
+    await waitFor(() => {
+      expect(line).toHaveFocus();
+    });
+    expect(line).toHaveAttribute("role", "status");
+    expect(line.closest("li")?.previousElementSibling).toHaveTextContent("#h1");
+    expect(line.closest("li")?.nextElementSibling).toBeNull();
+    // Said in the list, not as a notice above it.
+    expect(line.closest("ul")).not.toBeNull();
+
+    await user.keyboard("{Enter}");
+    expect(
+      apiFetch.mock.calls.filter(([, init]) => (init as { method?: string })?.method === "DELETE"),
+    ).toHaveLength(1);
+  });
+
+  it("goes among the blocks when it was its block's last", async () => {
+    const user = userEvent.setup();
+    const answer = serveRemove([pick("h1", "123"), pick("h2", "123")]);
+    mount();
+    await pressByKey(user, await removeButton("Blk 125 · #h3"));
+    await confirmRemove(user);
+    await focusDropped();
+
+    answer.go();
+    const line = await screen.findByText(SAID);
+    await waitFor(() => {
+      expect(line).toHaveFocus();
+    });
+    // After the Blk 123 group, where Blk 125's was.
+    expect(line.closest("ul")).toBeNull();
+    expect(line.parentElement?.previousElementSibling).toHaveTextContent("Blk 123");
+  });
+
+  it("is drawn in place after a tap, with nothing focused", async () => {
+    const user = userEvent.setup();
+    const answer = serveRemove([pick("h1", "123"), pick("h3", "125")]);
+    mount();
+    fireEvent.click(await removeButton("Blk 123 · #h2"));
+    await confirmRemove(user);
+    answer.go();
+    const line = await screen.findByText(SAID);
+    expect(line.closest("li")?.previousElementSibling).toHaveTextContent("#h1");
+    expect(line).not.toHaveFocus();
+  });
+
+  it("Keep it, with an earlier sentence showing, returns to the button that opened it", async () => {
+    const user = userEvent.setup();
+    const answer = serveRemove([pick("h1", "123"), pick("h3", "125")]);
+    mount();
+    await pressByKey(user, await removeButton("Blk 123 · #h2"));
+    await confirmRemove(user);
+    answer.go();
+    await screen.findByText(SAID);
+
+    const other = await removeButton("Blk 123 · #h1");
+    await pressByKey(user, other);
+    expect(screen.queryByText(SAID)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Keep it" }));
+    await waitFor(() => {
+      expect(other).toHaveFocus();
+    });
+  });
+
+  it("leaves the notice for Add households above the list", async () => {
+    const user = userEvent.setup();
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Add households" }));
+    const sheet = within(screen.getByRole("dialog"));
+    await user.click(await sheet.findByRole("checkbox", { name: /#h4/ }));
+    await user.click(sheet.getByRole("button", { name: /^Add 1 household/ }));
+    const notice = await screen.findByText(/^Added\./);
+    expect(notice.closest("ul")).toBeNull();
+    expect(notice.closest("li")).toBeNull();
   });
 });
 
