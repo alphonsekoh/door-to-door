@@ -40,7 +40,7 @@ function summary(id: string, title: string): SessionHistorySummary {
     blocks: [{ id: "b1", name: "123", street: "Test Ave", postalCode: null, createdAt: at }],
     visitCount: 2,
     householdCount: 2,
-    interest: { low: 1, medium: 0, high: 1, noResponse: 0 },
+    interest: { low: 1, medium: 0, high: 1, noResponse: 0, declined: 0 },
     firstRecordedAt: at,
     lastRecordedAt: at,
   };

@@ -1,5 +1,11 @@
 import { type DBSchema, type IDBPDatabase, openDB } from "idb";
-import { type LocalCopy, copyExpired, liveThreads, readCopy } from "@/lib/offline/local-copy";
+import {
+  type LocalCopy,
+  copyExpired,
+  liveBlocks,
+  liveThreads,
+  readCopy,
+} from "@/lib/offline/local-copy";
 
 /*
  * The local copy on disk. A database of its own, never the queue's
@@ -47,10 +53,14 @@ export function loadLocalCopy(now = Date.now()): Promise<LocalCopy | null> {
     const read = readCopy(raw);
     const usable = read === null || copyExpired(read, now) ? null : read;
     if (usable === null && raw !== undefined) await tx.store.delete(KEY);
-    /* A thread past its own 12 hours goes the same way, the copy staying. */
+    /* A thread or a block past its own 12 hours goes the same way, the copy staying. */
     const threads = usable === null ? [] : liveThreads(usable.threads, now);
+    const blocks = usable === null ? [] : liveBlocks(usable.blocks, now);
     const copy =
-      usable !== null && threads.length !== usable.threads.length ? { ...usable, threads } : usable;
+      usable !== null &&
+      (threads.length !== usable.threads.length || blocks.length !== usable.blocks.length)
+        ? { ...usable, threads, blocks }
+        : usable;
     if (copy !== null && copy !== usable) await tx.store.put(copy, KEY);
     await tx.done;
     return copy;

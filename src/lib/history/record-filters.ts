@@ -1,4 +1,5 @@
 import type { HistoryEntry, InterestLevel } from "@/generated/types.gen";
+import { INTEREST_OUTCOMES } from "@/lib/visits/outcome-only";
 import { matchesHouseholdSearch } from "@/lib/households/search";
 
 /*
@@ -30,7 +31,7 @@ export const EMPTY_FILTERS: RecordFilters = {
   q: "",
 };
 
-const LEVELS: InterestLevel[] = ["low", "medium", "high", "no_response"];
+const LEVELS = INTEREST_OUTCOMES.map((outcome) => outcome.value);
 
 function asInterestLevel(value: string | null): InterestLevel | "" {
   return LEVELS.find((level) => level === value) ?? "";

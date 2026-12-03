@@ -177,7 +177,13 @@ export type SessionHistoryRow = {
   blocks: BlockRow[];
   visitCount: number;
   householdCount: number;
-  interest: { low: number; medium: number; high: number; noResponse: number };
+  interest: {
+    low: number;
+    medium: number;
+    high: number;
+    noResponse: number;
+    declined: number;
+  };
   firstRecordedAt: Date;
   lastRecordedAt: Date;
 };
@@ -220,6 +226,7 @@ export async function listOwnSessionHistory(
       medium: countWhere("medium"),
       high: countWhere("high"),
       noResponse: countWhere("no_response"),
+      declined: countWhere("declined"),
       /* mapWith, because a bare sql`` has no column mapper: Drizzle asks the
          driver for timestamps as strings and converts them per column, so an
          aggregate over one comes back as text unless it is told otherwise. */
@@ -281,6 +288,7 @@ export async function listOwnSessionHistory(
         medium: row.medium,
         high: row.high,
         noResponse: row.noResponse,
+        declined: row.declined,
       },
       firstRecordedAt: row.firstRecordedAt,
       lastRecordedAt: row.lastRecordedAt,

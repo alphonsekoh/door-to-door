@@ -119,6 +119,13 @@ export function liveThreads(threads: readonly LocalThread[], now: number): Local
   return threads.filter((thread) => now - thread.savedAt <= LOCAL_COPY_TTL_MS);
 }
 
+/* A saved block's rows expire 12 h after its own read, like a thread's: the
+   copy's write moves on with every poll, and must not keep an erased unit's
+   name and notes on a phone through a multi-day session. */
+export function liveBlocks(blocks: readonly LocalBlock[], now: number): LocalBlock[] {
+  return blocks.filter((block) => now - block.savedAt <= LOCAL_COPY_TTL_MS);
+}
+
 /* Households no longer on the list have no thread to keep. */
 function threadsOnList(
   threads: readonly LocalThread[],
@@ -162,7 +169,9 @@ export function noteOuting(
      record units the server refuses. */
   const same = active !== null && base !== null && base.outing?.id === active.session.id;
   const blocks = same
-    ? base.blocks.filter((b) => active.blocks.some((e) => e.block.id === b.block.id))
+    ? liveBlocks(base.blocks, now).filter((b) =>
+        active.blocks.some((e) => e.block.id === b.block.id),
+      )
     : [];
   /* Another outing's list, and the threads on it, say nothing about this one's. */
   return {

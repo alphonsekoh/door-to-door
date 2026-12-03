@@ -156,6 +156,15 @@ describe("summariseProgress", () => {
     ).toEqual({ units: 3, floors: 2, answered: 2 });
   });
 
+  it("counts a declined door as answered: someone came to it", () => {
+    expect(
+      summariseProgress([
+        unit("#05-01", { interestLevel: "declined" }),
+        unit("#05-02", { interestLevel: "no_response" }),
+      ]).answered,
+    ).toBe(1);
+  });
+
   it("counts a household with no visit as unanswered", () => {
     expect(summariseProgress([unit("#05-01", { interestLevel: null })])).toEqual({
       units: 1,

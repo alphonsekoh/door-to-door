@@ -1,4 +1,5 @@
 import type { Block, RevisitEntry } from "@/generated/types.gen";
+import { isErased } from "@/lib/sync/record";
 import type { QueuedVisit } from "@/lib/sync/types";
 import { normaliseUnitNumber } from "@/lib/units/unit-number";
 
@@ -43,6 +44,7 @@ export function stateOnPhone(
   if (state !== "to_visit") return state;
   const recorded = records.some(
     (record) =>
+      !isErased(record) &&
       record.item.sessionId === sessionId &&
       record.item.blockId === entry.block.id &&
       normaliseUnitNumber(record.item.unitNumber) === entry.household.unitNumber,

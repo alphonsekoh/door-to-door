@@ -1,4 +1,4 @@
-import { and, eq, inArray, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
 import type { Database } from "@/db/client";
 import type { InterestLevel, SessionKind, SessionStatus } from "@/db/schema";
 import { blocks, households, outingSessions, sessionBlocks, visits } from "@/db/schema";
@@ -22,9 +22,15 @@ import {
 } from "@/server/teams/access";
 import { ApiError, ConflictError, InternalError, NotFoundError } from "@/server/http/errors";
 import { requireText } from "@/server/http/text";
+import { keepOutcomeOnly } from "@/lib/visits/outcome-only";
 import { createThrottledLog, summarizeError } from "@/server/logging/error-log";
 import type { HouseholdIdentity, VisitRow } from "@/server/visits/service";
-import { getVisits, upsertHousehold, upsertHouseholds } from "@/server/visits/service";
+import {
+  assertRecordedAfterErasure,
+  getVisits,
+  upsertHousehold,
+  upsertHouseholds,
+} from "@/server/visits/service";
 
 /*
  * Flushing the offline queue.
@@ -110,6 +116,8 @@ type SessionRow = {
 
 type BatchReads = {
   blocks: Set<string>;
+  /* When each erased unit the batch names was erased, by placeKey. */
+  erased: Map<string, Date>;
   stored: Map<string, StoredVisit>;
   sessions: SessionRow[];
 };
@@ -122,11 +130,37 @@ type BatchReads = {
  */
 async function readBatch(db: Database, items: readonly SyncItem[]): Promise<BatchReads> {
   const blockIds = distinctUuidsInOrder(items.map((item) => item.blockId));
-  const foundBlocks = await db
-    .select({ id: blocks.id })
-    .from(blocks)
-    .where(inArray(blocks.id, blockIds))
-    .limit(blockIds.length);
+  /*
+   * Read with the blocks, not after them (D-279): one more statement per
+   * batch whatever its size, and the check judgeItem makes needs nothing the
+   * blocks say. A superset (every named block with every named unit) is read
+   * and matched exactly in memory.
+   */
+  const [foundBlocks, erasedPlaces] = await Promise.all([
+    db
+      .select({ id: blocks.id })
+      .from(blocks)
+      .where(inArray(blocks.id, blockIds))
+      .limit(blockIds.length),
+    db
+      .select({
+        blockId: households.blockId,
+        unitNumber: households.unitNumber,
+        // Never null: only erased units are read, and the decoder keeps it a Date.
+        erasedAt: sql`${households.erasedAt}`.mapWith(households.erasedAt).as("erased_at"),
+      })
+      .from(households)
+      .where(
+        and(
+          isNotNull(households.erasedAt),
+          inArray(households.blockId, blockIds),
+          inArray(
+            households.unitNumber,
+            items.map((item) => item.unitNumber),
+          ),
+        ),
+      ),
+  ]);
 
   const stored = await db
     .select({
@@ -163,6 +197,9 @@ async function readBatch(db: Database, items: readonly SyncItem[]): Promise<Batc
 
   return {
     blocks: new Set(foundBlocks.map((block) => block.id)),
+    erased: new Map(
+      erasedPlaces.map((place) => [placeKey(place.blockId, place.unitNumber), place.erasedAt]),
+    ),
     stored: new Map(stored.map((visit) => [visit.id, visit])),
     sessions,
   };
@@ -246,6 +283,16 @@ async function judgeItem(
       return { kind: "answered", status: "unchanged" };
     }
   }
+
+  /*
+   * A record with no stored visit is a new knock, or an amend of a visit an
+   * erasure deleted: either way it must not bring back what was erased. Before
+   * the clock bounds, so a restamp after a skew refusal cannot slip past it.
+   */
+  assertRecordedAfterErasure(
+    { erasedAt: reads.erased.get(placeKey(item.blockId, item.unitNumber)) ?? null },
+    incomingCreatedAt,
+  );
 
   /*
    * After the replay short-circuit, so a stored record is never re-judged (a
@@ -384,19 +431,25 @@ async function insertRun(
   writes: readonly Write[],
   caller: SyncCaller,
 ): Promise<void> {
-  const householdIds = await upsertHouseholds(
+  const placed = await upsertHouseholds(
     tx,
     writes.map((write) => write.item),
   );
   const teamId = await teamIdFor(tx, caller.id, session.id);
 
-  const rows = writes.map(({ item, createdAt, updatedAt }, order) => ({
-    id: item.id,
-    householdId: getOrThrow(
-      householdIds,
+  const placedWrites = writes.map(({ item, createdAt, updatedAt }, order) => {
+    const household = getOrThrow(
+      placed,
       placeKey(item.blockId, item.unitNumber),
       "the record's household",
-    ),
+    );
+    /* An erasure landed since the batch read: the run rolls back and each record is judged alone. */
+    assertRecordedAfterErasure(household, createdAt);
+    return { household, item, createdAt, updatedAt, order };
+  });
+  const rows = placedWrites.map(({ household, item, createdAt, updatedAt, order }) => ({
+    id: item.id,
+    householdId: household.id,
     sessionId: session.id,
     memberId: caller.id,
     teamId,
@@ -510,6 +563,7 @@ async function persist(db: Database, write: Write): Promise<WriteStatus> {
         contact: item.contact,
         religion: item.religion,
       });
+      assertRecordedAfterErasure(household, createdAt);
       const teamId = await teamIdFor(tx, memberId, sessionId);
       const description = item.description ?? "";
 
@@ -706,9 +760,16 @@ async function syncBatch(
      * First, so a blank unit is this item's refusal alone and nothing is read
      * for it. The contract refuses the whole batch before this; the guard is
      * for a caller that skips the contract. From here on the unit is as stored.
+     *
+     * Then outcome only (D-289-4): stripped once here, so judging, the fold of
+     * identity, the run insert and an amend all see the same item, and a
+     * replay of an older phone's record with notes reads as unchanged.
      */
     try {
-      items.push({ ...item, unitNumber: requireText(item.unitNumber, "/unitNumber") });
+      items.push({
+        ...keepOutcomeOnly(item),
+        unitNumber: requireText(item.unitNumber, "/unitNumber"),
+      });
     } catch (failure) {
       results.set(keyOf(item.id), { failure });
     }

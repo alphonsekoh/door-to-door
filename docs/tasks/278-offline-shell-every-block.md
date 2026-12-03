@@ -46,10 +46,11 @@ shell offers every block the session has, including one pinned by an off-list vi
   session". The section's list carries no second accessible name, so the region is named
   once. Extends D-272-9 to the shell. _Why:_ it matches the Session screen and is the only
   way into a block with nothing on the list.
-- **D-278-7 · An unlisted block never opened says "This block was not opened with signal,
-  so its earlier units are not on this phone."** _Why:_ the list-built line would claim it
-  has listed households. (First wording, "none of its units are saved", sat above a unit
-  just saved there and contradicted it.)
+- **D-278-7 · ~~An unlisted block never opened says "This block was not opened with signal,
+  so its earlier units are not on this phone."~~** _Superseded by D-279-31_ (the string is
+  now "Its earlier units are not on this phone. Open it with signal to save them."). _Why:_
+  the list-built line would claim it has listed households. (First wording, "none of its
+  units are saved", sat above a unit just saved there and contradicted it.)
 - **D-278-8 · Door-to-door is unchanged.** It offers opened blocks only (D-77-3, D-77-4).
   _Why:_ the ruling and D-272-2 concern follow-up sessions; D-77-3 was the owner's option A.
 - **D-278-9 · Known limit: the shell does not read the session again.** A block that
