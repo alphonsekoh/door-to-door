@@ -6,7 +6,7 @@ import type { ErasureRequest, ErasureWithdrawReason } from "@/generated/types.ge
 import { ApiRequestError, apiFetch } from "@/lib/api-client";
 import { failureLine } from "@/lib/failure-line";
 import { useFailureInView } from "@/lib/hooks/use-failure-in-view";
-import { useRefusalFocus } from "@/lib/hooks/use-refusal-focus";
+import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import { WITHDRAW_REASONS } from "@/lib/privacy/withdraw-reasons";
 
 const NO_ANSWER = "Could not send that. Check your connection and try again.";
@@ -34,7 +34,7 @@ export function WithdrawRequestSheet({
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const sending = useRef(false);
-  const { notePress, refused } = useRefusalFocus();
+  const { notePress, giveBack } = usePressFocus();
   const failureSaid = useFailureInView<HTMLParagraphElement>(failure);
   const noteId = useId();
 
@@ -52,7 +52,7 @@ export function WithdrawRequestSheet({
       onDone();
     } catch (error) {
       setFailure(failureLine(error, NO_ANSWER));
-      refused();
+      giveBack();
       if (error instanceof ApiRequestError && error.status === 409) onConflict();
     } finally {
       sending.current = false;
