@@ -28,7 +28,7 @@ export function LeftLine({
   tone?: "success" | "info";
   clear?: "nav" | "chrome";
 }) {
-  const { arrived } = rows;
+  const { arrived, line: place } = rows;
   useLayoutEffect(() => {
     arrived();
   }, [arrived, left.n]);
@@ -36,7 +36,7 @@ export function LeftLine({
   const line = (
     <p
       key={left.n}
-      ref={rows.line}
+      ref={place}
       tabIndex={-1}
       role="status"
       className={`${clear === "nav" ? "scroll-clear-nav" : "scroll-clear-chrome"} ${tone === "info" ? "notice-info" : "notice-success"}`}

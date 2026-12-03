@@ -145,13 +145,14 @@ export function FollowUpsScreen() {
   };
 
   const empty = EMPTY[view];
+  const list = `follow-ups:${view}`;
   const notes = state.status === "ready" ? state.notes : [];
   const gone = rows.placed(
-    view,
+    list,
     notes.map((note) => note.id),
   );
   const leaves = (note: FollowUp, at: number) => (words: string) => {
-    rows.leave({ list: view, id: note.id, at }, words);
+    rows.leave({ list, id: note.id, at }, words);
   };
 
   return (
