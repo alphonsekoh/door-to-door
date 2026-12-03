@@ -30,7 +30,7 @@ in 9828c3c, 210bf9b and 99c37d0.
   alert takes no focus", which the code comments now say. _Why:_ the cause is the
   browser (R-213), so a rule per screen would leave the drop everywhere else; about 25
   components in one PR is too heavy a review.
-- **D-214-3 · One hook, `useRefusalFocus` (`src/lib/hooks/use-refusal-focus.ts`); sign-in
+- **D-214-3 · One hook, `useRefusalFocus` (`src/lib/hooks/use-refusal-focus.ts`; renamed `usePressFocus` by D-233-3); sign-in
   moves onto it unchanged.** `notePress()` at the press keeps the button it focused, if
   any. `refused()` bumps a counter whose layout effect focuses that button with
   `preventScroll`, only if focus is on `<body>`, then forgets it. Both are stable
@@ -75,7 +75,7 @@ in 9828c3c, 210bf9b and 99c37d0.
   jsdom has no `inert`, so taking the hook off those paths fails none of them, and the
   device pass covers them. Sign-in's 51 tests pass unchanged. _Why:_ D-37-6; jsdom 31
   runs the focus fixup (R-199).
-- **D-214-8 · Refusals only.** A successful press that leaves its button on screen
+- ~~**D-214-8 · Refusals only.**~~ _Superseded by D-233-2._ A successful press that leaves its button on screen
   ("Save and next") can also drop focus if it takes over a frame. Not measured, not in
   this issue. _Why:_ the issue and the ruling are about refusals.
 - **D-214-9 · A sheet's body no longer scrolls to a control in its `SheetActions` bar
@@ -139,7 +139,7 @@ To file or fold into #221:
   test placed after one of them hangs (R-214). `block-attach-sheet` and `outing-team`
   are on #221's list, so #221 should narrow `toFake` there first. Done there by #221
   (D-221-3); the other four are #215's.
-- A successful press can drop focus the same way (D-214-8).
+- ~~A successful press can drop focus the same way (D-214-8).~~ Done by #233 (D-233-2).
 - ~~Already on main, seen by the verifier: the amend sheet's failure is drawn at the top
   of the form and nothing brings it into view, so at 32px, or with Add details open, it
   can sit above the visible part of the sheet.~~ Fixed by #225 (D-225-1 to D-225-5).

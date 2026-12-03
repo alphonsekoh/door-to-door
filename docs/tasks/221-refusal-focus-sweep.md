@@ -7,7 +7,7 @@
 ## Task
 
 #214 made giving focus back after a failed press on a busy-disabled button the app-wide
-rule (D-214-2), through `useRefusalFocus`, at five places. This sweeps the rest of
+rule (D-214-2), through `useRefusalFocus` (renamed `usePressFocus` by D-233-3), at five places. This sweeps the rest of
 #214's list onto the hook, as D-214-3 to D-214-5 set out, and records each place left
 out. UI and tests only: no contract, schema or server change. Built in 098bc8f, 0d9ad8c
 and 862ec8a.
@@ -146,7 +146,7 @@ and 862ec8a.
   focus tests pass only because they run before it; a D-208-6 test added after it would
   hang (R-214). That file is #215's, with `active-session`, `session-detail` and
   `offline-shell`.
-- Success presses (D-214-8), for a new issue. On screen or replaced after a slow
+- Success presses (D-214-8), for a new issue. _Done by #233 (D-233-2); rows and openers that leave went to #300 (D-233-11)._ On screen or replaced after a slow
   success: Save name, Export CSV, Show earlier visits while more remain, Mark done and
   Reopen, Join (replaced by "You've joined"). Gone with their form: Add to the registry,
   Add to the team, Create draft.
