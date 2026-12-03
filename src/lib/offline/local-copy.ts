@@ -17,6 +17,7 @@ import {
 import { groupByBlock } from "@/lib/follow-ups/revisits";
 import type { QueuedVisit } from "@/lib/sync/types";
 import { type UnitRow, overlayQueued } from "@/lib/sync/unit-overlay";
+import { fitsContract } from "@/lib/tolerant-read";
 
 /*
  * What the offline shell (#77) records with when a reload finds no signal:
@@ -100,14 +101,14 @@ type LocalCopyV1 = Omit<LocalCopy, "v" | "revisits" | "outing" | "threads" | "ou
 export function readCopy(raw: unknown): LocalCopy | null {
   /* The value as stored, not zod's copy, whose optional fields do not fit
      the contract's types under exactOptionalPropertyTypes. */
-  if (zLocalCopy.safeParse(raw).success) return raw as LocalCopy;
-  if (zLocalCopyV3.safeParse(raw).success) {
+  if (fitsContract(zLocalCopy, raw)) return raw as LocalCopy;
+  if (fitsContract(zLocalCopyV3, raw)) {
     return { ...(raw as LocalCopyV3), v: 4, outingBlocks: [] };
   }
-  if (zLocalCopyV2.safeParse(raw).success) {
+  if (fitsContract(zLocalCopyV2, raw)) {
     return { ...(raw as LocalCopyV2), v: 4, threads: [], outingBlocks: [] };
   }
-  if (!zLocalCopyV1.safeParse(raw).success) return null;
+  if (!fitsContract(zLocalCopyV1, raw)) return null;
   const old = raw as LocalCopyV1;
   /* Every session before kinds existed was door-to-door. */
   const outing = old.outing === null ? null : { ...old.outing, kind: old.outing.kind ?? "regular" };

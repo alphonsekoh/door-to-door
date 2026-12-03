@@ -28,7 +28,7 @@ Make the app installable and the shell load with no network.
   block-list cache has its own bounded plugin (24h, 20 entries, evict by a stored-at
   header); a test asserts no IndexedDB use. _Why:_ the offline queue (#33) owns that
   store. _Research:_ R-19.
-- **D-32-6 · Updates are prompted.** `skipWaiting` and `clientsClaim` are off, the page
+- **D-32-6 · Updates are prompted.** _Extended by D-297-4: the error state offers the same update through one hook._ `skipWaiting` and `clientsClaim` are off, the page
   never reloads on its own, and the prompt defers while `hasUnsyncedItems()` is true
   (a stub returning false until #33). _Why:_ acceptance criterion "a new deploy does
   not discard unsynced data". Consequence: a page is controlled from its second load.

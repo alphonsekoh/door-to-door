@@ -37,7 +37,7 @@ import {
 } from "@/lib/households/history-pages";
 import { formatDay, formatDayTime } from "@/lib/history/dates";
 import type { LeftRow } from "@/lib/lists/left-row";
-import { RELIGION_LABEL } from "@/lib/households/religion";
+import { religionLabel } from "@/lib/households/religion";
 import type { QueuedVisit } from "@/lib/sync/types";
 import { useLeftRow } from "@/lib/hooks/use-left-row";
 import { usePressFocus } from "@/lib/hooks/use-press-focus";
@@ -329,7 +329,7 @@ export function HouseholdHistoryPanel({
       <ContactLine household={household} />
       {thread === undefined || household.religion === null ? null : (
         <p className="text-caption text-foreground-muted">
-          Religion: {RELIGION_LABEL[household.religion]}
+          Religion: {religionLabel(household.religion)}
         </p>
       )}
       {thread?.cachedAt == null ? null : (

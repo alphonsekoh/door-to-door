@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { VisitSyncItem, VisitSyncResult } from "@/generated/types.gen";
 import { MAX_ATTEMPTS } from "@/lib/sync/backoff";
 import { INITIAL_STATE } from "@/lib/sync/classify";
@@ -6,7 +6,12 @@ import { buildQueuedVisit } from "@/lib/sync/enqueue";
 import { BATCH_SIZE, dueRecords, flushOnce } from "@/lib/sync/engine";
 import { createMemoryQueue } from "@/lib/sync/memory-queue";
 import type { QueuedVisit, SendOutcome } from "@/lib/sync/types";
+import { sendBatch } from "@/lib/sync/transport";
 import { uuidv7 } from "@/lib/uuid";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 const NOW = Date.parse("2026-10-15T10:00:00.000Z");
 
@@ -131,6 +136,61 @@ describe("flushOnce", () => {
     expect(d.send).toHaveBeenCalledTimes(1);
     expect(result.synced).toEqual([]);
     expect(await queue.get(record.id)).toMatchObject({ state: "failed", attempts: 1 });
+  });
+
+  it("charges a missing result to a record whose result the answer left out as unreadable (#297)", async () => {
+    const queue = createMemoryQueue();
+    const record = saved("ann", NOW - 2);
+    await queue.put(record);
+    // Through the real sendBatch: the one result has a status this build does not know.
+    const fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({ results: [{ id: record.id, status: "maybe" }] }),
+    });
+    vi.stubGlobal("fetch", fetch);
+    const d = { ...deps((items) => sendBatch(items)), random: () => 0 };
+
+    const result = await flushOnce(queue, "ann", INITIAL_STATE, d);
+
+    expect(result.synced).toEqual([]);
+    expect(await queue.get(record.id)).toMatchObject({
+      state: "failed",
+      lastError: { code: "missing_result" },
+    });
+  });
+
+  it("holds a record refused with an error code this build does not know, and does not re-send it (#297)", async () => {
+    const queue = createMemoryQueue();
+    const record = saved("ann", NOW - 2);
+    await queue.put(record);
+    const fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: () =>
+        Promise.resolve({
+          results: [
+            {
+              id: record.id,
+              status: "rejected",
+              visit: null,
+              error: { error: { code: "newer_code", message: "no" } },
+            },
+          ],
+        }),
+    });
+    vi.stubGlobal("fetch", fetch);
+    const d = deps((items) => sendBatch(items));
+
+    await flushOnce(queue, "ann", INITIAL_STATE, d);
+    expect(await queue.get(record.id)).toMatchObject({
+      state: "held",
+      nextAttemptAt: null,
+      lastError: { code: "newer_code" },
+    });
+
+    await flushOnce(queue, "ann", INITIAL_STATE, d);
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   it("produces one server row however often the same record is replayed", async () => {

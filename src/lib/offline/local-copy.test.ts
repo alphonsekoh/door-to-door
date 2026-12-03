@@ -746,3 +746,46 @@ describe("threads follow the list", () => {
     expect(noteOuting(withThread(), BEN, active(), NOW + 1).threads).toEqual([]);
   });
 });
+
+describe("readCopy, for a value a newer server sent (#297)", () => {
+  const newerLevel = (copy: LocalCopy): LocalCopy => ({
+    ...copy,
+    blocks: copy.blocks.map((entry) => ({
+      ...entry,
+      households: entry.households.map((unit) => ({
+        ...unit,
+        household: { ...unit.household, religion: "jedi" as never },
+        latestVisit:
+          unit.latestVisit === null
+            ? null
+            : { ...unit.latestVisit, interestLevel: "maybe" as never },
+      })),
+    })),
+    threads: [
+      {
+        savedAt: NOW,
+        history: {
+          ...history(),
+          visits: history().visits.map((v) => ({ ...v, interestLevel: "maybe" as never })),
+        },
+      },
+    ],
+  });
+
+  it("keeps a v4 copy, as written", () => {
+    const copy = newerLevel(listedCopy());
+    expect(readCopy(structuredClone(copy))).toEqual(copy);
+  });
+
+  it("keeps a v3 copy, and a v2 copy, with the values left alone", () => {
+    const { outingBlocks: _blocks, ...v3 } = newerLevel(listedCopy());
+    expect(readCopy({ ...v3, v: 3 })).toEqual({ ...newerLevel(listedCopy()), outingBlocks: [] });
+    const { threads: _threads, ...v2 } = v3;
+    expect(readCopy({ ...v2, v: 2 })).toMatchObject({ v: 4, threads: [] });
+  });
+
+  it("still refuses a copy holding a newer session status", () => {
+    const copy = listedCopy();
+    expect(readCopy({ ...copy, outing: { ...must(copy.outing), status: "paused" } })).toBeNull();
+  });
+});

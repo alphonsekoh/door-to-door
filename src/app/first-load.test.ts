@@ -62,6 +62,8 @@ describe("what the first load downloads", () => {
     "src/app/sign-in/page.tsx",
     "src/app/privacy/page.tsx",
     "src/app/not-found.tsx",
+    "src/app/error.tsx",
+    "src/app/global-error.tsx",
   ])("keeps Motion out of %s", (entry) => {
     expect(usesMotion(packagesLoadedBy(entry))).toEqual([]);
   });
