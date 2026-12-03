@@ -295,6 +295,17 @@ describe("AttentionList", () => {
     expect(screen.getByRole("cell", { name: /3 days ago/ })).toBeInTheDocument();
   });
 
+  it("keeps the interest chip under the card's link, which a dimmed cell would rise above", async () => {
+    // jsdom has no layout, so this asserts the class that does it: with no
+    // pointer events the chip's cell cannot take a press the link started.
+    serveRows([row("#05-123", { interestLevel: "medium" })]);
+    render(<AttentionList />);
+
+    const cell = (await screen.findByText("Medium")).closest("td");
+    expect(cell).toHaveClass("pointer-events-none");
+    expect(cell).toHaveClass("group-has-[a:active]/row:opacity-60");
+  });
+
   it("shows the interest level in words", async () => {
     serveRows([row("#05-123", { interestLevel: "medium" })]);
     render(<AttentionList />);

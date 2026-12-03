@@ -35,13 +35,11 @@ describe("VisitByline", () => {
     expect(line.className).not.toContain("truncate");
   });
 
-  it("keeps a short team name whole in a table, and lets a long one break", () => {
-    const named = (name: string) => ({ ...teamed, team: { ...teamed.team, name } });
-    const { rerender } = render(<VisitByline visit={named("Sunrise")} />);
-    expect(screen.getByText("Team: Sunrise")).toHaveClass("list-table:whitespace-nowrap");
-    rerender(<VisitByline visit={named("The Lighthouse Keepers of Jurong")} />);
-    expect(screen.getByText("Team: The Lighthouse Keepers of Jurong")).not.toHaveClass(
-      "list-table:whitespace-nowrap",
-    );
+  it("lets a team name with no spaces break anywhere, so a table column can shrink", () => {
+    const unbroken = "x".repeat(60);
+    render(<VisitByline visit={{ ...teamed, team: { ...teamed.team, name: unbroken } }} />);
+    const chip = screen.getByText(`Team: ${unbroken}`);
+    expect(chip).toHaveClass("wrap-anywhere");
+    expect(chip.className).not.toContain("nowrap");
   });
 });

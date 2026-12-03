@@ -532,10 +532,11 @@
 
 /*
  * The admin lists' tables (Needs a return visit, Records), which have six
- * columns: a table from lg once its box is 50rem wide. They need about 42 and
- * 44rem in the widest font measured (Verdana, which DejaVu Sans, the Linux
- * one, matches: 40.9rem for the Sessions table in both; the title wraps
- * anywhere, a date and a chip do not), so 50rem leaves 5.6rem to spare. Under
+ * columns: a table from lg once its box is 50rem wide. They need about 40 and
+ * 46rem in the widest font measured (Verdana: 39.9rem for Needs a return
+ * visit, 45.6rem for Records, at every size from 16 to 24px, a team chip
+ * free to wrap anywhere; DejaVu Sans, the Linux one, matches it for the
+ * Sessions table: 40.9rem in both), so 50rem leaves 4.4rem to spare. Under
  * that, 24px text on a 1024px screen included, the rows keep their cards.
  */
 @custom-variant list-table {

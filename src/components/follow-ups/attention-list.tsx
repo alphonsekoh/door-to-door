@@ -406,9 +406,12 @@ export function AttentionList() {
                         </span>
                       )}
                     </td>
+                    {/* Dimmed with the card on a press, which would raise the chip
+                        above the link's overlay and swallow the tap; with no
+                        pointer events the tap falls through to the link. */}
                     <td
                       role="cell"
-                      className="shrink-0 group-has-[a:active]/row:opacity-60 list-table:table-cell list-table:px-3 list-table:py-2 list-table:align-middle"
+                      className="pointer-events-none shrink-0 transition-opacity duration-(--press-release) ease-(--ease-out-soft) group-has-[a:active]/row:opacity-60 group-has-[a:active]/row:duration-0 list-table:table-cell list-table:px-3 list-table:py-2 list-table:align-middle"
                     >
                       <InterestChip level={row.latestVisit.interestLevel} />
                     </td>

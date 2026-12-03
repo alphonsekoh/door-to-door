@@ -7,17 +7,9 @@ import { teamName, visitByline } from "@/lib/teams/team-label";
  * name or a big team wraps rather than hiding who was there.
  */
 
-/* A table column is sized from its words' narrowest fit, so a chip free to break
-   inside its border got a column too narrow to hold it whole. A short name
-   stays in one piece there; a long one may still break, and never overflows
-   a phone's line, where this is not applied. */
-const ONE_LINE_AT_MOST = 14;
-
 export function TeamChip({ name }: { name: string }) {
   return (
-    <span
-      className={`inline-block max-w-full rounded-md border border-border bg-surface-muted px-2 py-0.5 text-caption font-medium break-words ${name.length <= ONE_LINE_AT_MOST ? "list-table:whitespace-nowrap" : ""}`}
-    >
+    <span className="inline-block max-w-full rounded-md border border-border bg-surface-muted px-2 py-0.5 text-caption font-medium wrap-anywhere">
       Team: {name}
     </span>
   );
