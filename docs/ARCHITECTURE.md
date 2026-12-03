@@ -607,7 +607,12 @@ look for the same names. Only the plain-http runs, E2E and Compose, turn it off
   `/offline`, which is not `no-store`, `RestoreGuard` (in `AppShell`, outside
   `AccountGate`, so on every document) hides and reloads it (`reloadWhenRestored` in
   `src/lib/session/navigate.ts`, D-129-1).
-- The admin history, records and Needs a return visit screens keep their filters in the
+- From 1024px Needs a return visit and Records are sortable tables (`list-table`, a 50rem
+  box; `SortHeader`), All records adds the filter pane and a history panel, and a door opens
+  that panel (D-283-20 to D-283-23). Needs a return visit sorts on the server (`sort` on
+  `GET /households/attention`); Records sorts its rows on the device (`sortRecords`).
+- The admin history, records and Needs a return visit screens keep their filters, and the
+  sort of the last two, in the
   URL, except the search term, which the screen holds in state and never writes to the
   URL (D-29-4, D-129-7, D-246-3). It runs over the rows loaded, through one matcher,
   `matchesHouseholdSearch` (`src/lib/households/search.ts`, D-246-1, D-246-2).

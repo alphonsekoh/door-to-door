@@ -1,6 +1,6 @@
 # #283 · Wide screens: the website layout, foldables and iPads
 
-- **Status:** In progress; slices 1 (the app frame) and 2 (the desktop session planner, `feat/283-desktop-planner`) built, slice 3 not yet
+- **Status:** In progress; slices 1 (the app frame), 2 (the desktop session planner, `feat/283-desktop-planner`) and 3 (the admin lists as tables, `feat/283-admin-tables`) built; device check round 2 of slice 3 not yet recorded
 - **Phase:** 7 - Hardening
 - **Depends on:** #111, #117, #77, #32, #37
 
@@ -9,8 +9,7 @@
 The app was a phone column at every width. Owner ruling (2026-12-01): under 640px the
 phone, 640-1023px a roomier phone, from 1024px the website; a sideways iPad or an
 unfolded Fold gets the website layout and stays touch-safe. Three stacked slices:
-1 the app frame (this file's decisions so far), 2 the desktop session planner, 3 desktop
-tables for the admin lists.
+1 the app frame, 2 the desktop session planner, 3 desktop tables for the admin lists.
 
 ## Decisions
 
@@ -172,10 +171,64 @@ Slice 2 (D-283-12 to D-283-19). The code cites D-283-14 to D-283-18.
   History, and from lg is also a sortable, filterable table inside its dialog.** Keeps
   D-117-42, D-117-43.
 
-Slice 3: not yet built. Its decisions (the admin lists' tables, part 3's scope) will be
-added here from D-283-20.
+Slice 3 (D-283-20 to D-283-27). The code cites D-283-21 to D-283-23.
+
+- **D-283-20 · Part 3 is Needs a return visit and Records as sortable tables from lg; All
+  records goes wide with the history panel and keeps its household groups; History is
+  unchanged (owner, question A answered (a)).** Below lg nothing changes; CSV export
+  unchanged. Keeps D-30-2 (All records still groups by household). _Why:_ the owner's
+  scope for part 3.
+- **D-283-21 · Needs a return visit sorts on the server.** `GET /households/attention`
+  gains `sort`: `waiting` (default, D-207-2's order), `recent`, `door` or `interest`; an
+  unknown value is `400`. Every order ends on the visit id, so ties keep one place across
+  pages (R-84). Door is natural (`naturalKey`, `src/server/visits/queries.ts`): runs of
+  digits compare as numbers, so 9 < 10 < 100 < 302B < 1024A and #05-2 comes before #05-12.
+  Interest puts `high` first, then as `waiting` (the list holds only medium and high).
+  The sort lives in the address with the filters (extends D-246-3, D-257-3) and a sort
+  change reads from the first page (D-246-8). _Why on the server:_ the list pages by
+  offset, so a device sort would order only the pages loaded.
+- **D-283-22 · Records sorts its rows (100 or fewer, D-257-9) on the device
+  (`sortRecords`, `src/lib/history/record-filters.ts`), with `?sort=` and `dir=` in the
+  address.** Columns: recorded, door, interest, member; the default is newest first and
+  writes nothing; an unknown key or direction reads as the default (D-29-4). Ties stay
+  newest first. Interest ranks from `INTEREST_OUTCOMES`, so Declined (#289) is placed
+  with the rest. The order is not a filter and "Clear" leaves it. The "Sorted by" line
+  shows the direction, in cards only. _Why the device:_ the rows are already all loaded.
+- **D-283-23 · From lg a list's door opens the history panel; below lg it stays a link to
+  the household's page.** Offered only where the table shows (the `list-table` band), not
+  at every width from lg (a deviation from the plan the reviewer endorsed). Keeps D-30-2.
+  _Why:_ the panel is the planner's pattern (D-283-18), the link is what a phone has.
+- **D-283-24 · The `list-table` variant is a table from lg once its box is 50rem.**
+  Beside `tabular` (36rem) and `wide-table` (46rem, D-283-14). Verdana with letter-spacing
+  needed at most 45.2rem, so 50rem leaves room; under it, 24px text at 1024px included, the
+  rows keep their cards. Sticky heads sit below the pinned sync bar as in D-283-14.
+- **D-283-25 · Shared `SortHeader` (`src/components/ui/sort-header.tsx`).** Headers are
+  44px targets with `aria-sort`; a second press on Door or Interest in Records returns to
+  the default order.
+- **D-283-26 · Focus when a panel change drops its opener** (a row leaves while its panel
+  is open) goes to the search field (`#records-search`, `#history-q`); Needs a return
+  visit already did. Extends D-90-9.
+- **D-283-27 · Choices made in the device fix round** (builder's choices; the owner can
+  override): All records' door button names itself with an sr-only "History for" before
+  the visible door and name, not an `aria-label`, so the name is read and label-in-name
+  holds; a team chip of 14 characters or fewer stays whole from the `list-table` breakpoint
+  and a longer one may break inside (`ONE_LINE_AT_MOST`, `visit-byline.tsx`); "Add to
+  list" wraps on phones and stays on one line in the table; the interest chip dims with
+  its card on press (`group-has-[a:active]`, refines D-111-11); Records' Amend is stretched
+  over the row with an `::after` that does not cover its text, the focus ring showing
+  through it; Records now draws real 1px row dividers (dev drew none, a `last:` bug).
 
 ## Evidence
+
+Slice 3: device check round 1 (`scratchpad/board/verify-283s3-r1.md`): full native E2E 247
+passed, 42 skipped, 0 failed; sorting right on server and device across Show more, reload
+and Back; no sideways scroll at 1280, at 1024 with a 17px scrollbar or on the iPad, in the
+default font, Verdana and Verdana with letter-spacing; sticky heads flush; members get 403
+and Not found; offline queue stored each visit once. Fix round 2: `npm test` 285 files, 4908
+tests; targeted native E2E (wide-screens, large-text, attention-filters, old-search-link) on
+five projects 81 passed; without the sr-only span 4 consolidated-history tests fail. Device
+check round 2 is not recorded yet. Five of the slice's commits are unsigned (the 1Password
+failure, owner OK); the PR squashes.
 
 Slice 2 (fix round 3, d3bf879): coverage thresholds met; native E2E on five projects 232
 passed, 35 project skips. Device checks rounds 1 and 2 (`scratchpad/board/verify-283s2-r1.md`,
@@ -194,6 +247,18 @@ Slice 1:
   minor one D-283-9. Report: `scratchpad/board/verify-283s1-r1.md`.
 
 ## Known limits
+
+Slice 3:
+
+- Focus falls to the page after Add to list removes a row, and into the panel after its
+  own Erase or Add to follow-up list removes the opener (#300).
+- A failed re-read unmounts the panel (#301).
+- On a Needs a return visit card the right padding beside the Add to list cell opens the
+  household page, because the link's overlay covers the row (dev: nothing).
+- Phone cards differ slightly from dev: 8px shorter with no description at 16px, 6px taller
+  at 32px.
+- Screen readers: the door is read as the row header and again in its button name, as in
+  slice 2.
 
 Slice 2:
 
@@ -222,12 +287,13 @@ Slice 1:
 
 D-111-5, D-111-10, D-111-18, D-111-48, D-90-1 to D-90-11, D-25-4, D-77-12, D-30-8, D-37-6;
 slice 2 also D-117-22, D-117-38, D-117-39, D-117-40, D-221-6, D-221-15, D-246-1 to D-246-3,
-D-252-3, D-257-1.
+D-252-3, D-257-1; slice 3 also D-207-2, D-246-3, D-246-8, D-257-3, D-257-9, D-30-2, D-29-4,
+D-111-11, D-90-9.
 
 - Round 4: the Sessions table has its own `wide-table` threshold (46rem box, `tabular` is 36rem; the table needs 40.8rem in DejaVu, measured in the Linux container at 16-24px, and the title wraps anywhere) so large text falls back to cards before it scrolls sideways; Due dates keep to a line in table mode; focus returned to a trigger that moved off screen is scrolled to (`nearest`), and a field taller than the screen is no longer lined up by its foot (D-90-9, D-119-15).
 - Round 5: the picker's controls carry the sticky-head scroll margin only where the head is sticky (a table box of 36rem, from lg); as cards it made a tall tile line up by its top, its foot under the sheet's bar, in DejaVu at the largest text.
 
 ## Open questions
 
-Owner question A (part 3's scope) blocks slice 3 only; recorded with slice 3. Two slice 2
-choices the owner can override: D-283-17's "Tick shown" and Show all resetting the sort.
+Owner question A is answered (D-283-20). Choices the owner can override: D-283-17's "Tick
+shown" and Show all resetting the sort (slice 2); D-283-27's 14-character team chip cutoff.
