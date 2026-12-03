@@ -481,15 +481,39 @@ export const zVisitSyncResponse = z.object({
 export const zErasureSubjectKind = z.enum(['household', 'account']);
 
 /**
+ * Where a request stands. `open` waits for an admin; `erased` was
+ * carried out, by an admin or met by the retention job; `withdrawn` was
+ * taken back by an admin before it was carried out. Erased and
+ * withdrawn are final: a withdrawn request is never reopened, a new one
+ * is logged instead.
+ *
+ */
+export const zErasureRequestStatus = z.enum([
+    'open',
+    'erased',
+    'withdrawn'
+]);
+
+/**
+ * Why a request was withdrawn: it was logged by `mistake` (the wrong
+ * unit or account, or the person did not ask), or the person
+ * `changed_mind` before it was carried out. A fixed choice, not free
+ * text, so the request still holds no personal data.
+ *
+ */
+export const zErasureWithdrawReason = z.enum(['mistake', 'changed_mind']);
+
+/**
  * A person's request to have their data erased, and, once an admin has
- * carried it out, the record that it was: when and by whom. It holds no
- * personal data of its own: who asked is the subject itself, never a
- * name.
+ * carried it out or withdrawn it, the record of that: when, by whom
+ * and, for a withdrawal, why. It holds no personal data of its own: who
+ * asked is the subject itself, never a name.
  *
  */
 export const zErasureRequest = z.object({
     id: z.uuid(),
     kind: zErasureSubjectKind,
+    status: zErasureRequestStatus,
     household: zHousehold.nullable(),
     block: zBlock.nullable(),
     account: zUserSummary.nullable(),
@@ -497,13 +521,23 @@ export const zErasureRequest = z.object({
     loggedBy: zUserSummary,
     loggedAt: z.iso.datetime(),
     erasedAt: z.iso.datetime().nullable(),
-    erasedBy: zUserSummary.nullable()
+    erasedBy: zUserSummary.nullable(),
+    withdrawnAt: z.iso.datetime().nullable(),
+    withdrawnBy: zUserSummary.nullable(),
+    withdrawReason: zErasureWithdrawReason.nullable()
 });
 
 export const zCreateErasureRequestRequest = z.object({
     kind: zErasureSubjectKind,
     id: z.uuid(),
     requestedAt: z.iso.datetime().optional()
+});
+
+/**
+ * Withdrawing a request always needs a reason.
+ */
+export const zWithdrawErasureRequestRequest = z.object({
+    reason: zErasureWithdrawReason
 });
 
 /**
@@ -1048,7 +1082,7 @@ export const zMarkContactWithdrawnPath = z.object({
 export const zMarkContactWithdrawnResponse = zHousehold;
 
 export const zListErasureRequestsQuery = z.object({
-    status: z.enum(['open', 'erased']).optional().default('open'),
+    status: zErasureRequestStatus.optional().default('open'),
     limit: z.int().gte(1).lte(100).optional().default(50),
     offset: z.int().gte(0).lte(10000).optional().default(0)
 });
@@ -1073,6 +1107,17 @@ export const zEraseErasureRequestPath = z.object({
  * The request, carried out.
  */
 export const zEraseErasureRequestResponse = zErasureRequest;
+
+export const zWithdrawErasureRequestBody = zWithdrawErasureRequestRequest;
+
+export const zWithdrawErasureRequestPath = z.object({
+    id: z.uuid()
+});
+
+/**
+ * The request, withdrawn.
+ */
+export const zWithdrawErasureRequestResponse = zErasureRequest;
 
 /**
  * What the run did.
