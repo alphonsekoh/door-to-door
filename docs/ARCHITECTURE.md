@@ -808,7 +808,7 @@ CSP violation (D-122-8).
   `migrate`. `npm run stage:seed` loads a year of records, and `stage:perf` reports
   latency and sizes per route, optionally with a database delay (D-244-5 to D-244-25).
   It does not model Vercel's cold starts or edge, or Neon (README, Stage environment).
-- **Database pool:** one `pg` pool per process, cached on a `Symbol.for` global so
+- **Database pool:** services take `DbOrTx` (a connection or a transaction); `Database` is the connection and stays on code that owns its transaction (D-285-1). One `pg` pool per process, cached on a `Symbol.for` global so
   Next's separate module graphs share it; changing `database.url` needs a restart. Every
   pool (app, scripts, test helper, E2E setup) gets `attachPoolErrorHandler`
   (`src/db/pool-errors.ts`). A dropped connection is logged once per burst and replaced

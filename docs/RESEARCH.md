@@ -1908,7 +1908,9 @@ constraint "<name>" of relation "<table>" is violated by some row`. drizzle-orm
   7.0.2 with `ERESOLVE` (#174). 6.0 is inside the range.
 - **Source:** `node_modules/typescript-eslint/package.json` and
   `@typescript-eslint/eslint-plugin`'s (8.68.0); #174's failed install; #166 verifier
-- **Used by:** D-166-9
+- **Checked again at 8.74.0 (#285):** same peer `>=4.8.4 <6.1.0`; only an optional
+  `@typescript/native` peer was added, so this still holds.
+- **Used by:** D-166-9, D-285-3
 
 ### R-168 · Dependabot's `ignore` holds back security updates too
 
