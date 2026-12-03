@@ -1,12 +1,14 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { PageHeader } from "@/components/ui/page-header";
 import { useRole } from "@/lib/hooks/use-role";
 import { useWaitingUpdate } from "@/lib/hooks/use-waiting-update";
 import { hasRecordsToSend } from "@/lib/pwa/sw-update";
 import { canRetrace } from "@/lib/session/screen-trail";
+
+const noSubscription = () => () => undefined;
 
 /*
  * What a screen that threw is replaced with, drawn inside the shell so the
@@ -24,11 +26,10 @@ export function ErrorState({ retry }: { retry: () => void }) {
     heading.current?.focus({ preventScroll: true });
   }, []);
 
-  /* After ScreenTrailKeeper's effect (an earlier sibling) has recorded this path. */
-  const [retraceable, setRetraceable] = useState(false);
-  useEffect(() => {
-    setRetraceable(canRetrace());
-  }, []);
+  /* The trail is not an event source: the store's post-commit re-check reads it
+     again after ScreenTrailKeeper's effect (an earlier sibling) has recorded
+     this path, which a read during render would miss. */
+  const retraceable = useSyncExternalStore(noSubscription, canRetrace, () => false);
 
   const offerUpdate = isSignedIn && waiting !== null;
   const somewhereToGo = retraceable || pathname !== "/";
