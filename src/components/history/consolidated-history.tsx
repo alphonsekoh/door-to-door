@@ -551,7 +551,6 @@ export function ConsolidatedHistory() {
                       (D-283-23), and is a link to its page below that. */}
                       <button
                         type="button"
-                        aria-label={`History for Blk ${block.name} · ${household.unitNumber}`}
                         onClick={() => {
                           setViewing({
                             householdId: household.id,
@@ -561,6 +560,7 @@ export function ConsolidatedHistory() {
                         className="hidden min-h-11 min-w-0 flex-[1_1_12ch] flex-col justify-center text-left lg:flex"
                       >
                         <span className="block text-body font-semibold tabular-nums">
+                          <span className="sr-only">History for</span>{" "}
                           {`Blk ${block.name}, ${household.unitNumber}`}
                         </span>
                         {household.name === null ? null : (

@@ -642,7 +642,7 @@ test("an admin's screens fit at the largest text @wide", async ({ adminPage: pag
     page,
     "All records",
     page
-      .locator('main a[href^="/households/"], main button[aria-label^="History for "]')
+      .locator('main a[href^="/households/"], main button:has(.sr-only:text-is("History for"))')
       .locator("visible=true")
       .first(),
   );

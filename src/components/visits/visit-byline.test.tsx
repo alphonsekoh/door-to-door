@@ -34,4 +34,14 @@ describe("VisitByline", () => {
     expect(line.className).toContain("break-words");
     expect(line.className).not.toContain("truncate");
   });
+
+  it("keeps a short team name whole in a table, and lets a long one break", () => {
+    const named = (name: string) => ({ ...teamed, team: { ...teamed.team, name } });
+    const { rerender } = render(<VisitByline visit={named("Sunrise")} />);
+    expect(screen.getByText("Team: Sunrise")).toHaveClass("list-table:whitespace-nowrap");
+    rerender(<VisitByline visit={named("The Lighthouse Keepers of Jurong")} />);
+    expect(screen.getByText("Team: The Lighthouse Keepers of Jurong")).not.toHaveClass(
+      "list-table:whitespace-nowrap",
+    );
+  });
 });

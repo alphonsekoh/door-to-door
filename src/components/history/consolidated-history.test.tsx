@@ -1199,6 +1199,10 @@ describe("teams", () => {
     expect(within(known).getAllByText("Tan")).toHaveLength(2);
     expect(within(known).getByText("Asked for Mandarin material")).toBeInTheDocument();
     expect(within(known).getByRole("link")).toHaveAttribute("href", "/households/h1");
+    // The button's name carries the door and who lives there, as it reads.
+    expect(
+      within(known).getByRole("button", { name: /^History for Blk 123, #05-123\s*Tan$/ }),
+    ).toBeInTheDocument();
     // A door nobody has named shows just its unit.
     expect(within(await card("Blk 123, #05-124")).getByRole("link")).toHaveTextContent(
       /^Blk 123, #05-124$/,
@@ -1260,7 +1264,7 @@ describe("the wide layout (#283)", () => {
 
     // Still one card for the door, linking to its page below lg.
     expect(screen.getAllByRole("link")).toHaveLength(1);
-    await user.click(screen.getByRole("button", { name: "History for Blk 123 · #05-123" }));
+    await user.click(screen.getByRole("button", { name: "History for Blk 123, #05-123" }));
     expect(screen.getByRole("dialog", { name: "History of Blk 123 · #05-123" })).toHaveAttribute(
       "data-household",
       "h1",
@@ -1272,7 +1276,7 @@ describe("the wide layout (#283)", () => {
     serve([entry("h1")]);
     render(<ConsolidatedHistory />);
     await screen.findByText(door("Blk 123, #05-123"));
-    await user.click(screen.getByRole("button", { name: "History for Blk 123 · #05-123" }));
+    await user.click(screen.getByRole("button", { name: "History for Blk 123, #05-123" }));
     const reads = () =>
       apiFetch.mock.calls.filter(([path]) => String(path).startsWith("/history?")).length;
     const before = reads();
@@ -1296,15 +1300,15 @@ describe("the wide layout (#283)", () => {
     render(<ConsolidatedHistory />);
     await screen.findByText(door("Blk 123, #05-123"));
 
-    await user.click(screen.getByRole("button", { name: "History for Blk 123 · #05-123" }));
+    await user.click(screen.getByRole("button", { name: "History for Blk 123, #05-123" }));
     await user.click(screen.getByRole("button", { name: "Close the panel" }));
-    expect(screen.getByRole("button", { name: "History for Blk 123 · #05-123" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "History for Blk 123, #05-123" })).toHaveFocus();
 
-    await user.click(screen.getByRole("button", { name: "History for Blk 123 · #05-123" }));
+    await user.click(screen.getByRole("button", { name: "History for Blk 123, #05-123" }));
     serve([entry("h2", { unitNumber: "#05-124" })]);
     await user.click(screen.getByRole("button", { name: "Change something" }));
     await waitFor(() => {
-      expect(screen.queryByRole("button", { name: "History for Blk 123 · #05-123" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "History for Blk 123, #05-123" })).toBeNull();
     });
     await user.click(screen.getByRole("button", { name: "Close the panel" }));
     expect(screen.getByLabelText("Search by unit, name or contact")).toHaveFocus();

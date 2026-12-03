@@ -345,7 +345,7 @@ export function AttentionList() {
                   <tr
                     key={row.household.id}
                     role="row"
-                    className="relative flex min-h-16 scroll-clear-list-head flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-4 pt-3 pb-3 last:border-b-0 list-table:static list-table:table-row list-table:min-h-0 list-table:p-0"
+                    className="group/row relative flex min-h-16 scroll-clear-list-head flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-4 pt-3 pb-3 last:border-b-0 list-table:static list-table:table-row list-table:min-h-0 list-table:p-0"
                   >
                     <th
                       role="rowheader"
@@ -398,7 +398,7 @@ export function AttentionList() {
                     </td>
                     <td
                       role="cell"
-                      className="shrink-0 list-table:table-cell list-table:px-3 list-table:py-2 list-table:align-middle"
+                      className="shrink-0 group-has-[a:active]/row:opacity-60 list-table:table-cell list-table:px-3 list-table:py-2 list-table:align-middle"
                     >
                       <InterestChip level={row.latestVisit.interestLevel} />
                     </td>
@@ -428,7 +428,7 @@ export function AttentionList() {
                           setAdded(null);
                           setAdding(addMode(row));
                         }}
-                        className="min-h-11 btn-secondary rounded-lg px-4 text-body font-medium whitespace-nowrap"
+                        className="min-h-11 btn-secondary rounded-lg px-4 text-body font-medium list-table:whitespace-nowrap"
                       >
                         Add to list
                       </button>
