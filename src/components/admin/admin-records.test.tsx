@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import { AdminRecords } from "@/components/admin/admin-records";
 import type { HistoryEntry, InterestLevel } from "@/generated/types.gen";
@@ -30,6 +31,45 @@ const { searchParams } = vi.hoisted(() => ({
 }));
 vi.mock("next/navigation", () => ({
   useSearchParams: () => searchParams.value,
+}));
+
+/* The panel is tested on its own (household-history-sheet.test.tsx); here it is
+   what the table's door opens, and what it tells the list. */
+vi.mock("@/components/households/household-history-sheet", () => ({
+  HouseholdHistorySheet: ({
+    householdId,
+    door,
+    returnFocus,
+    onClose,
+    onChanged,
+  }: {
+    householdId: string;
+    door: string;
+    returnFocus?: { current: HTMLElement | null };
+    onClose: () => void;
+    onChanged: () => void;
+  }) => {
+    /* As the real panel gives focus back: to what opened it, or to the element
+       named when that has gone. */
+    const opener = useRef(document.activeElement);
+    return (
+      <div role="dialog" aria-label={`History of ${door}`} data-household={householdId}>
+        <button type="button" onClick={onChanged}>
+          Change something
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            const target = opener.current?.isConnected ? opener.current : returnFocus?.current;
+            if (target instanceof HTMLElement) target.focus();
+            onClose();
+          }}
+        >
+          Close the panel
+        </button>
+      </div>
+    );
+  },
 }));
 
 vi.mock("@/lib/hooks/use-role", () => ({
@@ -227,6 +267,10 @@ function openAt(url: string) {
   window.history.replaceState(null, "", url);
   searchParams.value = new URL(url, window.location.href).searchParams;
 }
+
+/* The row's button that amends it: the whole card on a phone, the Amend column
+   in a table. The door's own button opens its history. */
+const amendRow = (unit = "#05-123") => ({ name: `Amend the record at Blk 123 · ${unit}` });
 
 const address = () => `${window.location.pathname}${window.location.search}`;
 
@@ -530,7 +574,7 @@ describe("AdminRecords", () => {
     serve([entry("#05-123", { member: "Ben" })]);
     render(<AdminRecords />);
 
-    await user.click(await screen.findByRole("button", { name: /#05-123/ }));
+    await user.click(await screen.findByRole("button", amendRow()));
     expect(screen.getByRole("dialog", { name: "Amend #05-123" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Save changes" })).toBeInTheDocument();
   });
@@ -590,7 +634,7 @@ describe("AdminRecords", () => {
     serve([entry("#05-123", { interestLevel: "low" })]);
     render(<AdminRecords />);
 
-    await user.click(await screen.findByRole("button", { name: /#05-123/ }));
+    await user.click(await screen.findByRole("button", amendRow()));
     await user.click(screen.getByRole("radio", { name: "High" }));
 
     apiFetch.mockImplementation((path: string) => {
@@ -606,7 +650,7 @@ describe("AdminRecords", () => {
 
     // Scoped to the row: "High" is also an option in the interest filter.
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: /#05-123/ })).toHaveTextContent("High");
+      expect(screen.getByRole("row", { name: /#05-123/ })).toHaveTextContent("High");
     });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
@@ -952,7 +996,7 @@ describe("AdminRecords", () => {
     serve([entry("#05-123")]);
     render(<AdminRecords />);
 
-    await user.click(await screen.findByRole("button", { name: /#05-123/ }));
+    await user.click(await screen.findByRole("button", amendRow()));
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
@@ -987,7 +1031,7 @@ describe("AdminRecords", () => {
     ]);
     render(<AdminRecords />);
 
-    const row = await screen.findByRole("button", { name: /#05-123/ });
+    const row = await screen.findByRole("row", { name: /#05-123/ });
     expect(row).toHaveTextContent("By Alice Tan with Ben Lim");
     expect(row).toHaveTextContent("Team: Alice & Ben");
   });
@@ -1115,7 +1159,8 @@ describe("AdminRecords", () => {
     render(<AdminRecords />);
 
     expect(await screen.findByText("Blk 123 · Tan")).toBeInTheDocument();
-    expect(screen.getByText("Asked for Mandarin material")).toBeInTheDocument();
+    // On the card, and in the table's Description column.
+    expect(screen.getAllByText("Asked for Mandarin material")).toHaveLength(2);
   });
 
   it("offers a member with no name in the picker by their email", async () => {
@@ -1160,5 +1205,187 @@ describe("AdminRecords", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("the table (#283)", () => {
+  const amended = () =>
+    screen
+      .getAllByRole("button", { name: /^Amend the record at/ })
+      .map((button) => /#\d\d-\d+/.exec(button.getAttribute("aria-label") ?? "")?.[0]);
+  const head = (name: string) => screen.getByRole("columnheader", { name: new RegExp(name) });
+  const three = () => [
+    entry("#05-123", { interestLevel: "low", member: "Cara" }),
+    entry("#05-9", { interestLevel: "high", member: "Alice" }),
+    entry("#04-1", { interestLevel: "medium", member: "Ben" }),
+  ];
+
+  it("keeps the server's order, newest first, with Recorded as the sorted column", async () => {
+    serve(three());
+    render(<AdminRecords />);
+    await screen.findByText("#05-9");
+
+    expect(amended()).toEqual(["#05-123", "#05-9", "#04-1"]);
+    expect(head("Recorded")).toHaveAttribute("aria-sort", "descending");
+    expect(head("Door")).toHaveAttribute("aria-sort", "none");
+    expect(screen.queryByText(/^Sorted by/)).not.toBeInTheDocument();
+  });
+
+  it("makes every head a real column head", async () => {
+    serve(three());
+    render(<AdminRecords />);
+    await screen.findByText("#05-9");
+
+    expect(
+      screen.getAllByRole("columnheader").map((header) => header.textContent.replace(/[▲▼]/, "")),
+    ).toEqual(["Recorded", "Door", "Interest", "Member", "Description", "Amend"]);
+    for (const name of ["Recorded", "Door", "Interest", "Member"]) {
+      expect(within(head(name)).getByRole("button")).toBeInTheDocument();
+    }
+  });
+
+  it.each([
+    ["door", ["#04-1", "#05-9", "#05-123"]],
+    ["interest", ["#05-9", "#04-1", "#05-123"]],
+    ["member", ["#05-9", "#04-1", "#05-123"]],
+  ])(
+    "sorts on the device by %s, from the address, asking the server nothing new",
+    async (key, order) => {
+      searchParams.value = new URLSearchParams(`sort=${key}`);
+      serve(three());
+      render(<AdminRecords />);
+      await screen.findByText("#05-9");
+
+      expect(amended()).toEqual(order);
+      const asked = apiFetch.mock.calls
+        .map(([path]) => String(path))
+        .filter((path) => path.startsWith("/history"));
+      expect(asked).toEqual(["/history?sessionId=s1&limit=100"]);
+    },
+  );
+
+  it("turns a pressed head, writes it to the address and keeps the filters in it", async () => {
+    const user = userEvent.setup();
+    searchParams.value = new URLSearchParams("blockId=b1");
+    serve(three());
+    render(<AdminRecords />);
+    await screen.findByText("#05-9");
+
+    await user.click(within(head("Door")).getByRole("button"));
+    expect(address()).toBe("/admin/records?blockId=b1&sort=door");
+    expect(amended()).toEqual(["#04-1", "#05-9", "#05-123"]);
+    expect(head("Door")).toHaveAttribute("aria-sort", "ascending");
+
+    await user.click(within(head("Door")).getByRole("button"));
+    expect(address()).toBe("/admin/records?blockId=b1&sort=door&dir=desc");
+    expect(amended()).toEqual(["#05-123", "#05-9", "#04-1"]);
+
+    // Back to the first column: its own first direction, the newest.
+    await user.click(within(head("Recorded")).getByRole("button"));
+    expect(address()).toBe("/admin/records?blockId=b1");
+  });
+
+  it("keeps the order through a filter change and a clear, which is not a filter", async () => {
+    const user = userEvent.setup();
+    searchParams.value = new URLSearchParams("sort=interest&blockId=b1");
+    serve(three());
+    render(<AdminRecords />);
+    await screen.findByText("#05-9");
+
+    await user.selectOptions(screen.getByLabelText("Filter by member"), "u1");
+    expect(address()).toBe("/admin/records?blockId=b1&memberId=u1&sort=interest");
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(address()).toBe("/admin/records?sort=interest");
+    expect(screen.queryByRole("button", { name: "Clear filters" })).not.toBeInTheDocument();
+  });
+
+  it("says, where there is no table, that the list is sorted, and goes back to newest first", async () => {
+    const user = userEvent.setup();
+    searchParams.value = new URLSearchParams("sort=member");
+    serve(three());
+    render(<AdminRecords />);
+    await screen.findByText("#05-9");
+
+    expect(screen.getByText(/^Sorted by member, A to Z\./)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Newest first" }));
+    expect(address()).toBe("/admin/records");
+  });
+
+  it.each([
+    ["sort=recorded&dir=asc", /^Sorted by oldest first\./],
+    ["sort=door&dir=desc", /^Sorted by door, Z to A\./],
+    ["sort=interest&dir=asc", /^Sorted by interest, lowest first\./],
+    ["sort=interest", /^Sorted by interest, highest first\./],
+  ])("names the direction in the sorted line (%s)", async (query, line) => {
+    searchParams.value = new URLSearchParams(query);
+    serve(three());
+    render(<AdminRecords />);
+    await screen.findByText("#05-9");
+
+    expect(screen.getByText(line)).toBeInTheDocument();
+  });
+
+  it("sorts what the search left, not the whole page", async () => {
+    searchParams.value = new URLSearchParams("sort=door");
+    serve(three());
+    render(<AdminRecords />);
+    await screen.findByText("#05-9");
+    await userEvent.setup().type(screen.getByLabelText("Search by unit, name or contact"), "05");
+
+    expect(amended()).toEqual(["#05-9", "#05-123"]);
+  });
+
+  it("opens the household's history from the door, and reads the list again after a change in it", async () => {
+    const user = userEvent.setup();
+    serve(three());
+    render(<AdminRecords />);
+    await screen.findByText("#05-9");
+
+    await user.click(screen.getByRole("button", { name: "History for Blk 123 · #05-9" }));
+    expect(screen.getByRole("dialog", { name: "History of Blk 123 · #05-9" })).toHaveAttribute(
+      "data-household",
+      "h-#05-9",
+    );
+    const before = apiFetch.mock.calls.filter(([path]) =>
+      String(path).startsWith("/history"),
+    ).length;
+    await user.click(screen.getByRole("button", { name: "Change something" }));
+    await waitFor(() => {
+      expect(
+        apiFetch.mock.calls.filter(([path]) => String(path).startsWith("/history")),
+      ).toHaveLength(before + 1);
+    });
+    await user.click(screen.getByRole("button", { name: "Close the panel" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("sends focus back to the door, or to the search once the household's rows have gone", async () => {
+    const user = userEvent.setup();
+    serve(three());
+    render(<AdminRecords />);
+    await screen.findByText("#05-9");
+
+    await user.click(screen.getByRole("button", { name: "History for Blk 123 · #05-9" }));
+    await user.click(screen.getByRole("button", { name: "Close the panel" }));
+    expect(screen.getByRole("button", { name: "History for Blk 123 · #05-9" })).toHaveFocus();
+
+    await user.click(screen.getByRole("button", { name: "History for Blk 123 · #05-9" }));
+    serve(three().filter((row) => row.household.unitNumber !== "#05-9"));
+    await user.click(screen.getByRole("button", { name: "Change something" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "History for Blk 123 · #05-9" })).toBeNull();
+    });
+    await user.click(screen.getByRole("button", { name: "Close the panel" }));
+    expect(screen.getByLabelText("Search by unit, name or contact")).toHaveFocus();
+  });
+
+  it("has an Amend button for each row, named for its door, that opens the amend sheet", async () => {
+    const user = userEvent.setup();
+    serve(three());
+    render(<AdminRecords />);
+    await screen.findByText("#05-9");
+
+    await user.click(screen.getByRole("button", { name: "Amend the record at Blk 123 · #04-1" }));
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeInTheDocument();
   });
 });

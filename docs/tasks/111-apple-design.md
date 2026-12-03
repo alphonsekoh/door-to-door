@@ -76,7 +76,7 @@ round 8, and they are in the PR #112 body too.
   used the Low-interest orange at 3.3:1 and looked like the Low chip. Field edges were
   1.2:1, and WCAG 1.4.11 asks 3:1.
 
-- **D-111-11 · A press shows on touch-down, in CSS.** _Refined by D-283-14:_ planner table rows tint on `has-[label:active]` instead of `press-row`. Anything tappable dims (base
+- **D-111-11 · A press shows on touch-down, in CSS.** _Refined by D-283-14:_ planner table rows tint on `has-[label:active]` instead of `press-row`. _Refined by D-283-27:_ a cell the row's link covers dims with it (`press-dim-with-row`). Anything tappable dims (base
   layer). Filled and outlined controls and cards press in (`press`: scale 0.97,
   brightness 0.92), and list rows tint (`press-row`). The press is instant; the release
   eases back over 160 ms. `PressFeedback` registers one passive, empty `touchstart`

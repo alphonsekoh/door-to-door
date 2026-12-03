@@ -855,3 +855,438 @@ test.describe("the Sessions table at large text", () => {
     await expect(sessions.getByRole("columnheader", { name: "Dates" })).toBeHidden();
   });
 });
+
+/*
+ * The admin lists as tables (#283, D-283-21 to D-283-23): Needs a return visit
+ * and Records, and All records beside its filter pane.
+ */
+test.describe("the admin tables", () => {
+  /* Each seeds a few dozen visits over six blocks and puts them back after, which
+     alone takes 20s on a busy machine: the 30s default left no room to look. */
+  test.describe.configure({ timeout: 60_000 });
+
+  const BLOCK_NUMBERS = ["2", "9", "10", "11", "100", "12"];
+
+  /* Doors that said yes and were never gone back to, over six blocks of this
+     browser's own whose names sort differently as text and as numbers; three
+     in four are high interest, so the high-only list runs past one page of 50. */
+  async function seedAttention(api: APIRequestContext, info: TestInfo, count = 70) {
+    const tag = info.project.name.includes("webkit") ? "W" : "C";
+    await endActiveSession(api);
+    const sessionId = await ensureActiveSession(api);
+    const blockIds: string[] = [];
+    for (const number of BLOCK_NUMBERS) {
+      const name = `T${tag}${number}`;
+      const made = await api.post("/api/blocks", { data: { name, street: "Table Test Street" } });
+      const found = made.ok()
+        ? ((await made.json()) as { id: string })
+        : (
+            (await (await api.get(`/api/blocks?search=${name}`)).json()) as {
+              data: { id: string; name: string }[];
+            }
+          ).data.find((block) => block.name === name);
+      if (found === undefined) throw new Error(`block ${name} is neither made nor found`);
+      blockIds.push(found.id);
+    }
+    expect((await api.post(`/api/sessions/${sessionId}/blocks`, { data: { blockIds } })).ok()).toBe(
+      true,
+    );
+
+    const now = new Date().toISOString();
+    const NAMES = ["Mr Tan", "Mdm Lim", "Mr Ong", "Ms Koh", "Mr Lee Kuan Seng"];
+    const door = (index: number) => ({
+      blockId: blockIds[index % blockIds.length] ?? SEED_BLOCK,
+      unitNumber: `#${String(((index * 7) % 30) + 1).padStart(2, "0")}-${String(100 + index)}`,
+    });
+    const sync = async (level: (index: number) => string, described: boolean) => {
+      const items = Array.from({ length: count }, (_, index) => ({
+        id: uuidv7(),
+        ...door(index),
+        interestLevel: level(index),
+        description:
+          described && index % 2 === 0
+            ? `Asked about the Sunday talk, number ${String(index)}`
+            : "",
+        ...(described && index % 3 === 0 ? { name: NAMES[index % NAMES.length] } : {}),
+        clientCreatedAt: now,
+        updatedAt: now,
+      }));
+      const response = await api.post("/api/visits/sync", { data: { sentAt: now, items } });
+      expect(response.status()).toBe(200);
+    };
+    await sync((index) => (index % 4 === 3 ? "medium" : "high"), true);
+
+    return {
+      tag,
+      blockId: blockIds[0] ?? SEED_BLOCK,
+      /* The last word at a door is what counts: a low visit takes it off the list. */
+      cleanUp: async () => sync(() => "low", false),
+    };
+  }
+
+  /* One record by a pair, with a long note: the longest cell the Records table
+     has to give room to, beside the team chip whose words must stay whole. */
+  const BEN = "00000000-0000-4000-8000-000000000003";
+  async function seedTeamNote(
+    member: APIRequestContext,
+    partner: APIRequestContext,
+    blockId: string,
+  ) {
+    const { session } = (await (await member.get("/api/sessions/active")).json()) as {
+      session: { id: string };
+    };
+    await partner.post(`/api/sessions/${session.id}/join`);
+    await member.post(`/api/sessions/${session.id}/join`);
+    expect(
+      (
+        await member.post(`/api/sessions/${session.id}/teams`, {
+          data: { name: "Sunrise", memberIds: [BEN] },
+        })
+      ).status(),
+    ).toBe(201);
+    const now = new Date().toISOString();
+    const note = "Spoke with the daughter at the gate; her mother was out at the market. ".repeat(
+      12,
+    );
+    const sent = await member.post("/api/visits/sync", {
+      data: {
+        sentAt: now,
+        items: [
+          {
+            id: uuidv7(),
+            blockId,
+            unitNumber: "#30-199",
+            interestLevel: "low",
+            description: note.trim(),
+            clientCreatedAt: now,
+            updatedAt: now,
+          },
+        ],
+      },
+    });
+    expect(sent.status()).toBe(200);
+  }
+
+  /* The block names of a table's rows, in order, from its Door buttons. */
+  const doorsOf = (table: Locator) => table.getByRole("button", { name: /^History for / });
+
+  const natural = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
+
+  const ATTENTION = "Households that need a return visit";
+  const RECORDS = "Records of this session";
+
+  /* [block, unit] of each row's door, in the order drawn. */
+  async function doorsIn(table: Locator): Promise<[string, string][]> {
+    const labels = await doorsOf(table).evaluateAll((buttons) =>
+      buttons.map((button) => button.getAttribute("aria-label") ?? ""),
+    );
+    return labels.map((label) => {
+      const [block = "", unit = ""] = label.replace("History for Blk ", "").split(" · ");
+      return [block, unit];
+    });
+  }
+
+  const inDoorOrder = (doors: [string, string][]) =>
+    doors.every(
+      (door, index) =>
+        index === 0 ||
+        natural(doors[index - 1]?.[0] ?? "", door[0]) < 0 ||
+        (doors[index - 1]?.[0] === door[0] && natural(doors[index - 1]?.[1] ?? "", door[1]) <= 0),
+    );
+
+  const interestsIn = (table: Locator) =>
+    table
+      .getByRole("row")
+      .evaluateAll((rows) =>
+        rows
+          .slice(1)
+          .map((row) => row.querySelectorAll('[role="cell"]')[1]?.textContent.trim() ?? ""),
+      );
+
+  test("sorts Needs a return visit on the server across Show more, and a door opens its history @wide", async ({
+    adminPage: page,
+    adminApi,
+  }, info) => {
+    onlyOn(info, ["desktop-chromium", "tablet-webkit"]);
+    const seeded = await seedAttention(adminApi, info);
+    try {
+      if (info.project.name === "desktop-chromium") {
+        await page.setViewportSize({ width: 1280, height: 800 });
+      }
+      await page.goto("/admin/attention");
+      const table = page.getByRole("table", { name: ATTENTION });
+      const head = (name: string) => table.getByRole("columnheader", { name });
+      await expect(head("Door")).toBeVisible();
+      await expect(head("Last visit")).toHaveAttribute("aria-sort", "ascending");
+
+      // The server's order, across pages: the whole list, then more of it.
+      await table.getByRole("button", { name: "Door" }).click();
+      await expect(page).toHaveURL(/\?sort=door$/);
+      await expect(head("Door")).toHaveAttribute("aria-sort", "ascending");
+      // The heads say it; the line for a screen without them does not.
+      await expect(page.getByText(/^Sorted by/)).toBeHidden();
+      // The page for the old order stays until the sorted one lands.
+      await expect.poll(async () => inDoorOrder(await doorsIn(table))).toBe(true);
+      await expect(doorsOf(table)).toHaveCount(50);
+      const first = await doorsIn(table);
+      await page.getByRole("button", { name: /^Show more/ }).click();
+      await expect.poll(() => doorsOf(table).count()).toBeGreaterThan(50);
+      const all = await doorsIn(table);
+      expect(inDoorOrder(all)).toBe(true);
+      // The first page is where it was: more doors came after it, none in among it.
+      expect(all.slice(0, 50)).toEqual(first);
+      // 9 before 10 and 100: numbers in a block's name are read as numbers.
+      const mine = all
+        .map(([block]) => block)
+        .filter((block) => block.startsWith(`T${seeded.tag}`));
+      expect([...new Set(mine)]).toEqual(
+        BLOCK_NUMBERS.map((number) => `T${seeded.tag}${number}`).sort(natural),
+      );
+
+      // It survives a reload and Back.
+      await page.reload();
+      await expect(head("Door")).toHaveAttribute("aria-sort", "ascending");
+      await page.goto("/admin/history");
+      await page.goBack();
+      await expect(page).toHaveURL(/\?sort=door$/);
+      await expect(head("Door")).toHaveAttribute("aria-sort", "ascending");
+
+      // Interest turns it to the keenest first, with medium widened in.
+      await page.getByRole("button", { name: "Include medium interest" }).click();
+      await table.getByRole("button", { name: "Interest" }).click();
+      await expect(page).toHaveURL(/sort=interest/);
+      await expect(head("Interest")).toHaveAttribute("aria-sort", "descending");
+      await expect(doorsOf(table).first()).toBeVisible();
+      await expect.poll(async () => (await interestsIn(table)).length).toBeGreaterThan(0);
+      await expect
+        .poll(async () => {
+          const levels = await interestsIn(table);
+          return (
+            levels.lastIndexOf("High") < levels.indexOf("Medium") || !levels.includes("Medium")
+          );
+        })
+        .toBe(true);
+
+      // The door opens the household's history beside the list.
+      await doorsOf(table).first().click();
+      const dialog = page.getByRole("dialog", { name: /^History of Blk / });
+      await expect(dialog).toBeVisible();
+      const panel = await settledBox(dialog);
+      expect(panel.x + panel.width).toBeCloseTo((await viewport(page)).width, 0);
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+    } finally {
+      await seeded.cleanUp();
+    }
+  });
+
+  test("sorts Records on the device, and keeps the order in the address @wide", async ({
+    adminPage: page,
+    adminApi,
+  }, info) => {
+    onlyOn(info, ["desktop-chromium", "tablet-webkit"]);
+    const seeded = await seedAttention(adminApi, info, 40);
+    try {
+      if (info.project.name === "desktop-chromium") {
+        await page.setViewportSize({ width: 1280, height: 800 });
+      }
+      await page.goto("/admin/records");
+      const table = page.getByRole("table", { name: RECORDS });
+      const head = (name: string) => table.getByRole("columnheader", { name });
+      await expect(head("Door")).toBeVisible();
+      await expect(head("Recorded")).toHaveAttribute("aria-sort", "descending");
+
+      await table.getByRole("button", { name: "Door" }).click();
+      await expect(page).toHaveURL(/\?sort=door$/);
+      await expect(head("Door")).toHaveAttribute("aria-sort", "ascending");
+      await expect(page.getByText(/^Sorted by/)).toBeHidden();
+      expect(inDoorOrder(await doorsIn(table))).toBe(true);
+
+      // A second press turns it round.
+      await table.getByRole("button", { name: "Door" }).click();
+      await expect(page).toHaveURL(/sort=door&dir=desc/);
+      const backwards = await doorsIn(table);
+      expect(inDoorOrder([...backwards].reverse())).toBe(true);
+
+      await table.getByRole("button", { name: "Interest" }).click();
+      await expect(head("Interest")).toHaveAttribute("aria-sort", "descending");
+      const levels = await interestsIn(table);
+      expect(levels.at(0)).toBe("High");
+      expect(levels.lastIndexOf("High")).toBeLessThan(
+        levels.includes("Medium") ? levels.indexOf("Medium") : levels.length,
+      );
+
+      await page.reload();
+      await expect(head("Interest")).toHaveAttribute("aria-sort", "descending");
+
+      // A door opens its history; the Amend button opens the amend sheet.
+      await doorsOf(table).first().click();
+      await expect(page.getByRole("dialog", { name: /^History of Blk / })).toBeVisible();
+      await page.keyboard.press("Escape");
+      await table
+        .getByRole("button", { name: /^Amend the record at / })
+        .first()
+        .click();
+      await expect(page.getByRole("dialog", { name: /^Amend / })).toBeVisible();
+    } finally {
+      await seeded.cleanUp();
+    }
+  });
+
+  test("keeps All records' households together, beside a pane of filters, with their history in a panel @wide", async ({
+    adminPage: page,
+    adminApi,
+  }, info) => {
+    onlyOn(info, ["desktop-chromium", "tablet-webkit"]);
+    const seeded = await seedAttention(adminApi, info, 12);
+    try {
+      if (info.project.name === "desktop-chromium") {
+        await page.setViewportSize({ width: 1280, height: 800 });
+      }
+      await page.goto("/admin/history");
+      const groups = page
+        .getByRole("list")
+        .filter({ has: page.getByRole("listitem") })
+        .first();
+      await expect(groups.getByRole("listitem").first()).toBeVisible();
+      const filter = await box(page.getByLabel("Filter by block"));
+      const firstGroup = await box(groups.getByRole("listitem").first());
+      // A pane beside the households, not above them.
+      expect(filter.x + filter.width).toBeLessThanOrEqual(firstGroup.x);
+      // Still one card a household, its visits under it.
+      await expect(groups.getByRole("listitem").first().getByRole("list")).toBeVisible();
+
+      await page
+        .getByRole("button", { name: /^History for Blk / })
+        .first()
+        .click();
+      const dialog = page.getByRole("dialog", { name: /^History of Blk / });
+      await expect(dialog).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+    } finally {
+      await seeded.cleanUp();
+    }
+  });
+
+  /* The page never scrolls sideways, in either set of fonts: the cards where a
+     table has no room, the table where it has. */
+  const SIZES = [16, 18, 20, 22, 24];
+  const SCREENS: [string, string | null][] = [
+    ["/admin/attention", ATTENTION],
+    ["/admin/records", RECORDS],
+    ["/admin/history", null],
+  ];
+
+  for (const [label, scrollbar] of [
+    ["at its width", false],
+    ["with a 17px scrollbar", true],
+  ] as const) {
+    test(`never scrolls sideways at 16 to 24px, ${label} @wide`, async ({
+      adminPage: page,
+      adminApi,
+      memberPage,
+      partnerPage,
+    }, info) => {
+      onlyOn(info, ["desktop-chromium", "tablet-webkit"]);
+      onlyOn(info, scrollbar ? ["desktop-chromium"] : ["desktop-chromium", "tablet-webkit"]);
+      const seeded = await seedAttention(adminApi, info, 30);
+      try {
+        await seedTeamNote(memberPage.request, partnerPage.request, seeded.blockId);
+        await page.setViewportSize(
+          scrollbar || info.project.name === "tablet-webkit"
+            ? scrollbar
+              ? { width: 1024, height: 768 }
+              : { width: 1194, height: 834 }
+            : { width: 1280, height: 800 },
+        );
+        for (const face of [null, "Verdana"]) {
+          for (const [path, name] of SCREENS) {
+            await page.goto(path);
+            if (scrollbar) await page.addStyleTag({ content: "html { margin-right: 17px; }" });
+            if (face !== null) {
+              await page.addStyleTag({ content: `* { font-family: ${face} !important; }` });
+            }
+            await expect(page.getByRole("main")).toBeVisible();
+            for (const size of SIZES) {
+              await page.evaluate((px) => {
+                document.documentElement.style.fontSize = `${String(px)}px`;
+              }, size);
+              await expect
+                .poll(
+                  () =>
+                    page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+                  {
+                    message: `${path} scrolls sideways at ${String(size)}px in ${face ?? "the default font"}`,
+                  },
+                )
+                .toBeLessThanOrEqual(0);
+              if (name === null) continue;
+              const table = page.getByRole("table", { name });
+              const sorter = table.getByRole("columnheader").first();
+              // At the smallest size there is room for the table everywhere here.
+              if (size === SIZES[0]) await expect(sorter).toBeVisible();
+              if (!(await sorter.isVisible())) continue;
+              // A table that is drawn fits its page, and its dates keep to a line.
+              const fits = await table.evaluate(
+                (element) =>
+                  element.getBoundingClientRect().right <= document.documentElement.clientWidth,
+              );
+              expect(fits, `${path} table overflows at ${String(size)}px`).toBe(true);
+              for (const button of await table
+                .getByRole("columnheader")
+                .getByRole("button")
+                .all()) {
+                const sorterBox = await box(button);
+                expect(sorterBox.height).toBeGreaterThanOrEqual(44);
+                expect(sorterBox.width).toBeGreaterThanOrEqual(44);
+              }
+              const lines = await table.getByRole("cell", { name: /\d{4}/ }).evaluateAll((cells) =>
+                cells.map((cell) => {
+                  const tops = new Set<number>();
+                  const words = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+                  for (let node = words.nextNode(); node !== null; node = words.nextNode()) {
+                    if (!/\d{4}$/.test(node.textContent?.trim() ?? "")) continue;
+                    const range = document.createRange();
+                    range.selectNodeContents(node);
+                    for (const rect of range.getClientRects()) tops.add(Math.round(rect.top));
+                  }
+                  return tops.size;
+                }),
+              );
+              expect(
+                Math.max(0, ...lines),
+                `a date wraps in ${path} at ${String(size)}px`,
+              ).toBeLessThanOrEqual(1);
+              /* A long note in the table must not squeeze the Member column
+                 until a team's name splits inside a word. */
+              if (path === "/admin/records") {
+                const chips = table.getByText("Team: Sunrise").filter({ visible: true });
+                await expect(chips).not.toHaveCount(0);
+                /* The words of "Team: " and of the name, in the text nodes React makes. */
+                const split = await chips.evaluateAll((found) =>
+                  found.flatMap((chip) =>
+                    [...chip.childNodes].flatMap((text) =>
+                      [...(text.textContent ?? "").matchAll(/\S+/g)]
+                        .filter((word) => {
+                          const range = document.createRange();
+                          range.setStart(text, word.index);
+                          range.setEnd(text, word.index + word[0].length);
+                          const tops = [...range.getClientRects()].map((r) => Math.round(r.top));
+                          return new Set(tops).size > 1;
+                        })
+                        .map((word) => word[0]),
+                    ),
+                  ),
+                );
+                expect(split, `a team name splits in ${path} at ${String(size)}px`).toEqual([]);
+              }
+            }
+          }
+        }
+      } finally {
+        await seeded.cleanUp();
+      }
+    });
+  }
+});

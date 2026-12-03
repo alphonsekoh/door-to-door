@@ -4,8 +4,11 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FollowUpSheet, type FollowUpSheetMode } from "@/components/follow-ups/follow-up-sheet";
+import { HouseholdHistorySheet } from "@/components/households/household-history-sheet";
 import { InterestChip } from "@/components/ui/interest-chip";
+import { LIST_HEAD_CELL, SortHeader } from "@/components/ui/sort-header";
 import type {
+  AttentionSort,
   Block,
   BlockList,
   HouseholdAttention,
@@ -14,8 +17,11 @@ import type {
 import { apiFetch } from "@/lib/api-client";
 import { failureLine } from "@/lib/failure-line";
 import {
+  columnSort,
+  DEFAULT_ATTENTION_SORT,
   hasAttentionFilter,
   parseAttentionFilters,
+  sortAfterPress,
   toAttentionRequest,
   toAttentionSearch,
   type AttentionFilters,
@@ -30,6 +36,13 @@ import { UnitNumber } from "@/components/ui/unit-number";
 
 const PAGE_SIZE = 50;
 const PATH = "/admin/attention";
+
+const SORTED_BY: Record<AttentionSort, string> = {
+  waiting: "longest waiting",
+  recent: "newest last visit",
+  door: "door",
+  interest: "interest",
+};
 
 type State =
   | { status: "loading" }
@@ -82,6 +95,11 @@ export function AttentionList() {
   const { notePress, giveBack } = usePressFocus();
   const [blocks, setBlocks] = useState<Block[]>([]);
   const [adding, setAdding] = useState<FollowUpSheetMode | null>(null);
+  const [viewing, setViewing] = useState<HouseholdAttention | null>(null);
+  /* Where focus goes as the panel closes on a household that has left the list
+     (listed from inside it); otherwise the door that opened it. */
+  const searchRef = useRef<HTMLInputElement>(null);
+  const returnTo = useRef<HTMLElement | null>(null);
   const [added, setAdded] = useState<string | null>(null);
   /* Only the newest read lands: a page for the filters just left, or a Show
      more overtaken by a reload, must not appear under the new ones. */
@@ -144,13 +162,29 @@ export function AttentionList() {
     chooseFilters(toAttentionSearch(next));
   }
 
+  const stillListed =
+    viewing === null ||
+    state.status !== "ready" ||
+    state.rows.some((row) => row.household.id === viewing.household.id);
+  useEffect(() => {
+    returnTo.current = stillListed ? null : searchRef.current;
+  }, [stillListed]);
+
   if (state.status === "loading") {
-    return <p className="text-body text-foreground-muted">Loading…</p>;
+    return (
+      <p data-wide="" className="text-body text-foreground-muted">
+        Loading…
+      </p>
+    );
   }
 
   if (state.status === "error") {
     return (
-      <div role="alert" className="rounded-xl border border-border bg-surface-muted p-4">
+      <div
+        data-wide=""
+        role="alert"
+        className="rounded-xl border border-border bg-surface-muted p-4"
+      >
         <p className="text-body">{state.message}</p>
         <button
           type="button"
@@ -168,9 +202,10 @@ export function AttentionList() {
   const visible = rows.filter((row) => matchesHouseholdSearch(row.household, q));
   const filtered = hasAttentionFilter(filters, q);
   const now = new Date();
+  const sorted = columnSort(filters.sort);
 
   return (
-    <div className="space-y-4">
+    <div data-wide="" className="space-y-4">
       {/* Stacked full width: at half width a lone select, or the toggle's
           label, wrapped at large text. */}
       <div className="space-y-2">
@@ -179,6 +214,7 @@ export function AttentionList() {
             Search by unit, name or contact
           </label>
           <input
+            ref={searchRef}
             id="attention-q"
             type="search"
             value={q}
@@ -244,48 +280,178 @@ export function AttentionList() {
         </p>
       )}
 
+      {/* Pressed at a width with a table, the sort is under the heads; anywhere
+          else nothing shows it, so a line says so (D-283-21). */}
       {visible.length > 0 ? (
-        <ul className="overflow-hidden rounded-xl border border-border bg-surface">
-          {visible.map((row) => (
-            <li key={row.household.id} className="border-b border-border last:border-b-0">
-              {/* At large text the chip drops under the door rather than cut
-                  who lives there to a few letters. */}
-              <Link
-                href={`/households/${row.household.id}`}
-                className="flex min-h-16 flex-wrap items-center gap-x-3 gap-y-1 px-4 pt-3 pb-1"
+        /* A real table with its roles said outright, a table only where there
+           is room for one (D-283-14); below that, the cards a phone has. */
+        <div className="@container/data-table">
+          {filters.sort === DEFAULT_ATTENTION_SORT ? null : (
+            <p className="mb-4 text-caption text-foreground-muted list-table:hidden">
+              Sorted by {SORTED_BY[filters.sort]}.{" "}
+              <button
+                type="button"
+                onClick={() => {
+                  show({ ...filters, sort: DEFAULT_ATTENTION_SORT });
+                }}
+                className="min-h-11 font-medium btn-text"
               >
-                <span className="min-w-0 flex-[1_1_12ch]">
-                  <span className="block text-body font-semibold tabular-nums">
-                    Blk {row.block.name}, <UnitNumber value={row.household.unitNumber} />
-                  </span>
-                  <span className="block truncate text-caption text-foreground-muted">
-                    {row.household.name ?? "Nobody named yet"} · last visited{" "}
-                    {sinceLabel(daysSince(row.lastVisitedAt, now))}
-                  </span>
-                  {row.latestVisit.description === "" ? null : (
-                    <span className="mt-0.5 block truncate text-caption text-foreground-muted">
-                      {row.latestVisit.description}
-                    </span>
-                  )}
-                </span>
-                <InterestChip level={row.latestVisit.interestLevel} />
-              </Link>
-              {/* Beside the row, never inside its link. */}
-              <div className="px-4 pb-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAdded(null);
-                    setAdding(addMode(row));
+                Longest waiting first
+              </button>
+            </p>
+          )}
+          <table
+            role="table"
+            aria-label="Households that need a return visit"
+            className="block w-full overflow-hidden rounded-xl border border-border bg-surface list-table:table list-table:border-collapse list-table:overflow-visible list-table:rounded-none list-table:border-0 list-table:bg-transparent"
+          >
+            <thead role="rowgroup" className="hidden list-table:table-header-group">
+              <tr role="row" className="list-table:table-row">
+                <SortHeader
+                  cell={LIST_HEAD_CELL}
+                  label="Door"
+                  sortKey="door"
+                  sort={sorted}
+                  onSort={(column) => {
+                    show({ ...filters, sort: sortAfterPress(filters.sort, column) });
                   }}
-                  className="min-h-11 btn-secondary rounded-lg px-4 text-body font-medium"
-                >
-                  Add to list
-                </button>
-              </div>
-            </li>
-          ))}
-        </ul>
+                />
+                <th role="columnheader" scope="col" className={`${LIST_HEAD_CELL} list-table:py-2`}>
+                  Name
+                </th>
+                <SortHeader
+                  cell={LIST_HEAD_CELL}
+                  label="Interest"
+                  sortKey="interest"
+                  sort={sorted}
+                  onSort={(column) => {
+                    show({ ...filters, sort: sortAfterPress(filters.sort, column) });
+                  }}
+                />
+                <SortHeader
+                  cell={LIST_HEAD_CELL}
+                  label="Last visit"
+                  sortKey="lastVisit"
+                  sort={sorted}
+                  onSort={(column) => {
+                    show({ ...filters, sort: sortAfterPress(filters.sort, column) });
+                  }}
+                />
+                <th role="columnheader" scope="col" className={`${LIST_HEAD_CELL} list-table:py-2`}>
+                  Visits
+                </th>
+                <th role="columnheader" scope="col" className={LIST_HEAD_CELL}>
+                  <span className="sr-only">Add to list</span>
+                </th>
+              </tr>
+            </thead>
+            {/* One body whatever the first row is: a key that moved with it
+                would remount the table and drop focus. */}
+            <tbody role="rowgroup" className="block list-table:table-row-group">
+              {visible.map((row) => {
+                const door = `Blk ${row.block.name} · ${row.household.unitNumber}`;
+                const named = row.household.name ?? "Nobody named yet";
+                return (
+                  <tr
+                    key={row.household.id}
+                    role="row"
+                    className="group/row relative flex min-h-16 scroll-clear-list-head flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-4 pt-3 pb-3 last:border-b-0 list-table:static list-table:table-row list-table:min-h-0 list-table:p-0"
+                  >
+                    <th
+                      role="rowheader"
+                      scope="row"
+                      className="block min-w-0 flex-[1_1_12ch] text-start font-normal list-table:table-cell list-table:px-3 list-table:py-2 list-table:align-middle"
+                    >
+                      {/* The whole card is the link, the chip and the gaps
+                          included; the Add button is raised above it. */}
+                      <Link
+                        href={`/households/${row.household.id}`}
+                        className="block after:absolute after:inset-0 list-table:hidden"
+                      >
+                        {/* At large text the chip drops under the door rather
+                            than cut who lives there to a few letters. */}
+                        <span className="block text-body font-semibold tabular-nums">
+                          Blk {row.block.name}, <UnitNumber value={row.household.unitNumber} />
+                        </span>
+                        <span className="block truncate text-caption text-foreground-muted">
+                          {named} · last visited {sinceLabel(daysSince(row.lastVisitedAt, now))}
+                        </span>
+                        {row.latestVisit.description === "" ? null : (
+                          <span className="mt-0.5 block truncate text-caption text-foreground-muted">
+                            {row.latestVisit.description}
+                          </span>
+                        )}
+                      </Link>
+                      {/* From a table the door opens the household's history
+                          beside the list (D-283-23). */}
+                      <button
+                        type="button"
+                        aria-label={`History for ${door}`}
+                        onClick={() => {
+                          setViewing(row);
+                        }}
+                        className="hidden min-h-11 min-w-11 items-center text-body font-semibold whitespace-nowrap btn-text tabular-nums list-table:inline-flex"
+                      >
+                        {`Blk ${row.block.name}, ${row.household.unitNumber}`}
+                      </button>
+                    </th>
+                    <td
+                      role="cell"
+                      className="hidden min-w-0 text-body list-table:table-cell list-table:px-3 list-table:py-2 list-table:align-middle"
+                    >
+                      <span className="block wrap-anywhere">{named}</span>
+                      {row.latestVisit.description === "" ? null : (
+                        <span className="line-clamp-2 block text-caption wrap-anywhere text-foreground-muted">
+                          {row.latestVisit.description}
+                        </span>
+                      )}
+                    </td>
+                    {/* Dimmed with the card on a press, which would raise the chip
+                        above the link's overlay and swallow the tap; with no
+                        pointer events the tap falls through to the link. */}
+                    <td
+                      role="cell"
+                      className="pointer-events-none shrink-0 press-dim-with-row list-table:table-cell list-table:px-3 list-table:py-2 list-table:align-middle"
+                    >
+                      <InterestChip level={row.latestVisit.interestLevel} />
+                    </td>
+                    <td
+                      role="cell"
+                      className="hidden text-body whitespace-nowrap list-table:table-cell list-table:px-3 list-table:py-2 list-table:align-middle"
+                    >
+                      {formatDay(row.lastVisitedAt)}
+                      <span className="block text-caption text-foreground-muted">
+                        {sinceLabel(daysSince(row.lastVisitedAt, now))}
+                      </span>
+                    </td>
+                    <td
+                      role="cell"
+                      className="hidden text-body tabular-nums list-table:table-cell list-table:px-3 list-table:py-2 list-table:align-middle"
+                    >
+                      {row.visitCount}
+                    </td>
+                    {/* Beside the row, never inside its link. */}
+                    <td
+                      role="cell"
+                      className="relative basis-full list-table:static list-table:table-cell list-table:basis-auto list-table:px-3 list-table:py-2 list-table:align-middle"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAdded(null);
+                          setAdding(addMode(row));
+                        }}
+                        className="min-h-11 btn-secondary rounded-lg px-4 text-body font-medium list-table:whitespace-nowrap"
+                      >
+                        Add to list
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       ) : filtered ? (
         <p className="rounded-xl border border-dashed border-border bg-surface-muted p-5 text-body text-foreground-muted">
           Nothing here matches those filters.
@@ -317,6 +483,20 @@ export function AttentionList() {
           {busy ? "Loading…" : `Show more (${String(rows.length)} of ${String(total)})`}
         </button>
       ) : null}
+
+      <SheetPresence>
+        {viewing === null ? null : (
+          <HouseholdHistorySheet
+            householdId={viewing.household.id}
+            door={`Blk ${viewing.block.name} · ${viewing.household.unitNumber}`}
+            returnFocus={returnTo}
+            onClose={() => {
+              setViewing(null);
+            }}
+            onChanged={() => void load(filters, 0)}
+          />
+        )}
+      </SheetPresence>
 
       <SheetPresence>
         {adding === null ? null : (

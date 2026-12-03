@@ -637,7 +637,15 @@ test("an admin's screens fit at the largest text @wide", async ({ adminPage: pag
 
   await page.goto("/admin/history");
   await atCap(page);
-  await expectFits(page, "All records", page.locator('main a[href^="/households/"]').first());
+  /* A household's door is a link below lg and a button that opens its history from it. */
+  await expectFits(
+    page,
+    "All records",
+    page
+      .locator('main a[href^="/households/"], main button:has(.sr-only:text-is("History for"))')
+      .locator("visible=true")
+      .first(),
+  );
 
   await page.goto("/admin/attention");
   await atCap(page);

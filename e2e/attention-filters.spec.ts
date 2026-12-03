@@ -1,5 +1,6 @@
+import { uuidv7 } from "../src/lib/uuid";
 import { SEED_BLOCK } from "./accounts";
-import { expect, test } from "./fixtures";
+import { endActiveSession, ensureActiveSession, expect, test } from "./fixtures";
 
 /*
  * #246: Needs a return visit keeps its block and medium toggle in the address
@@ -10,8 +11,9 @@ import { expect, test } from "./fixtures";
  * Vitest models by hand, so only a real browser on the production build shows
  * the filters still move, stay put offline and come back on Back.
  *
- * It needs no door on the list, and records none: a visit here would sit in
- * the running session that later specs open.
+ * The filters need no door on the list. The press test below records one, in a
+ * session of its own that it ends, with a low visit last so nothing is left on
+ * the list.
  */
 
 const SCREEN = "/admin/attention";
@@ -58,4 +60,68 @@ test("the block and the toggle move the address without the server, come back on
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(picker).toHaveValue("");
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
+});
+
+/* A card's interest chip sits over the card's link, which dims on a press and
+   would raise the chip above the link's overlay; the press must still open the
+   household. jsdom has no hit testing, so a real browser decides. */
+test("a press on a card's interest chip opens the household", async ({
+  adminPage: page,
+  adminApi,
+}) => {
+  const now = new Date().toISOString();
+  const id = uuidv7();
+  await endActiveSession(adminApi);
+  const sessionId = await ensureActiveSession(adminApi);
+  expect(
+    (
+      await adminApi.post(`/api/sessions/${sessionId}/blocks`, { data: { blockIds: [SEED_BLOCK] } })
+    ).ok(),
+  ).toBe(true);
+  const sent = await adminApi.post("/api/visits/sync", {
+    data: {
+      sentAt: now,
+      items: [
+        {
+          id,
+          blockId: SEED_BLOCK,
+          unitNumber: "#31-301",
+          interestLevel: "high",
+          description: "",
+          clientCreatedAt: now,
+          updatedAt: now,
+        },
+      ],
+    },
+  });
+  expect(sent.status()).toBe(200);
+  try {
+    await page.goto(SCREEN);
+    const chip = page.getByRole("main").getByText("High", { exact: true }).first();
+    await chip.scrollIntoViewIfNeeded();
+    const found = await chip.boundingBox();
+    if (found === null) throw new Error("the chip is not drawn");
+    await page.mouse.move(found.x + found.width / 2, found.y + found.height / 2);
+    await page.mouse.down();
+    await page.mouse.up();
+    await expect(page).toHaveURL(/\/households\/[0-9a-f-]+/);
+  } finally {
+    await adminApi.post("/api/visits/sync", {
+      data: {
+        sentAt: now,
+        items: [
+          {
+            id: uuidv7(),
+            blockId: SEED_BLOCK,
+            unitNumber: "#31-301",
+            interestLevel: "low",
+            description: "",
+            clientCreatedAt: now,
+            updatedAt: now,
+          },
+        ],
+      },
+    });
+    await endActiveSession(adminApi);
+  }
 });
