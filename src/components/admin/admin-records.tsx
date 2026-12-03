@@ -708,7 +708,7 @@ function RecordRow({
       </td>
       <td
         role="cell"
-        className="hidden list-table:table-cell list-table:px-3 list-table:py-2 list-table:align-middle"
+        className="hidden list-table:table-cell list-table:min-w-32 list-table:px-3 list-table:py-2 list-table:align-middle"
       >
         <VisitByline visit={visit} />
       </td>

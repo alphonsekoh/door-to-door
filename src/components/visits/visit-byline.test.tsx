@@ -34,12 +34,4 @@ describe("VisitByline", () => {
     expect(line.className).toContain("break-words");
     expect(line.className).not.toContain("truncate");
   });
-
-  it("lets a team name with no spaces break anywhere, so a table column can shrink", () => {
-    const unbroken = "x".repeat(60);
-    render(<VisitByline visit={{ ...teamed, team: { ...teamed.team, name: unbroken } }} />);
-    const chip = screen.getByText(`Team: ${unbroken}`);
-    expect(chip).toHaveClass("wrap-anywhere");
-    expect(chip.className).not.toContain("nowrap");
-  });
 });

@@ -918,9 +918,53 @@ test.describe("the admin tables", () => {
 
     return {
       tag,
+      blockId: blockIds[0] ?? SEED_BLOCK,
       /* The last word at a door is what counts: a low visit takes it off the list. */
       cleanUp: async () => sync(() => "low", false),
     };
+  }
+
+  /* One record by a pair, with a long note: the longest cell the Records table
+     has to give room to, beside the team chip whose words must stay whole. */
+  const BEN = "00000000-0000-4000-8000-000000000003";
+  async function seedTeamNote(
+    member: APIRequestContext,
+    partner: APIRequestContext,
+    blockId: string,
+  ) {
+    const { session } = (await (await member.get("/api/sessions/active")).json()) as {
+      session: { id: string };
+    };
+    await partner.post(`/api/sessions/${session.id}/join`);
+    await member.post(`/api/sessions/${session.id}/join`);
+    expect(
+      (
+        await member.post(`/api/sessions/${session.id}/teams`, {
+          data: { name: "Sunrise", memberIds: [BEN] },
+        })
+      ).status(),
+    ).toBe(201);
+    const now = new Date().toISOString();
+    const note = "Spoke with the daughter at the gate; her mother was out at the market. ".repeat(
+      12,
+    );
+    const sent = await member.post("/api/visits/sync", {
+      data: {
+        sentAt: now,
+        items: [
+          {
+            id: uuidv7(),
+            blockId,
+            unitNumber: "#30-199",
+            interestLevel: "low",
+            description: note.trim(),
+            clientCreatedAt: now,
+            updatedAt: now,
+          },
+        ],
+      },
+    });
+    expect(sent.status()).toBe(200);
   }
 
   /* The block names of a table's rows, in order, from its Door buttons. */
@@ -1141,11 +1185,14 @@ test.describe("the admin tables", () => {
     test(`never scrolls sideways at 16 to 24px, ${label} @wide`, async ({
       adminPage: page,
       adminApi,
+      memberPage,
+      partnerPage,
     }, info) => {
       onlyOn(info, ["desktop-chromium", "tablet-webkit"]);
       onlyOn(info, scrollbar ? ["desktop-chromium"] : ["desktop-chromium", "tablet-webkit"]);
       const seeded = await seedAttention(adminApi, info, 30);
       try {
+        await seedTeamNote(memberPage.request, partnerPage.request, seeded.blockId);
         await page.setViewportSize(
           scrollbar || info.project.name === "tablet-webkit"
             ? scrollbar
@@ -1211,6 +1258,29 @@ test.describe("the admin tables", () => {
                 Math.max(0, ...lines),
                 `a date wraps in ${path} at ${String(size)}px`,
               ).toBeLessThanOrEqual(1);
+              /* A long note in the table must not squeeze the Member column
+                 until a team's name splits inside a word. */
+              if (path === "/admin/records") {
+                const chips = table.getByText("Team: Sunrise").filter({ visible: true });
+                await expect(chips).not.toHaveCount(0);
+                /* The words of "Team: " and of the name, in the text nodes React makes. */
+                const split = await chips.evaluateAll((found) =>
+                  found.flatMap((chip) =>
+                    [...chip.childNodes].flatMap((text) =>
+                      [...(text.textContent ?? "").matchAll(/\S+/g)]
+                        .filter((word) => {
+                          const range = document.createRange();
+                          range.setStart(text, word.index);
+                          range.setEnd(text, word.index + word[0].length);
+                          const tops = [...range.getClientRects()].map((r) => Math.round(r.top));
+                          return new Set(tops).size > 1;
+                        })
+                        .map((word) => word[0]),
+                    ),
+                  ),
+                );
+                expect(split, `a team name splits in ${path} at ${String(size)}px`).toEqual([]);
+              }
             }
           }
         }

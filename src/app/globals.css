@@ -532,12 +532,14 @@
 
 /*
  * The admin lists' tables (Needs a return visit, Records), which have six
- * columns: a table from lg once its box is 50rem wide. They need about 40 and
- * 46rem in the widest font measured (Verdana: 39.9rem for Needs a return
- * visit, 45.6rem for Records, at every size from 16 to 24px, a team chip
- * free to wrap anywhere; DejaVu Sans, the Linux one, matches it for the
- * Sessions table: 40.9rem in both), so 50rem leaves 4.4rem to spare. Under
- * that, 24px text on a 1024px screen included, the rows keep their cards.
+ * columns: a table from lg once its box is 50rem wide. With a long note in
+ * the session, Needs a return visit needs 39.9rem and Records 45.4rem in the
+ * default font and 48.3rem in Verdana, the widest face measured, the same at
+ * every size from 16 to 24px. So 50rem leaves 1.7rem to spare in the worst
+ * case. Records' Member cell has a minimum of 8rem, since a team chip may
+ * wrap anywhere (a long name must never widen the table) and would otherwise
+ * shrink to a letter or two when a long note takes the room. Under 50rem, 24px
+ * text on a 1024px screen included, the rows keep their cards.
  */
 @custom-variant list-table {
   @media (width >= 64rem) {
@@ -720,6 +722,18 @@
 @utility press-row-within {
   &:has(label:active, [data-row-action]:active) {
     background-color: var(--app-surface-muted);
+  }
+}
+
+/* A cell that dims with its row's link on a press (`group/row`), though it is
+   not tappable itself: the base layer's own dim, for a cell the link covers. */
+@utility press-dim-with-row {
+  transition-property: opacity;
+  transition-duration: var(--press-release);
+  transition-timing-function: var(--ease-out-soft);
+  .group\/row:has(a:active) & {
+    opacity: 0.6;
+    transition-duration: 0s;
   }
 }
 
