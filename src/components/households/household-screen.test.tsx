@@ -431,3 +431,94 @@ describe("HouseholdScreen", () => {
     expect(screen.queryByText("Mr Tan")).not.toBeInTheDocument();
   });
 });
+
+/* What the page's actions said takes focus when the button that opened the
+   sheet has gone (#300). A tap focuses no button, so only the sheet's own
+   return can do it. */
+describe("the page's notice takes focus as the sheet closes (#300)", () => {
+  const sendFrom = async (name: string, field: string, send: string) => {
+    const [header] = await screen.findAllByRole("button", { name });
+    if (header === undefined) throw new Error("expected the header action");
+    fireEvent.click(header);
+    const sheet = within(screen.getByRole("dialog"));
+    fireEvent.change(sheet.getByLabelText(field), { target: { value: "Call back" } });
+    const submit = sheet.getByRole("button", { name: send });
+    await waitFor(() => {
+      expect(submit).toBeEnabled();
+    });
+    fireEvent.click(submit);
+  };
+
+  it("takes a member's suggestion, once the button became the line that says it waits", async () => {
+    const mine: FollowUp = { ...owed, id: "s1", status: "suggested" };
+    serve((call) => (call === 1 ? history : { ...history, followUps: [mine] }));
+    render(<HouseholdScreen householdId="h1" />);
+    await sendFrom("Suggest a return visit", "Why should we go back?", "Send suggestion");
+
+    const line = await screen.findByText("Suggestion sent. An admin will review it.");
+    await waitFor(() => {
+      expect(line).toHaveFocus();
+    });
+    expect(line).toHaveAttribute("tabindex", "-1");
+    expect(line).toHaveAttribute("role", "status");
+    expect(screen.queryByRole("button", { name: "Suggest a return visit" })).toBeNull();
+  });
+
+  it("takes an admin's addition", async () => {
+    useRole.mockReturnValue({ userId: "admin", isAdmin: true });
+    serve((call) => (call === 1 ? history : { ...history, followUps: [owed] }));
+    render(<HouseholdScreen householdId="h1" />);
+    await sendFrom("Add to follow-up list", "What should the next visit do?", "Add to list");
+
+    const line = await screen.findByText("Added to the follow-up list.");
+    await waitFor(() => {
+      expect(line).toHaveFocus();
+    });
+  });
+
+  it("takes an admin's listing of a waiting suggestion", async () => {
+    useRole.mockReturnValue({ userId: "admin", isAdmin: true });
+    const waiting: FollowUp = {
+      ...owed,
+      id: "s7",
+      status: "suggested",
+      author: { id: "u2", name: "Ben Lim", image: null },
+    };
+    serve((call) => ({
+      ...history,
+      followUps: [call === 1 ? waiting : { ...waiting, status: "listed" }],
+    }));
+    render(<HouseholdScreen householdId="h1" />);
+    const [header] = await screen.findAllByRole("button", { name: "Add to follow-up list" });
+    if (header === undefined) throw new Error("expected the header action");
+    fireEvent.click(header);
+    const confirm = within(screen.getByRole("dialog")).getByRole("button", { name: "Add to list" });
+    await waitFor(() => {
+      expect(confirm).toBeEnabled();
+    });
+    fireEvent.click(confirm);
+
+    const line = await screen.findByText("Added to the follow-up list.");
+    await waitFor(() => {
+      expect(line).toHaveFocus();
+    });
+  });
+
+  it("clears an earlier notice as the button opens, so Cancel returns to the button", async () => {
+    useRole.mockReturnValue({ userId: "admin", isAdmin: true });
+    serve(() => history);
+    render(<HouseholdScreen householdId="h1" />);
+    await sendFrom("Add to follow-up list", "What should the next visit do?", "Add to list");
+    await screen.findByText("Added to the follow-up list.");
+
+    const [header] = screen.getAllByRole("button", { name: "Add to follow-up list" });
+    if (header === undefined) throw new Error("expected the header action");
+    header.focus();
+    fireEvent.click(header);
+    expect(screen.queryByText("Added to the follow-up list.")).not.toBeInTheDocument();
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => {
+      expect(header).toHaveFocus();
+    });
+  });
+});
