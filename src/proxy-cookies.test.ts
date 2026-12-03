@@ -1,6 +1,6 @@
 import { encode } from "next-auth/jwt";
 import { NextRequest } from "next/server";
-import type { NextFetchEvent } from "next/server";
+import { NextFetchEvent } from "next/dist/server/web/spec-extension/fetch-event";
 import { describe, expect, it, vi } from "vitest";
 
 /*
@@ -17,7 +17,15 @@ vi.mock("@/server/config", () => ({
 
 const { default: proxy } = await import("@/proxy");
 
-const event = {} as NextFetchEvent;
+function anEvent(): NextFetchEvent {
+  return new NextFetchEvent({
+    request: new NextRequest("http://127.0.0.1:3210/"),
+    page: "/",
+    context: undefined,
+  });
+}
+
+const event = anEvent();
 
 async function cookielessGet(path: string): Promise<Response> {
   const response = await proxy(new NextRequest(`http://127.0.0.1:3210${path}`), event);

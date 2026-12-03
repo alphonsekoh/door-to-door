@@ -1,6 +1,7 @@
 import { format } from "node:util";
 import { encode } from "next-auth/jwt";
-import { NextRequest, type NextFetchEvent } from "next/server";
+import { NextRequest } from "next/server";
+import { NextFetchEvent } from "next/dist/server/web/spec-extension/fetch-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetAuthLog } from "@/server/auth/auth-log";
 
@@ -69,7 +70,15 @@ async function visit(token: string): Promise<Response> {
   const request = new NextRequest("http://127.0.0.1:3210/history", {
     headers: { cookie: `${COOKIE}=${token}` },
   });
-  return proxy(request, {} as NextFetchEvent);
+  function anEvent(): NextFetchEvent {
+    return new NextFetchEvent({
+      request: new NextRequest("http://127.0.0.1:3210/"),
+      page: "/",
+      context: undefined,
+    });
+  }
+
+  return proxy(request, anEvent());
 }
 
 describe("a forged session cookie", () => {

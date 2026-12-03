@@ -1,6 +1,7 @@
 import NextAuth from "next-auth";
 import Credentials from "next-auth/providers/credentials";
-import { NextRequest, type NextFetchEvent } from "next/server";
+import { NextRequest } from "next/server";
+import { NextFetchEvent } from "next/dist/server/web/spec-extension/fetch-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { parseConfig, type AppConfig } from "@/lib/config";
 import { buildBaseAuthConfig } from "@/server/auth/base-config";
@@ -29,7 +30,15 @@ vi.mock("@/server/config", () => ({ getConfig: () => current }));
 
 const { default: proxy } = await import("@/proxy");
 
-const event = {} as NextFetchEvent;
+function anEvent(): NextFetchEvent {
+  return new NextFetchEvent({
+    request: new NextRequest("http://127.0.0.1:3210/"),
+    page: "/",
+    context: undefined,
+  });
+}
+
+const event = anEvent();
 
 /* name=value from each Set-Cookie, as a browser would send them back. */
 const cookieHeader = (cookies: string[]) =>

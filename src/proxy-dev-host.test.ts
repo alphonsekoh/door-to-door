@@ -1,4 +1,5 @@
-import { NextRequest, type NextFetchEvent } from "next/server";
+import { NextRequest } from "next/server";
+import { NextFetchEvent } from "next/dist/server/web/spec-extension/fetch-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseConfig } from "@/lib/config";
 
@@ -14,7 +15,15 @@ vi.mock("@/server/config", () => ({ getConfig }));
 
 const { default: proxy } = await import("@/proxy");
 
-const event = {} as NextFetchEvent;
+function anEvent(): NextFetchEvent {
+  return new NextFetchEvent({
+    request: new NextRequest("http://127.0.0.1:3210/"),
+    page: "/",
+    context: undefined,
+  });
+}
+
+const event = anEvent();
 
 /* The URL is the bind address, as next dev builds it; Host is what the browser asked for. */
 async function send(
