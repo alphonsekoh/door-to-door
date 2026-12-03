@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { LeftLine, withLeftLine } from "@/components/ui/left-line";
 import { ConfirmDialog, SheetPresence } from "@/components/ui/sheet";
 import type { User, UserList } from "@/generated/types.gen";
 import { ApiRequestError, apiFetch } from "@/lib/api-client";
 import { failureLine } from "@/lib/failure-line";
 import { formatDay } from "@/lib/history/dates";
-import { usePressFocus } from "@/lib/hooks/use-press-focus";
+import { useLeftRow } from "@/lib/hooks/use-left-row";
 import { approvalCount } from "@/lib/session/approval-count";
 
 const PAGE_SIZE = 100;
@@ -28,6 +29,12 @@ const COPY = {
     heading: "Not approved",
     failed: "Could not check who wasn't approved.",
   },
+} as const;
+
+const DONE = {
+  approve: "Approved. They can use the app now.",
+  reject: "Rejected. They are under Not approved.",
+  unblock: "Unblocked. They are waiting for approval.",
 } as const;
 
 const named = (user: User) => user.name ?? "No name given";
@@ -56,10 +63,12 @@ export function ApprovalRequests({
   const headingId = useId();
   const [state, setState] = useState<State>({ status: "loading" });
   const [busy, setBusy] = useState(false);
-  const [rejecting, setRejecting] = useState<User | null>(null);
+  const [rejecting, setRejecting] = useState<{ user: User; at: number } | null>(null);
   const [failure, setFailure] = useState<{ at: string; message: string } | null>(null);
   const failureBlock = useRef<HTMLDivElement>(null);
-  const { notePress, giveBack } = usePressFocus();
+  /* A person who leaves this list is replaced by what was done (D-300-2). */
+  const left = useLeftRow();
+  const { notePress, giveBack } = left;
   /* Only the latest read is drawn: a change reloads while an earlier read
      may still be out. */
   const reads = useRef(0);
@@ -93,11 +102,16 @@ export function ApprovalRequests({
     if (failure !== null) failureBlock.current?.scrollIntoView({ block: "nearest" });
   }, [failure]);
 
-  async function act(user: User, action: "approve" | "reject" | "unblock"): Promise<void> {
+  async function act(
+    user: User,
+    action: "approve" | "reject" | "unblock",
+    at: number,
+  ): Promise<void> {
     setFailure(null);
     setBusy(true);
     try {
       await apiFetch(`/users/${user.id}/${action}`, { method: "POST" });
+      left.leave({ list: approval, id: user.id, at }, DONE[action]);
       setRejecting(null);
       await load();
       onChanged(action === "approve" ? "approved" : action === "reject" ? "rejected" : "unblocked");
@@ -124,7 +138,12 @@ export function ApprovalRequests({
   /* A refusal about someone no longer listed is said at the top instead,
      rather than going with their row. */
   const orphaned = failure !== null && !state.users.some((user) => user.id === failure.at);
-  if (state.users.length === 0 && !orphaned) return null;
+  const gone = left.placed(
+    approval,
+    state.users.map((user) => user.id),
+  );
+  /* The section that empties stays while its sentence shows. */
+  if (state.users.length === 0 && !orphaned && gone === null) return null;
 
   const failureLineFor = (at: string | null) =>
     failure !== null && (at === null ? orphaned : failure.at === at) ? (
@@ -145,77 +164,88 @@ export function ApprovalRequests({
       ) : null}
 
       <ul className="space-y-2">
-        {state.users.map((user) => {
-          const failed = failure?.at === user.id;
-          return (
-            <li key={user.id} className="rounded-xl border border-border bg-surface p-4">
-              {/* Wrapped, never cut: the end of a long address is its
+        {withLeftLine(
+          state.users,
+          gone,
+          (user) => user.id,
+          (user, index) => {
+            const failed = failure?.at === user.id;
+            return (
+              <li className="rounded-xl border border-border bg-surface p-4">
+                {/* Wrapped, never cut: the end of a long address is its
                   domain, what tells a gmail.com account from a Workspace
                   one, and cut short two requests read the same. */}
-              {/* To their page, where an admin can erase the account: a request
+                {/* To their page, where an admin can erase the account: a request
                   left unanswered is erased after 12 months, or on request. */}
-              <Link
-                href={`/admin/team/${user.id}`}
-                className="block text-body font-semibold break-words btn-text"
-              >
-                {named(user)}
-              </Link>
-              <span className="block text-caption break-words text-foreground-muted">
-                {user.email}
-              </span>
-              <p className="mt-1 text-caption text-foreground-muted">
-                Asked {formatDay(user.createdAt)}
-              </p>
+                <Link
+                  href={`/admin/team/${user.id}`}
+                  className="block text-body font-semibold break-words btn-text"
+                >
+                  {named(user)}
+                </Link>
+                <span className="block text-caption break-words text-foreground-muted">
+                  {user.email}
+                </span>
+                <p className="mt-1 text-caption text-foreground-muted">
+                  Asked {formatDay(user.createdAt)}
+                </p>
 
-              <div ref={failed ? failureBlock : null} className="mt-3 scroll-clear-nav space-y-3">
-                {failureLineFor(user.id)}
-                <div className="flex flex-wrap gap-2">
-                  {approval === "pending" ? (
-                    <>
+                <div ref={failed ? failureBlock : null} className="mt-3 scroll-clear-nav space-y-3">
+                  {failureLineFor(user.id)}
+                  <div className="flex flex-wrap gap-2">
+                    {approval === "pending" ? (
+                      <>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          aria-label={`Approve ${called(user)}`}
+                          onClick={() => {
+                            notePress();
+                            left.clear();
+                            void act(user, "approve", index);
+                          }}
+                          className="min-h-11 min-w-fit flex-1 btn-primary rounded-lg px-3 text-body font-medium"
+                        >
+                          Approve
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          aria-label={`Reject ${called(user)}`}
+                          onClick={() => {
+                            notePress();
+                            left.clear();
+                            setRejecting({ user, at: index });
+                          }}
+                          className="min-h-11 min-w-fit flex-1 btn-secondary rounded-lg px-3 text-body font-medium"
+                        >
+                          Reject
+                        </button>
+                      </>
+                    ) : (
                       <button
                         type="button"
                         disabled={busy}
-                        aria-label={`Approve ${called(user)}`}
+                        aria-label={`Unblock ${called(user)}`}
                         onClick={() => {
                           notePress();
-                          void act(user, "approve");
-                        }}
-                        className="min-h-11 min-w-fit flex-1 btn-primary rounded-lg px-3 text-body font-medium"
-                      >
-                        Approve
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        aria-label={`Reject ${called(user)}`}
-                        onClick={() => {
-                          notePress();
-                          setRejecting(user);
+                          left.clear();
+                          void act(user, "unblock", index);
                         }}
                         className="min-h-11 min-w-fit flex-1 btn-secondary rounded-lg px-3 text-body font-medium"
                       >
-                        Reject
+                        Unblock
                       </button>
-                    </>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      aria-label={`Unblock ${called(user)}`}
-                      onClick={() => {
-                        notePress();
-                        void act(user, "unblock");
-                      }}
-                      className="min-h-11 min-w-fit flex-1 btn-secondary rounded-lg px-3 text-body font-medium"
-                    >
-                      Unblock
-                    </button>
-                  )}
+                    )}
+                  </div>
                 </div>
-              </div>
-            </li>
-          );
-        })}
+              </li>
+            );
+          },
+          (at) => (
+            <LeftLine rows={left} left={at} />
+          ),
+        )}
       </ul>
 
       {state.total > state.users.length ? (
@@ -227,11 +257,11 @@ export function ApprovalRequests({
       <SheetPresence>
         {rejecting === null ? null : (
           <ConfirmDialog
-            title={`Reject ${called(rejecting)}?`}
+            title={`Reject ${called(rejecting.user)}?`}
             detail="They won't be able to use the app or ask again. You can unblock them under Not approved."
             confirmLabel="Reject"
             busy={busy}
-            onConfirm={() => void act(rejecting, "reject")}
+            onConfirm={() => void act(rejecting.user, "reject", rejecting.at)}
             onCancel={() => {
               setRejecting(null);
             }}

@@ -21,29 +21,36 @@ import { type RefObject, useCallback, useLayoutEffect, useRef, useState } from "
  * the optional `fallback` takes focus instead, then is brought into view
  * with `nearest` (D-233-4): it took the place of what left.
  *
+ * `{ scroll: false }` leaves the fallback where it is: an end line replaces
+ * the button that read the rows now above it, and a scroll would carry the
+ * member past them (D-300-8).
+ *
  * Without a scroll for a kept button, ahead of the refusal's own scroll into
  * view (D-208-4): call this above the layout effect that does it.
  */
 export function usePressFocus(): {
   notePress: () => void;
-  giveBack: (fallback?: RefObject<HTMLElement | null>) => void;
+  giveBack: (fallback?: RefObject<HTMLElement | null>, options?: { scroll?: boolean }) => void;
 } {
   const pressed = useRef<HTMLButtonElement | null>(null);
   const fallbackRef = useRef<RefObject<HTMLElement | null> | null>(null);
+  const scrollRef = useRef(true);
   /* A count, not a value: an outcome can repeat with nothing else changed. */
   const [outcomes, setOutcomes] = useState(0);
 
   useLayoutEffect(() => {
     const button = pressed.current;
     const fallback = fallbackRef.current?.current ?? null;
+    const scroll = scrollRef.current;
     pressed.current = null;
     fallbackRef.current = null;
+    scrollRef.current = true;
     if (button === null || document.activeElement !== document.body) return;
     if (button.isConnected && !button.disabled) {
       button.focus({ preventScroll: true });
     } else if (fallback?.isConnected) {
       fallback.focus({ preventScroll: true });
-      fallback.scrollIntoView({ block: "nearest" });
+      if (scroll) fallback.scrollIntoView({ block: "nearest" });
     }
   }, [outcomes]);
 
@@ -51,10 +58,14 @@ export function usePressFocus(): {
     const focused = document.activeElement;
     pressed.current = focused instanceof HTMLButtonElement ? focused : null;
   }, []);
-  const giveBack = useCallback((fallback?: RefObject<HTMLElement | null>) => {
-    fallbackRef.current = fallback ?? null;
-    setOutcomes((count) => count + 1);
-  }, []);
+  const giveBack = useCallback(
+    (fallback?: RefObject<HTMLElement | null>, { scroll = true }: { scroll?: boolean } = {}) => {
+      fallbackRef.current = fallback ?? null;
+      scrollRef.current = scroll;
+      setOutcomes((count) => count + 1);
+    },
+    [],
+  );
 
   return { notePress, giveBack };
 }

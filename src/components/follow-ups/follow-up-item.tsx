@@ -6,6 +6,7 @@ import { PromoteSheet } from "@/components/follow-ups/promote-sheet";
 import { RemoveFollowUpSheet } from "@/components/follow-ups/remove-follow-up-sheet";
 import type { ActiveSession, FollowUp } from "@/generated/types.gen";
 import { ApiRequestError, apiFetch } from "@/lib/api-client";
+import { MARKED_DONE, REOPENED, removedWords } from "@/lib/follow-ups/left-words";
 import { followUpRights, marksDoneOnSave, waitingCaption } from "@/lib/follow-ups/rights";
 import {
   FOLLOW_UP_OFFLINE_NOTE,
@@ -49,6 +50,8 @@ export function FollowUpItem({
   onSessionList = false,
   showUnit = false,
   onChanged,
+  onDone,
+  onPress,
   onEdit,
   onPromoted,
 }: {
@@ -63,6 +66,12 @@ export function FollowUpItem({
   onSessionList?: boolean;
   showUnit?: boolean;
   onChanged?: () => void;
+  /* Beside `onChanged`, once a change succeeded: what takes this note's
+     place if the list drops it (D-300-2). */
+  onDone?: (words: string) => void;
+  /* As a change starts or its sheet opens, before anything is disabled: the
+     list notes the button that has focus (D-300-5). */
+  onPress?: () => void;
   onEdit?: (note: FollowUp) => void;
   /* What to say once a suggestion is on the list, and maybe in a session. */
   onPromoted?: (message: string) => void;
@@ -112,6 +121,8 @@ export function FollowUpItem({
         atDoor={atDoor}
         onSessionList={onSessionList}
         onChanged={onChanged}
+        onDone={onDone}
+        onPress={onPress}
         onEdit={onEdit}
         onPromoted={onPromoted}
       />
@@ -125,6 +136,8 @@ function FollowUpControls({
   atDoor,
   onSessionList,
   onChanged,
+  onDone,
+  onPress,
   onEdit,
   onPromoted,
 }: {
@@ -133,6 +146,8 @@ function FollowUpControls({
   atDoor: boolean;
   onSessionList: boolean;
   onChanged: (() => void) | undefined;
+  onDone: ((words: string) => void) | undefined;
+  onPress: (() => void) | undefined;
   onEdit: ((note: FollowUp) => void) | undefined;
   onPromoted: ((message: string) => void) | undefined;
 }) {
@@ -151,11 +166,13 @@ function FollowUpControls({
   async function change(body: { done: boolean }): Promise<void> {
     if (sending.current) return;
     notePress();
+    onPress?.();
     sending.current = true;
     setBusy(true);
     setFailure(null);
     try {
       await apiFetch(`/follow-ups/${note.id}`, { method: "PATCH", body: JSON.stringify(body) });
+      onDone?.(body.done ? MARKED_DONE : REOPENED);
       onChanged?.();
     } catch (error) {
       setFailure(describeFollowUpFailure(error, body.done ? "save" : "reopen"));
@@ -198,6 +215,7 @@ function FollowUpControls({
               type="button"
               disabled={busy || !online}
               onClick={() => {
+                onPress?.();
                 setPromoting(true);
               }}
               className="min-h-11 btn-primary rounded-lg px-4 text-body font-medium"
@@ -233,6 +251,7 @@ function FollowUpControls({
               type="button"
               disabled={busy || !online}
               onClick={() => {
+                onPress?.();
                 setRemoving(true);
               }}
               className="min-h-11 rounded-lg px-4 text-body font-medium text-danger disabled:opacity-60"
@@ -287,6 +306,7 @@ function FollowUpControls({
             }}
             onRemoved={() => {
               setRemoving(false);
+              onDone?.(removedWords(removeLabel));
               onChanged?.();
             }}
           />

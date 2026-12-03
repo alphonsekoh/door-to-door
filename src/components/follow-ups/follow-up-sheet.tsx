@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { type RefObject, useRef, useState } from "react";
 import { AlsoAddRow, useAlsoAdd } from "@/components/follow-ups/also-add";
 import type { FollowUp } from "@/generated/types.gen";
 import { apiFetch } from "@/lib/api-client";
@@ -113,10 +113,13 @@ export function FollowUpSheet({
   mode,
   onClose,
   onSaved,
+  returnFocus,
 }: {
   mode: FollowUpSheetMode;
   onClose: () => void;
   onSaved: (message: string) => void;
+  /* Where focus goes on close once what opened it has gone (D-300-6). */
+  returnFocus?: RefObject<HTMLElement | null> | undefined;
 }) {
   const online = useOnline();
   const { isAdmin } = useRole();
@@ -250,6 +253,7 @@ export function FollowUpSheet({
     <>
       <Sheet
         label={`${copy.title}, ${unit}`}
+        returnFocus={returnFocus}
         title={
           <>
             <WholeWords text={copy.title} />

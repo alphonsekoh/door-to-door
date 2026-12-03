@@ -63,6 +63,10 @@ export function OutingTeam({ sessionId, tick }: { sessionId: string; tick: numbe
   const { notePress, giveBack } = usePressFocus();
   /* Join becomes this sentence, which takes its focus (D-233-6). */
   const joinedLine = useRef<HTMLParagraphElement>(null);
+  /* Leave and Pair up go as their outcome is drawn: the sheet or confirm that
+     opened from them names these as where focus goes (D-300-6, D-300-7). */
+  const teamLine = useRef<HTMLParagraphElement>(null);
+  const noTeamLine = useRef<HTMLParagraphElement>(null);
 
   const load = useCallback(async () => {
     const mine = ++generation.current;
@@ -225,7 +229,13 @@ export function OutingTeam({ sessionId, tick }: { sessionId: string; tick: numbe
       {team ? (
         <div className="space-y-2">
           <p className="text-caption font-medium text-foreground-muted uppercase">Your team</p>
-          <p className="text-title font-semibold break-words">{team.name}</p>
+          <p
+            ref={teamLine}
+            tabIndex={-1}
+            className="scroll-clear-nav text-title font-semibold break-words"
+          >
+            {team.name}
+          </p>
           <ul className="flex flex-wrap gap-2">
             {team.members.map((member) => (
               <li
@@ -273,7 +283,13 @@ export function OutingTeam({ sessionId, tick }: { sessionId: string; tick: numbe
         </div>
       ) : (
         <div className="space-y-2">
-          <p className="text-body text-foreground-muted">You are not on a team yet.</p>
+          <p
+            ref={noTeamLine}
+            tabIndex={-1}
+            className="scroll-clear-nav text-body text-foreground-muted"
+          >
+            You are not on a team yet.
+          </p>
           <button
             type="button"
             disabled={busy || !canChange}
@@ -314,6 +330,7 @@ export function OutingTeam({ sessionId, tick }: { sessionId: string; tick: numbe
             initialName={team?.name ?? ""}
             candidates={candidates}
             canChange={canChange}
+            returnFocus={sheet.mode === "create" ? teamLine : undefined}
             onSubmit={(value) => submit(sheet, value)}
             onClose={() => {
               setSheet(null);
@@ -330,6 +347,7 @@ export function OutingTeam({ sessionId, tick }: { sessionId: string; tick: numbe
             detail="Your teammates keep access to what you recorded. You lose access to theirs."
             confirmLabel="Leave team"
             busy={busy}
+            returnFocus={noTeamLine}
             onConfirm={() => void leave(team.id)}
             onCancel={() => {
               setLeaving(false);

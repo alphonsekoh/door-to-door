@@ -313,6 +313,9 @@ export function RecordVisitForm({
      as no other control takes its place (D-233-6). */
   const undoFocus = usePressFocus();
   const markedWords = useRef<HTMLSpanElement>(null);
+  /* The line's words, once the offer's outcome is in them: the offer has gone
+     by then, so they take focus as its sheet closes (D-300-6, D-300-7). */
+  const notedWords = useRef<HTMLSpanElement>(null);
   const savedId = saved?.visitId ?? null;
   const live = useLive();
   /* The newest handler, so the read below is not started again when it changes. */
@@ -686,6 +689,7 @@ export function RecordVisitForm({
     current.action.kind === "promote" ? (
       <PromoteButton
         suggestion={current.action.suggestion}
+        returnFocus={notedWords}
         onPromoted={(message) => {
           setSaved({ ...current, noted: message });
           setReloadKey((key) => key + 1);
@@ -749,7 +753,13 @@ export function RecordVisitForm({
             data-hold={heldWords(saved.unitNumber)}
             className={`${offer === null ? "hold-text" : "hold-text-narrow"} break-words`}
           >
-            <span>{status}</span>
+            <span
+              ref={saved.noted === null ? undefined : notedWords}
+              tabIndex={saved.noted === null ? undefined : -1}
+              className={saved.noted === null ? undefined : "scroll-clear-chrome"}
+            >
+              {status}
+            </span>
           </span>
           {/* Where the offer and the words cannot share a row, it has its
                 own from the save on, held at the offer's height until the
@@ -978,6 +988,7 @@ export function RecordVisitForm({
               visitId: saved.visitId,
               unitNumber: saved.unitNumber,
             }}
+            returnFocus={notedWords}
             onClose={() => {
               setNoting(false);
             }}

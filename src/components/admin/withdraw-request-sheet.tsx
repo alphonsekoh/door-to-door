@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState } from "react";
+import { type RefObject, useId, useRef, useState } from "react";
 import { Sheet, SheetActions } from "@/components/ui/sheet";
 import type { ErasureRequest, ErasureWithdrawReason } from "@/generated/types.gen";
 import { ApiRequestError, apiFetch } from "@/lib/api-client";
@@ -23,12 +23,16 @@ export function WithdrawRequestSheet({
   onClose,
   onDone,
   onConflict,
+  returnFocus,
 }: {
   request: ErasureRequest;
   subject: string;
   onClose: () => void;
   onDone: () => void;
-  onConflict: () => void;
+  /* Told what the 409 said, for the row's place. */
+  onConflict: (message: string) => void;
+  /* Where Cancel goes once the request's row has left (D-300-11). */
+  returnFocus?: RefObject<HTMLElement | null> | undefined;
 }) {
   const [reason, setReason] = useState<ErasureWithdrawReason | null>(null);
   const [busy, setBusy] = useState(false);
@@ -51,9 +55,10 @@ export function WithdrawRequestSheet({
       });
       onDone();
     } catch (error) {
-      setFailure(failureLine(error, NO_ANSWER));
+      const message = failureLine(error, NO_ANSWER);
+      setFailure(message);
       giveBack();
-      if (error instanceof ApiRequestError && error.status === 409) onConflict();
+      if (error instanceof ApiRequestError && error.status === 409) onConflict(message);
     } finally {
       sending.current = false;
       setBusy(false);
@@ -64,6 +69,7 @@ export function WithdrawRequestSheet({
     <Sheet
       label={`Withdraw the request for ${subject}`}
       title="Withdraw this request?"
+      returnFocus={returnFocus}
       onClose={onClose}
     >
       <p className="mt-2 text-body font-medium">{subject}</p>

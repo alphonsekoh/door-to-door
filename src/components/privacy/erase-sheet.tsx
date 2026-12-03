@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState } from "react";
+import { type RefObject, useId, useRef, useState } from "react";
 import { Sheet, SheetActions } from "@/components/ui/sheet";
 import type { ErasureRequest } from "@/generated/types.gen";
 import { apiFetch } from "@/lib/api-client";
@@ -51,11 +51,14 @@ export function EraseSheet({
   mode,
   onClose,
   onDone,
+  returnFocus,
 }: {
   subject: EraseSubject;
   mode: EraseMode;
   onClose: () => void;
   onDone: (message: string) => void;
+  /* Where focus goes on close once what opened it has gone (D-300-6). */
+  returnFocus?: RefObject<HTMLElement | null> | undefined;
 }) {
   const [today] = useState(() => new Date());
   const [day, setDay] = useState(() => dayInput(today));
@@ -103,7 +106,12 @@ export function EraseSheet({
   }
 
   return (
-    <Sheet label={`${copy.title}, ${subject.label}`} title={copy.title} onClose={onClose}>
+    <Sheet
+      label={`${copy.title}, ${subject.label}`}
+      title={copy.title}
+      returnFocus={returnFocus}
+      onClose={onClose}
+    >
       <p className="mt-2 text-body font-medium">{subject.label}</p>
       <p className="mt-2 text-body text-foreground-muted">{copy.says}</p>
       {erasing && subject.kind === "household" ? (
