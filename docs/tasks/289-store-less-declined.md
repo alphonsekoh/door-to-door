@@ -104,7 +104,7 @@ from that. Owner rulings of 2026-12-01 and 2026-12-02 (Q1 to Q4) are marked _(ow
     validates with zod once a declined visit is in it (the thread, revisits, the stored
     local copy so the offline shell has nothing, a sync response), until the member takes
     the update prompt (D-32-6). The page fails as a full-screen "This page couldn't load"
-    with no update prompt (verifier F1); #297 tracks an error boundary and tolerant reads.
+    with no update prompt (verifier F1); #297 tracks an error boundary and tolerant reads. _Partly closed by #297 (D-297-1, D-297-5) for values added after it, on phones that have it._
     Mitigation for the owner: release when no session is running, and members open the app
     and tap Update first. Not taken: shipping the enum and labels one promotion before the
     picker offers Declined (owner's call).

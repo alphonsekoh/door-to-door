@@ -21,7 +21,7 @@ Owner decisions are marked **(owner)**.
   `copy`, key `current`), opened per operation and never the queue's `door-to-door`.**
   _Why:_ clearing it then cannot touch queued records (D-33-1), the queue needs no
   version bump that an older tab would block, and the worker opens neither (D-32-5).
-- **D-77-3 · Copy contents (owner, option A).** The member's id and name, the outing,
+- **D-77-3 · Copy contents (owner, option A).** _Refined by D-297-5: a copy holding an unknown interest level or religion is kept, not deleted as invalid._ The member's id and name, the outing,
   and per opened block the `Block` plus the full `HouseholdSummary[]` as the online block
   screen got them (name, contact, religion, latest visit with notes, follow-up count).
   Checked with the generated Zod on read; anything invalid is deleted. _Why:_ the shell
