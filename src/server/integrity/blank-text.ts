@@ -1,5 +1,5 @@
 import { type AnyColumn, asc, eq, inArray, or, sql } from "drizzle-orm";
-import type { DbOrTx } from "@/db/client";
+import type { Database, DbOrTx } from "@/db/client";
 import type { FollowUpStatus } from "@/db/schema";
 import { blocks, followUps, households, users, visits } from "@/db/schema";
 
@@ -209,7 +209,9 @@ export function formatBlankReport(found: BlankText): { lines: string[]; exitCode
 }
 
 /* Read only, so the check cannot change anything even by mistake. */
-export async function runBlankTextCheck(db: DbOrTx): Promise<{ lines: string[]; exitCode: 0 | 1 }> {
+export async function runBlankTextCheck(
+  db: Database,
+): Promise<{ lines: string[]; exitCode: 0 | 1 }> {
   const found = await db.transaction((tx) => findBlankText(tx), { accessMode: "read only" });
   return formatBlankReport(found);
 }

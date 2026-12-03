@@ -1,6 +1,5 @@
 import { drizzle } from "drizzle-orm/node-postgres";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Database } from "@/db/client";
 import * as schema from "@/db/schema";
 import { createTestPool, truncateAll } from "@/db/testing";
 import type { Clock } from "@/lib/clock";
@@ -17,7 +16,7 @@ import { syncVisits } from "@/server/visits/sync";
  */
 
 const pool = createTestPool();
-const db = drizzle(pool, { schema }) as unknown as Database;
+const db = drizzle(pool, { schema });
 const watcher = createTestPool();
 
 const ADMIN = "28928901-0000-4000-8000-000000000001";

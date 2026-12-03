@@ -1,10 +1,10 @@
 import NextAuth from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import { NextRequest } from "next/server";
-import { NextFetchEvent } from "next/dist/server/web/spec-extension/fetch-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { parseConfig, type AppConfig } from "@/lib/config";
 import { buildBaseAuthConfig } from "@/server/auth/base-config";
+import { anEvent } from "../test/fetch-event";
 
 /*
  * A sign-in over an http request URL, as the app sees one behind a TLS proxy
@@ -29,14 +29,6 @@ let current: AppConfig & { authSecret: string } = settingsFrom(MINIMAL);
 vi.mock("@/server/config", () => ({ getConfig: () => current }));
 
 const { default: proxy } = await import("@/proxy");
-
-function anEvent(): NextFetchEvent {
-  return new NextFetchEvent({
-    request: new NextRequest("http://127.0.0.1:3210/"),
-    page: "/",
-    context: undefined,
-  });
-}
 
 const event = anEvent();
 

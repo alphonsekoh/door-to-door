@@ -1,6 +1,6 @@
 import { drizzle } from "drizzle-orm/node-postgres";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getPool, resetDatabase, type Database } from "@/db/client";
+import { getPool, resetDatabase } from "@/db/client";
 import * as schema from "@/db/schema";
 import { createTestPool, signedInAs, truncateAll } from "@/db/testing";
 import { zGetActiveSessionResponse } from "@/generated/zod.gen";
@@ -28,7 +28,7 @@ const { GET: activeSession } = await import("@/app/api/sessions/active/route");
  */
 
 const pool = createTestPool();
-const db = drizzle(pool, { schema }) as unknown as Database;
+const db = drizzle(pool, { schema });
 const trips = trackRoundTrips(pool);
 
 const ADMIN = "25225225-0000-4000-8000-000000000001";

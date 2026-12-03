@@ -1,6 +1,6 @@
 import { drizzle } from "drizzle-orm/node-postgres";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { resetDatabase, type Database } from "@/db/client";
+import { resetDatabase } from "@/db/client";
 import * as schema from "@/db/schema";
 import { createTestPool, signedInAs, truncateAll } from "@/db/testing";
 import {
@@ -28,7 +28,7 @@ let queryCount = 0;
 const db = drizzle(pool, {
   schema,
   logger: { logQuery: () => void (queryCount += 1) },
-}) as unknown as Database;
+});
 
 const ADMIN = "12612612-0000-4000-8000-000000000001";
 const ALICE = "12612612-0000-4000-8000-000000000002";

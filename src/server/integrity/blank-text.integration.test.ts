@@ -209,8 +209,9 @@ describe("findBlankText on a database from before the constraints", () => {
         ],
       });
 
-      // Nested, so its transaction is a savepoint inside this one.
-      const report = await runBlankTextCheck(tx);
+      // runBlankTextCheck owns its transaction, so a test's own can't be passed to it;
+      // the real-connection test below covers that wrapper.
+      const report = formatBlankReport(await findBlankText(tx));
       expect(report.exitCode).toBe(1);
       const printed = report.lines.join("\n");
       for (const id of [EMPTY_UNIT, SPACE_UNIT, EMPTY_NOTE, REMOVED_NOTE, NAMELESS, STREETLESS]) {

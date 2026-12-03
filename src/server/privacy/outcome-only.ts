@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray, isNotNull, isNull, notInArray, or, sql } from "drizzle-orm";
-import type { DbOrTx } from "@/db/client";
+import type { Database, DbOrTx } from "@/db/client";
 import { households, visits } from "@/db/schema";
 import { OUTCOME_ONLY } from "@/lib/visits/outcome-only";
 
@@ -38,7 +38,7 @@ export function visitDates(db: DbOrTx) {
  * none was one where someone talked with us, re-read under its lock.
  */
 export async function clearOutcomeOnly(
-  db: DbOrTx,
+  db: Database,
   now: Date,
   limit: number,
 ): Promise<{ notes: number; households: number; more: boolean }> {

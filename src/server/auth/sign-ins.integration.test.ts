@@ -1,7 +1,6 @@
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Database } from "@/db/client";
 import * as schema from "@/db/schema";
 import { createTestPool, truncateAll } from "@/db/testing";
 import { requireTestDatabaseUrl } from "@/db/test-env";
@@ -19,7 +18,7 @@ import { updateUser } from "@/server/users/service";
 
 const pool = createTestPool();
 const controller = new Pool({ connectionString: requireTestDatabaseUrl(), max: 2 });
-const db = drizzle(pool, { schema }) as unknown as Database;
+const db = drizzle(pool, { schema });
 
 const ADMIN = "5151d000-0000-4000-8000-000000000001";
 const ALICE = "5151d000-0000-4000-8000-000000000002";

@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
-import { NextFetchEvent } from "next/dist/server/web/spec-extension/fetch-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseConfig } from "@/lib/config";
+import { anEvent } from "../test/fetch-event";
 
 /*
  * Under next dev the proxy answers only requests addressed to this machine
@@ -14,14 +14,6 @@ const { getConfig } = vi.hoisted(() => ({ getConfig: vi.fn() }));
 vi.mock("@/server/config", () => ({ getConfig }));
 
 const { default: proxy } = await import("@/proxy");
-
-function anEvent(): NextFetchEvent {
-  return new NextFetchEvent({
-    request: new NextRequest("http://127.0.0.1:3210/"),
-    page: "/",
-    context: undefined,
-  });
-}
 
 const event = anEvent();
 
