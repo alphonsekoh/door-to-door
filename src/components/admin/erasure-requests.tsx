@@ -77,8 +77,9 @@ function retentionLine(list: ErasureRequestList): string {
 /*
  * Requests to erase data (#279): waiting, oldest first, each with the date it
  * must be carried out by, and the erased and withdrawn ones for the record
- * (#282). Erasing asks first, since it cannot be undone; withdrawing asks why. A footer says when the retention job last
- * ran, or warns that it never has, so a job that was never set up shows.
+ * (#282). Erasing asks first, since it cannot be undone; withdrawing asks
+ * why. A footer says when the retention job last ran, or warns that it never
+ * has, so a job that was never set up shows.
  */
 export function ErasureRequests() {
   const [tab, setTab] = useState<Tab>("open");
@@ -86,7 +87,8 @@ export function ErasureRequests() {
   const [now] = useState(() => new Date());
   const [erasing, setErasing] = useState<ErasureRequest | null>(null);
   const [withdrawing, setWithdrawing] = useState<ErasureRequest | null>(null);
-  const [withdrawn, setWithdrawn] = useState(false);
+  /* A count, so a second withdrawal changes the keyed region and is announced again. */
+  const [withdrawn, setWithdrawn] = useState(0);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<{ at: string; message: string } | null>(null);
   const failureBlock = useRef<HTMLDivElement>(null);
@@ -125,6 +127,7 @@ export function ErasureRequests() {
   }, [failure]);
 
   async function erase(request: ErasureRequest): Promise<void> {
+    setWithdrawn(0);
     setFailure(null);
     setBusy(true);
     try {
@@ -156,7 +159,7 @@ export function ErasureRequests() {
             onClick={() => {
               if (tab !== id) {
                 setState({ status: "loading" });
-                setWithdrawn(false);
+                setWithdrawn(0);
                 setTab(id);
               }
             }}
@@ -167,8 +170,8 @@ export function ErasureRequests() {
         ))}
       </div>
 
-      {withdrawn ? (
-        <p role="status" className="notice-info">
+      {withdrawn > 0 ? (
+        <p key={withdrawn} role="status" className="notice-info">
           Withdrawn. Nothing was erased.
         </p>
       ) : null}
@@ -228,6 +231,7 @@ export function ErasureRequests() {
                       aria-label={`Erase ${called(request)}`}
                       onClick={() => {
                         notePress();
+                        setWithdrawn(0);
                         setErasing(request);
                       }}
                       className="min-h-11 w-full btn-danger-outline rounded-lg px-3 text-body font-medium"
@@ -240,6 +244,7 @@ export function ErasureRequests() {
                       aria-label={`Withdraw the request for ${called(request)}`}
                       onClick={() => {
                         notePress();
+                        setWithdrawn(0);
                         setWithdrawing(request);
                       }}
                       className="min-h-11 w-full btn-secondary rounded-lg px-3 text-body font-medium"
@@ -273,7 +278,7 @@ export function ErasureRequests() {
             }}
             onDone={() => {
               setWithdrawing(null);
-              setWithdrawn(true);
+              setWithdrawn((count) => count + 1);
               void load(tab);
             }}
             onConflict={() => void load(tab)}

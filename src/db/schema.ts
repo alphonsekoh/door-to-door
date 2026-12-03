@@ -39,6 +39,7 @@ export const erasureWithdrawReasonEnum = pgEnum("erasure_withdraw_reason", [
   "mistake",
   "changed_mind",
 ]);
+
 export const sessionStatusEnum = pgEnum("session_status", ["draft", "active", "ended"]);
 
 export const sessionKindEnum = pgEnum("session_kind", ["regular", "follow_up"]);
@@ -537,7 +538,8 @@ export const erasureRequests = pgTable(
       "erasure_requests_one_outcome_check",
       sql`${table.erasedAt} IS NULL OR ${table.withdrawnAt} IS NULL`,
     ),
-    // One open (neither carried out nor withdrawn) request per subject, held here so two admins cannot both log it.
+    // One open (neither carried out nor withdrawn) request per subject, held
+    // here so two admins cannot both log it.
     uniqueIndex("erasure_requests_one_open_household_idx")
       .on(table.householdId)
       .where(sql`${table.erasedAt} IS NULL AND ${table.withdrawnAt} IS NULL`),

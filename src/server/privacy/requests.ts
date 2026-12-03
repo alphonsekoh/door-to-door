@@ -251,7 +251,7 @@ export async function eraseRequest(
       .where(and(eq(erasureRequests.id, id), openRequest()))
       .returning({ id: erasureRequests.id });
     if (stamped.length === 0) {
-      // A withdrawal got there first: roll the erasure back with it.
+      // Carried out or withdrawn meanwhile: roll this erasure back.
       const again = await tx.select().from(erasureRequests).where(eq(erasureRequests.id, id));
       throw closedError(firstOrThrow(again, "the request"));
     }
@@ -279,7 +279,11 @@ export async function withdrawErasureRequest(
     if (requestStatus(request) !== "open") throw closedError(request);
 
     if (request.householdId !== null) {
-      await tx.execute(sql`SELECT id FROM households WHERE id = ${request.householdId} FOR UPDATE`);
+      await tx
+        .select({ id: households.id })
+        .from(households)
+        .where(eq(households.id, request.householdId))
+        .for("update");
     }
     const stamped = await tx
       .update(erasureRequests)

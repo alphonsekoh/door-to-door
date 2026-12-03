@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { WithdrawRequestSheet } from "@/components/admin/withdraw-request-sheet";
@@ -67,7 +67,11 @@ describe("the withdraw sheet (#282)", () => {
     show();
     await user.click(screen.getByRole("radio", { name: /Logged by mistake/ }));
     const button = send();
-    await user.dblClick(button);
+    // Both clicks land before React re-renders the button disabled.
+    act(() => {
+      fireEvent.click(button);
+      fireEvent.click(button);
+    });
     expect(apiFetch).toHaveBeenCalledTimes(1);
     expect(button).toHaveTextContent("Working…");
     finish({});

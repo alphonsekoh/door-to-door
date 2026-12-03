@@ -295,7 +295,11 @@ describe("Erasure requests (#279)", () => {
         list([]),
         list([
           unit("r1", "#05-123", WITHDRAWN),
-          account("r2", "Ben", { ...WITHDRAWN, withdrawnBy: null, withdrawReason: "mistake" }),
+          account("r2", "Ben", {
+            ...WITHDRAWN,
+            withdrawnBy: person("a2", null),
+            withdrawReason: "mistake",
+          }),
         ]),
       );
       render(<ErasureRequests />);
@@ -344,6 +348,44 @@ describe("Erasure requests (#279)", () => {
 
       await user.click(screen.getByRole("tab", { name: "Erased" }));
       expect(screen.queryByRole("status")).toBeNull();
+    });
+
+    it("drops the notice when the admin then erases another request", async () => {
+      const user = userEvent.setup();
+      serve(list([unit("r1", "#05-123"), unit("r2", "#09-09")]));
+      render(<ErasureRequests />);
+      await user.click(
+        await screen.findByRole("button", { name: "Withdraw the request for Blk 123 #05-123" }),
+      );
+      await user.click(screen.getByRole("radio", { name: /Logged by mistake/ }));
+      serve(list([unit("r2", "#09-09")]));
+      await user.click(screen.getByRole("button", { name: "Withdraw request" }));
+      expect(await screen.findByRole("status")).toBeVisible();
+
+      await user.click(await screen.findByRole("button", { name: "Erase Blk 123 #09-09" }));
+      expect(screen.queryByRole("status")).toBeNull();
+    });
+
+    it("announces a second withdrawal again", async () => {
+      const user = userEvent.setup();
+      serve(list([unit("r1", "#05-123"), unit("r2", "#09-09")]));
+      render(<ErasureRequests />);
+      const withdraw = async (name: string, rest: ErasureRequest[]) => {
+        await user.click(await screen.findByRole("button", { name }));
+        await user.click(screen.getByRole("radio", { name: /Logged by mistake/ }));
+        serve(list(rest));
+        await user.click(screen.getByRole("button", { name: "Withdraw request" }));
+        return screen.findByRole("status");
+      };
+      const first = await withdraw("Withdraw the request for Blk 123 #05-123", [
+        unit("r2", "#09-09"),
+      ]);
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).toBeNull();
+      });
+      const second = await withdraw("Withdraw the request for Blk 123 #09-09", []);
+      expect(second).toHaveTextContent("Withdrawn. Nothing was erased.");
+      expect(second).not.toBe(first);
     });
 
     it("closes the sheet without a call, and reads the list again after a conflict", async () => {

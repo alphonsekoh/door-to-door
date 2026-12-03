@@ -100,7 +100,7 @@ export const RETENTION: readonly { id: string; what: string; keep: string }[] = 
   },
   {
     id: "erasures",
-    what: "The record of a request to erase data: when it was asked, and when and by whom it was carried out or withdrawn, and why it was withdrawn",
+    what: "The record of a request to erase data: when it was asked, who passed it on and when, when and by whom it was carried out or withdrawn, and why it was withdrawn",
     keep: "Kept: it holds no personal data beyond the unit",
   },
   {
