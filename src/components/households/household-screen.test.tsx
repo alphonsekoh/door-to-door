@@ -521,4 +521,32 @@ describe("the page's notice takes focus as the sheet closes (#300)", () => {
       expect(header).toHaveFocus();
     });
   });
+  it("clears an earlier notice as Add to follow-up list opens on a waiting suggestion, so Cancel returns to it", async () => {
+    useRole.mockReturnValue({ userId: "admin", isAdmin: true });
+    const waiting: FollowUp = {
+      ...owed,
+      id: "s7",
+      status: "suggested",
+      author: { id: "u2", name: "Ben Lim", image: null },
+    };
+    serve(() => ({ ...history, followUps: [waiting] }));
+    render(<HouseholdScreen householdId="h1" />);
+    const [header] = await screen.findAllByRole("button", { name: "Add to follow-up list" });
+    if (header === undefined) throw new Error("expected the header action");
+    fireEvent.click(header);
+    const confirm = within(screen.getByRole("dialog")).getByRole("button", { name: "Add to list" });
+    await waitFor(() => {
+      expect(confirm).toBeEnabled();
+    });
+    fireEvent.click(confirm);
+    await screen.findByText("Added to the follow-up list.");
+
+    header.focus();
+    fireEvent.click(header);
+    expect(screen.queryByText("Added to the follow-up list.")).not.toBeInTheDocument();
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => {
+      expect(header).toHaveFocus();
+    });
+  });
 });

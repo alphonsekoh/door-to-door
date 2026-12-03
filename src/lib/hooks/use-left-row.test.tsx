@@ -12,13 +12,12 @@ type Answer = () => void;
    change is answered the row leaves, or stays with `stays`. */
 function List({ stays = false, held }: { stays?: boolean; held: { answer: Answer } }) {
   const rows = useLeftRow();
-  const [ids, setIds] = useState(["a", "b"]);
+  const [ids, setIds] = useState(["a", "b", "c"]);
   const [busy, setBusy] = useState(false);
   const gone = rows.placed("list", ids);
 
   async function done(id: string, at: number): Promise<void> {
     rows.notePress();
-    rows.clear();
     setBusy(true);
     await new Promise<void>((resolve) => {
       held.answer = resolve;
@@ -89,12 +88,14 @@ describe("useLeftRow", () => {
     expect(line).toHaveAttribute("tabindex", "-1");
     // Where `a` was: before the row that followed it.
     expect(line.closest("li")?.nextElementSibling).toHaveTextContent("b");
+    expect(line.closest("li")?.previousElementSibling).toBeNull();
   });
 
   it("is a new node each time, so it is read out again", async () => {
     const user = userEvent.setup();
     const held = setup();
-    await pressByKey(user, screen.getByRole("button", { name: "Done a" }));
+    // Both leave after the last row, so the sentence has the same place twice.
+    await pressByKey(user, screen.getByRole("button", { name: "Done c" }));
     await focusDropped();
     act(() => {
       held.answer();
