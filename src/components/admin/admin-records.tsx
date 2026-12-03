@@ -285,7 +285,11 @@ export function AdminRecords() {
           role="status"
           className="flex min-h-14 scroll-clear-nav flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg border border-border bg-surface-muted px-3 py-1 text-body"
         >
-          <span ref={markedWords} tabIndex={-1} className="min-w-0 flex-[1_1_16ch] break-words">
+          <span
+            ref={markedWords}
+            tabIndex={-1}
+            className="min-w-0 flex-[1_1_16ch] scroll-clear-nav break-words"
+          >
             Saved <UnitNumber value={marked.unitNumber} />
             {marked.memberName === null ? "" : ` for ${marked.memberName}`}.{" "}
             <WholeWords text={markedText.text} />

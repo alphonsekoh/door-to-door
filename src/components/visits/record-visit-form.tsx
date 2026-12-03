@@ -772,7 +772,7 @@ export function RecordVisitForm({
           {markedLine === null ? null : (
             <div className="flex target-compact basis-full items-center">
               <p className="min-w-0 break-words">
-                <span ref={markedWords} tabIndex={-1}>
+                <span ref={markedWords} tabIndex={-1} className="scroll-clear-chrome">
                   <WholeWords text={markedLine.text} />
                 </span>
                 {undoIds === null ? null : (

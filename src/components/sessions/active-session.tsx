@@ -33,8 +33,10 @@ export function ActiveSessionScreen() {
   const [tick, setTick] = useState(0);
 
   const { noteOuting } = useLocalCopyWriter();
-  /* Refresh is disabled while it reads; the poll notes nothing, so its
-     give-back moves nothing. A failure takes the button away. */
+  /* Refresh is disabled while it reads. Any read that lands re-enables it
+     and gives focus back using the press Refresh noted; with none noted
+     (a poll alone) the give-back moves nothing. A failure takes the button
+     away. */
   const { notePress, giveBack } = usePressFocus();
 
   const load = useCallback(

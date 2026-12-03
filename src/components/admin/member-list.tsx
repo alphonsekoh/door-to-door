@@ -36,8 +36,8 @@ export function MemberList({ googleDomains }: { googleDomains: readonly string[]
   const [failure, setFailure] = useState<{ at: string; message: string } | null>(null);
   /* The failure and the controls it is about, scrolled into view together. */
   const failureBlock = useRef<HTMLDivElement>(null);
-  /* Every row's buttons are disabled while a change is out. A refusal gives
-     focus back to the one pressed, in its row, before the scroll (D-208-4);
+  /* Every row's buttons are disabled while a change is out. Every outcome
+     gives focus back to the one pressed, in its row, before the scroll (D-208-4);
      Deactivate's is noted on the row, never on its confirm. */
   const { notePress, giveBack } = usePressFocus();
 

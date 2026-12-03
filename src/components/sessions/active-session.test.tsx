@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useEffect, useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -79,6 +79,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 describe("no active session", () => {
@@ -221,15 +222,47 @@ describe("refreshing", () => {
     expect(button).toHaveFocus();
   });
 
-  it("moves nothing when a poll lands with no press to give back", async () => {
-    apiFetch.mockResolvedValue(session([block("123")]));
+  it("gives focus back to Refresh when a poll lands before the Refresh read does", async () => {
+    /* jsdom's frames run on setInterval, so only the poll's is caught, not faked. */
+    let poll: () => void = () => undefined;
+    const realSetInterval = globalThis.setInterval;
+    vi.spyOn(globalThis, "setInterval").mockImplementation((handler, delay) => {
+      if (delay === 30_000) {
+        poll = () => {
+          handler();
+        };
+      }
+      return realSetInterval(handler, delay);
+    });
+    apiFetch.mockResolvedValueOnce(session([block("123")]));
     render(<ActiveSessionScreen />);
     await screen.findByText("Blk 123");
-    const other = screen.getByRole("link", { name: /123/ });
-    other.focus();
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
-    await vi.advanceTimersByTimeAsync(30_000);
-    expect(other).toHaveFocus();
+    let finish: (value: unknown) => void = () => undefined;
+    apiFetch.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const user = userEvent.setup();
+    const button = screen.getByRole("button", { name: "Refresh" });
+    await pressByKey(user, button);
+    expect(screen.getByRole("button", { name: "Refreshing…" })).toBeDisabled();
+    await focusDropped();
+
+    apiFetch.mockResolvedValueOnce(session([block("123"), block("127")]));
+    await act(() => {
+      poll();
+      return Promise.resolve();
+    });
+    await screen.findByText("Blk 127");
+    expect(button).toBeEnabled();
+    expect(button).toHaveFocus();
+
+    await act(() => {
+      finish(session([block("123"), block("127")]));
+      return Promise.resolve();
+    });
+    expect(button).toHaveFocus();
   });
 
   it("polls without the member touching anything", async () => {

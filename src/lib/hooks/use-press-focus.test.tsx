@@ -328,7 +328,7 @@ describe("usePressFocus", () => {
       scrolled.mockRestore();
     });
 
-    it("moves nothing while the button is still disabled, and forgets the press", async () => {
+    it("moves nothing while the button is still disabled", async () => {
       const { attempt, answer } = held();
       const user = userEvent.setup();
       render(<Attempt attempt={attempt} stillDisabled noSentence />);

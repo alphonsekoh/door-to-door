@@ -76,7 +76,7 @@ export function PrivacyActions({
   return (
     <div className="mt-4 space-y-2">
       {notice === null ? null : (
-        <p ref={noticeLine} tabIndex={-1} role="status" className="notice-success">
+        <p ref={noticeLine} tabIndex={-1} role="status" className="scroll-clear-nav notice-success">
           {notice}
         </p>
       )}
