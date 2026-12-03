@@ -411,7 +411,7 @@ describe("withdrawn requests", () => {
     );
   const requests = async () =>
     (
-      await pool.query(
+      await pool.query<{ erased_at: Date | null; erased_by: string | null; withdrawn: boolean }>(
         `SELECT erased_at, erased_by, withdrawn_at IS NOT NULL AS withdrawn FROM erasure_requests ORDER BY requested_at`,
       )
     ).rows;

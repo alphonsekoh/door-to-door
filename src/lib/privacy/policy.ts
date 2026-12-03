@@ -9,7 +9,7 @@
 export type PrivacyContact = { organisation: string; dpoEmail: string };
 
 /* Noon UTC, so no time zone moves the day it names. Change it with the text. */
-export const POLICY_UPDATED = "2026-12-02T12:00:00Z";
+export const POLICY_UPDATED = "2026-12-03T12:00:00Z";
 
 export const POLICY_SECTION_IDS = [
   "who",
@@ -100,7 +100,7 @@ export const RETENTION: readonly { id: string; what: string; keep: string }[] = 
   },
   {
     id: "erasures",
-    what: "The record that something was erased, and when and by whom",
+    what: "The record of a request to erase data: when it was asked, and when and by whom it was carried out or withdrawn, and why it was withdrawn",
     keep: "Kept: it holds no personal data beyond the unit",
   },
   {
