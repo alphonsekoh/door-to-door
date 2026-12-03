@@ -1,6 +1,6 @@
 import { and, desc, eq, gte, inArray, lte, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import type { Database } from "@/db/client";
+import type { DbOrTx } from "@/db/client";
 import type { InterestLevel, Religion } from "@/db/schema";
 import { blocks, households, outingSessions, sessionTeamMembers, users, visits } from "@/db/schema";
 import { firstOrThrow } from "@/server/db-utils";
@@ -45,7 +45,7 @@ export type HistoryFilters = {
 };
 
 export async function listHistory(
-  db: Database,
+  db: DbOrTx,
   filters: HistoryFilters & { limit: number; offset: number },
 ): Promise<{ rows: HistoryEntryRow[]; total: number }> {
   const teamsOfViewer = (userId: string) =>
@@ -203,7 +203,7 @@ const countWhere = (level: InterestLevel) =>
  * "how did the outing go".
  */
 export async function listOwnSessionHistory(
-  db: Database,
+  db: DbOrTx,
   options: { memberId: string; limit: number; offset: number },
 ): Promise<{ rows: SessionHistoryRow[]; total: number }> {
   const mine = eq(visits.memberId, options.memberId);

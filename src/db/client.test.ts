@@ -3,8 +3,7 @@ import { createDatabase, getDatabase, getPool, resetDatabase } from "@/db/client
 
 const URL = "postgresql://postgres:postgres@localhost:5432/nowhere";
 
-/* drizzle() keeps the pool it runs on as $client; Database leaves it out so a
-   transaction still fits where a client is expected. */
+/* drizzle() keeps the pool it runs on as $client; a transaction has none. */
 const clientOf = (db: object): unknown => Reflect.get(db, "$client");
 
 const { getConfig, attachDatabasePool } = vi.hoisted(() => ({

@@ -1,5 +1,5 @@
 import { and, asc, eq, isNull, or, sql } from "drizzle-orm";
-import type { Database } from "@/db/client";
+import type { DbOrTx } from "@/db/client";
 import type { Approval, Role } from "@/db/schema";
 import { signIns, users, visits } from "@/db/schema";
 import { firstOrThrow, isConstraintViolation } from "@/server/db-utils";
@@ -45,7 +45,7 @@ export type UserRow = {
  * Left joined, so somebody who has never recorded keeps a null rather than
  * dropping out of the list. An account nobody uses is the thing worth seeing.
  */
-function activity(db: Database) {
+function activity(db: DbOrTx) {
   return db
     .select({
       memberId: visits.memberId,
@@ -58,7 +58,7 @@ function activity(db: Database) {
     .as("activity");
 }
 
-function selectUsers(db: Database) {
+function selectUsers(db: DbOrTx) {
   const recent = activity(db);
   return db
     .select({
@@ -77,7 +77,7 @@ function selectUsers(db: Database) {
 }
 
 export async function listUsers(
-  db: Database,
+  db: DbOrTx,
   options: {
     role?: Role | undefined;
     approval: Approval;
@@ -122,7 +122,7 @@ export async function listUsers(
  * else, when what happened is that their account is gone.
  */
 export async function getUser(
-  db: Database,
+  db: DbOrTx,
   id: string,
   notFound = "No such user.",
 ): Promise<UserRow> {
@@ -143,7 +143,7 @@ export async function getUser(
  * in as it.
  */
 export async function createUser(
-  db: Database,
+  db: DbOrTx,
   input: {
     email: string;
     name?: string | null | undefined;
@@ -190,7 +190,7 @@ export async function createUser(
  * makes a member, and an add could otherwise give them a role or a password
  * (#249). The admin is pointed at the action that applies instead.
  */
-async function takenMessage(db: Database, email: string): Promise<string> {
+async function takenMessage(db: DbOrTx, email: string): Promise<string> {
   const found = await db
     .select({ approval: users.approval })
     .from(users)
@@ -221,7 +221,7 @@ export type LockedAccount = {
 };
 
 export async function lockAccountChange(
-  tx: Database,
+  tx: DbOrTx,
   id: string,
 ): Promise<{ locked: LockedAccount[]; current: LockedAccount }> {
   const locked = await tx
@@ -265,7 +265,7 @@ export async function lockAccountChange(
  * the account deactivated; reactivating then brings none back.
  */
 export async function updateUser(
-  db: Database,
+  db: DbOrTx,
   id: string,
   changes: { role?: Role | undefined; deactivated?: boolean | undefined },
   actorId: string,
@@ -320,7 +320,7 @@ export async function updateUser(
  * there is no way to name somebody else here. A name is a label: visits point
  * at the user by id, so renaming rewrites no record and no author.
  */
-export async function updateOwnName(db: Database, userId: string, raw: string): Promise<UserRow> {
+export async function updateOwnName(db: DbOrTx, userId: string, raw: string): Promise<UserRow> {
   const checked = checkOwnName(raw);
   if (!checked.ok) {
     throw new ValidationError(checked.message);
@@ -349,7 +349,7 @@ export async function updateOwnName(db: Database, userId: string, raw: string): 
  * unblock reaches a phone still signed in.
  */
 async function moveApproval(
-  db: Database,
+  db: DbOrTx,
   id: string,
   from: Approval,
   to: Approval,
@@ -377,7 +377,7 @@ async function moveApproval(
 }
 
 /* Always as a member: the check constraint holds everyone waiting to that. */
-export function approveUser(db: Database, id: string): Promise<UserRow> {
+export function approveUser(db: DbOrTx, id: string): Promise<UserRow> {
   return moveApproval(db, id, "pending", "approved", (current) =>
     current === "blocked"
       ? "Their request was rejected. Unblock them first."
@@ -385,7 +385,7 @@ export function approveUser(db: Database, id: string): Promise<UserRow> {
   );
 }
 
-export function rejectUser(db: Database, id: string): Promise<UserRow> {
+export function rejectUser(db: DbOrTx, id: string): Promise<UserRow> {
   return moveApproval(db, id, "pending", "blocked", (current) =>
     current === "blocked"
       ? "Their request was already rejected."
@@ -393,7 +393,7 @@ export function rejectUser(db: Database, id: string): Promise<UserRow> {
   );
 }
 
-export function unblockUser(db: Database, id: string): Promise<UserRow> {
+export function unblockUser(db: DbOrTx, id: string): Promise<UserRow> {
   return moveApproval(db, id, "blocked", "pending", () => "They aren't blocked.", {
     reopenedAt: new Date(),
   });
@@ -416,7 +416,7 @@ export type AccessRequest = {
 };
 
 export async function createAccessRequest(
-  db: Database,
+  db: DbOrTx,
   input: { email: string; name: string | null },
 ): Promise<AccessRequest | null> {
   try {

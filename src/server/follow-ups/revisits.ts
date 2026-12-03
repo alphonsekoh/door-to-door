@@ -1,5 +1,5 @@
 import { and, desc, eq, inArray } from "drizzle-orm";
-import type { Database } from "@/db/client";
+import type { DbOrTx } from "@/db/client";
 import { blocks, households, users, visits } from "@/db/schema";
 import type { BlockRow } from "@/server/blocks/service";
 import {
@@ -27,7 +27,7 @@ export type RevisitRow = {
  * and blocks, the latest visit at each (plus two to attach teams) and which
  * were visited in this session (D-20-3).
  */
-export async function listRevisits(db: Database, session: RevisitSession): Promise<RevisitRow[]> {
+export async function listRevisits(db: DbOrTx, session: RevisitSession): Promise<RevisitRow[]> {
   const notes = await selectFollowUps(db)
     .where(onRevisitList(db, session))
     .orderBy(...byNoteOwedThenResolved);

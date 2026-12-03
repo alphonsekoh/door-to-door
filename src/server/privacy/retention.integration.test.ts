@@ -1,6 +1,5 @@
 import { drizzle } from "drizzle-orm/node-postgres";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import type { Database } from "@/db/client";
 import * as schema from "@/db/schema";
 import { createTestPool, truncateAll } from "@/db/testing";
 import type { Clock } from "@/lib/clock";
@@ -17,7 +16,7 @@ import { MAX_ERASURES_PER_RUN, runRetention } from "@/server/privacy/retention";
  */
 
 const pool = createTestPool();
-const db = drizzle(pool, { schema }) as unknown as Database;
+const db = drizzle(pool, { schema });
 /* Its own connection: the pool's two are the held lock and the job. */
 const watcher = createTestPool();
 

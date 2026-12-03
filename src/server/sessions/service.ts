@@ -1,5 +1,5 @@
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
-import type { Database } from "@/db/client";
+import type { DbOrTx } from "@/db/client";
 import {
   blocks,
   followUps,
@@ -70,7 +70,7 @@ const sessionColumns = {
  * their own for the same reason: both would otherwise render as "count".
  */
 export async function listSessions(
-  db: Database,
+  db: DbOrTx,
   options: { limit: number; offset: number; status?: SessionStatus; kind?: SessionKind },
 ): Promise<{ rows: SessionListRow[]; total: number }> {
   const filter = and(
@@ -118,7 +118,7 @@ export async function listSessions(
   return { rows, total: firstOrThrow(counted, "the session count").total };
 }
 
-export async function getSession(db: Database, id: string): Promise<SessionRow> {
+export async function getSession(db: DbOrTx, id: string): Promise<SessionRow> {
   const rows = await db
     .select(sessionColumns)
     .from(outingSessions)
@@ -163,7 +163,7 @@ function assertShape(input: NewSession): void {
   }
 }
 
-export async function createSession(db: Database, input: NewSession): Promise<SessionRow> {
+export async function createSession(db: DbOrTx, input: NewSession): Promise<SessionRow> {
   assertShape(input);
   return db.transaction(async (tx) => {
     const inserted = await tx
@@ -203,7 +203,7 @@ export function assertBlocksByHand(session: { kind: SessionKind }): void {
  * nothing. One block named in two letter cases is one block, not a missing one.
  */
 export async function attachBlocks(
-  db: Database,
+  db: DbOrTx,
   sessionId: string,
   blockIds: string[],
 ): Promise<void> {
@@ -246,7 +246,7 @@ const NOTHING_OWED =
  * starting it would open members onto an empty list: what "at least one
  * household" at creation exists to prevent.
  */
-async function hasSomethingOwed(db: Database, session: LockedSession): Promise<boolean> {
+async function hasSomethingOwed(db: DbOrTx, session: LockedSession): Promise<boolean> {
   const found = await db
     .select({ id: followUps.id })
     .from(followUps)
@@ -260,7 +260,7 @@ async function hasSomethingOwed(db: Database, session: LockedSession): Promise<b
  * also take, so what a start checks still holds when it lands.
  */
 export function transitionSession(
-  db: Database,
+  db: DbOrTx,
   id: string,
   transition: Transition,
 ): Promise<SessionRow> {
@@ -322,10 +322,7 @@ export type SessionBlockRow = {
   activeMembers: SessionBlockMember[];
 };
 
-export async function listSessionBlocks(
-  db: Database,
-  sessionId: string,
-): Promise<SessionBlockRow[]> {
+export async function listSessionBlocks(db: DbOrTx, sessionId: string): Promise<SessionBlockRow[]> {
   /*
    * Visits reach a block through households, so both joins are needed. Counts
    * come from one grouped query rather than a lookup per block, which would be
@@ -367,7 +364,7 @@ export async function listSessionBlocks(
  * blocks are shared and never locked to a member.
  */
 async function listBlockMembers(
-  db: Database,
+  db: DbOrTx,
   sessionId: string,
 ): Promise<Map<string, SessionBlockMember[]>> {
   const rows = await db
@@ -391,7 +388,7 @@ async function listBlockMembers(
   return byBlock;
 }
 
-export async function findActiveSession(db: Database): Promise<SessionRow | undefined> {
+export async function findActiveSession(db: DbOrTx): Promise<SessionRow | undefined> {
   const rows = await db
     .select(sessionColumns)
     .from(outingSessions)
@@ -410,7 +407,7 @@ export async function findActiveSession(db: Database): Promise<SessionRow | unde
  * SHARE) before it checks the block is attached: a detach waits for a visit
  * in flight and sees it, or the visit waits and finds the block gone.
  */
-export function detachBlock(db: Database, sessionId: string, blockId: string): Promise<void> {
+export function detachBlock(db: DbOrTx, sessionId: string, blockId: string): Promise<void> {
   return db.transaction(async (tx) => {
     await lockSession(tx, sessionId);
 

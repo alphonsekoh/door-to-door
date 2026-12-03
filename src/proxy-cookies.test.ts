@@ -1,7 +1,7 @@
 import { encode } from "next-auth/jwt";
 import { NextRequest } from "next/server";
-import type { NextFetchEvent } from "next/server";
 import { describe, expect, it, vi } from "vitest";
+import { anEvent } from "../test/fetch-event";
 
 /*
  * The real Auth.js wrapper, not a stub: what matters here is the Set-Cookie
@@ -17,7 +17,7 @@ vi.mock("@/server/config", () => ({
 
 const { default: proxy } = await import("@/proxy");
 
-const event = {} as NextFetchEvent;
+const event = anEvent();
 
 async function cookielessGet(path: string): Promise<Response> {
   const response = await proxy(new NextRequest(`http://127.0.0.1:3210${path}`), event);

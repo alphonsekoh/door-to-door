@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import type { Database } from "@/db/client";
+import type { DbOrTx } from "@/db/client";
 import { blocks, followUps, households, users, visits, type FollowUpStatus } from "@/db/schema";
 import { firstOrThrow, getOrThrow } from "@/server/db-utils";
 import { liveFollowUp } from "@/server/follow-ups/list-rule";
@@ -65,7 +65,7 @@ export type HouseholdSummaryRow = {
  * however many visits a household has (D-126-1).
  */
 export async function listHouseholds(
-  db: Database,
+  db: DbOrTx,
   options: { blockId: string; sessionId?: string | undefined; limit: number; offset: number },
 ): Promise<{ rows: HouseholdSummaryRow[]; total: number }> {
   /*
@@ -209,7 +209,7 @@ export type HouseholdHistoryRows = {
  * neither repeats nor skips one.
  */
 export async function getHouseholdHistory(
-  db: Database,
+  db: DbOrTx,
   householdId: string,
   page: { limit: number; offset: number },
 ): Promise<HouseholdHistoryRows> {
@@ -275,7 +275,7 @@ const suggester = alias(users, "suggester");
  * The partial unique index allows at most one, so the join never doubles a
  * row; a suggestion or a removed note joins none.
  */
-export function selectFollowUps(db: Database) {
+export function selectFollowUps(db: DbOrTx) {
   return db
     .select({
       id: followUps.id,
@@ -334,7 +334,7 @@ export function selectFollowUps(db: Database) {
  * The id settles a tie, which the plan would otherwise order afresh on each
  * read (#207).
  */
-export async function listFollowUpsFor(db: Database, householdId: string): Promise<FollowUpRow[]> {
+export async function listFollowUpsFor(db: DbOrTx, householdId: string): Promise<FollowUpRow[]> {
   return selectFollowUps(db)
     .where(and(eq(followUps.householdId, householdId), liveFollowUp))
     .orderBy(asc(followUps.createdAt), asc(followUps.id));
@@ -374,7 +374,7 @@ const AT_LEAST: Record<"medium" | "high", ("medium" | "high")[]> = {
  * rather than work through. Removed notes do not count.
  */
 export async function listHouseholdsNeedingAttention(
-  db: Database,
+  db: DbOrTx,
   options: {
     minimumInterest: "medium" | "high";
     blockId?: string | undefined;
