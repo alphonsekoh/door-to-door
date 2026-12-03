@@ -861,6 +861,10 @@ test.describe("the Sessions table at large text", () => {
  * and Records, and All records beside its filter pane.
  */
 test.describe("the admin tables", () => {
+  /* Each seeds a few dozen visits over six blocks and puts them back after, which
+     alone takes 20s on a busy machine: the 30s default left no room to look. */
+  test.describe.configure({ timeout: 60_000 });
+
   const BLOCK_NUMBERS = ["2", "9", "10", "11", "100", "12"];
 
   /* Doors that said yes and were never gone back to, over six blocks of this
