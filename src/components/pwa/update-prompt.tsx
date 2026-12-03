@@ -29,7 +29,7 @@ export function UpdatePrompt({ hasUnsynced, reload = reloadPage }: Props) {
       className="fixed top-0 right-0 left-(--rail-offset) z-30 border-b border-border bg-surface px-4 py-3 pt-[max(--spacing(3),env(safe-area-inset-top))]"
     >
       <div className="mx-auto flex max-w-column flex-wrap items-center gap-3">
-        <p className="min-w-0 flex-1 text-body">
+        <p className="min-w-0 flex-[1_1_12ch] text-body">
           {blockedBySync
             ? "Update ready. Reload once your saved visits have synced."
             : "Update available."}
