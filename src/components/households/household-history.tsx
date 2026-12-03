@@ -36,7 +36,7 @@ import {
   timelineNotes,
 } from "@/lib/households/history-pages";
 import { formatDay, formatDayTime } from "@/lib/history/dates";
-import { RELIGION_LABEL } from "@/lib/households/religion";
+import { religionLabel } from "@/lib/households/religion";
 import type { QueuedVisit } from "@/lib/sync/types";
 import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import { useRole } from "@/lib/hooks/use-role";
@@ -287,7 +287,7 @@ export function HouseholdHistoryPanel({
       <ContactLine household={household} />
       {thread === undefined || household.religion === null ? null : (
         <p className="text-caption text-foreground-muted">
-          Religion: {RELIGION_LABEL[household.religion]}
+          Religion: {religionLabel(household.religion)}
         </p>
       )}
       {thread?.cachedAt == null ? null : (

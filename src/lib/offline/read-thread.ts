@@ -2,6 +2,7 @@ import type { HouseholdHistory } from "@/generated/types.gen";
 import { zGetHouseholdHistoryResponse } from "@/generated/zod.gen";
 import { historyPath } from "@/lib/households/history-pages";
 import { SEND_TIMEOUT_MS } from "@/lib/sync/transport";
+import { fitsContract } from "@/lib/tolerant-read";
 
 /*
  * A unit's newest page of history, read in the background to keep a thread
@@ -20,7 +21,7 @@ export async function readThread(
     });
     if (!response.ok) return null;
     const body: unknown = await response.json();
-    return zGetHouseholdHistoryResponse.safeParse(body).success ? (body as HouseholdHistory) : null;
+    return fitsContract(zGetHouseholdHistoryResponse, body) ? (body as HouseholdHistory) : null;
   } catch {
     return null;
   }

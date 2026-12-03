@@ -124,6 +124,33 @@ describe("readRecord", () => {
   });
 });
 
+describe("readRecord, for a value a newer server sent (#297)", () => {
+  const newer = {
+    id: good.id,
+    householdId: "0190a000-0000-7000-8000-0000000000aa",
+    sessionId: "0190a000-0000-7000-8000-0000000000cc",
+    member: { id: "0190a000-0000-7000-8000-00000000000b", name: "Ben" },
+    team: null,
+    interestLevel: "maybe",
+    description: "",
+    clientCreatedAt: "2026-10-15T09:00:00.000Z",
+    createdAt: "2026-10-15T09:00:00.000Z",
+    updatedAt: "2026-10-15T09:00:00.000Z",
+  };
+
+  it("keeps a sent record whose server copy holds a newer level, rather than sending it again", () => {
+    const sent = { ...good, state: "synced", syncedAt: NOW, serverVisit: newer };
+    const read = readRecord(structuredClone(sent));
+    expect(read).toEqual(sent);
+    expect(read.state).toBe("synced");
+  });
+
+  it("still sends again a record whose server copy is not a visit at all", () => {
+    const read = readRecord({ ...good, state: "synced", syncedAt: NOW, serverVisit: { id: 1 } });
+    expect(read.state).toBe("queued");
+  });
+});
+
 describe("isExpired", () => {
   it("expires only records sent before the cut-off", () => {
     const sent = { ...good, state: "synced" as const, syncedAt: NOW };

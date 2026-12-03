@@ -96,6 +96,11 @@ describe("a unit's thread", () => {
     expect(screen.queryByText(/Religion/)).not.toBeInTheDocument();
   });
 
+  it("draws a religion this build does not know as the server sent it (#297)", () => {
+    mount(history(1, undefined, "maybe" as never));
+    expect(screen.getByText("Religion: maybe")).toBeInTheDocument();
+  });
+
   it("says when what it shows was last read with signal, only when told", () => {
     const readAt = Date.parse("2026-10-15T15:38:00.000Z");
     const { unmount } = mount(history(1), { cachedAt: readAt, queued: [] });

@@ -133,6 +133,25 @@ describe("flushOnce", () => {
     expect(await queue.get(record.id)).toMatchObject({ state: "failed", attempts: 1 });
   });
 
+  it("charges a missing result to a record whose result the answer left out as unreadable (#297)", async () => {
+    const queue = createMemoryQueue();
+    const record = saved("ann", NOW - 2);
+    await queue.put(record);
+    // What sendBatch returns when the one result was unreadable: ok, with nothing for the record.
+    const d = {
+      ...deps(() => Promise.resolve({ kind: "ok", results: [] } as SendOutcome)),
+      random: () => 0,
+    };
+
+    const result = await flushOnce(queue, "ann", INITIAL_STATE, d);
+
+    expect(result.synced).toEqual([]);
+    expect(await queue.get(record.id)).toMatchObject({
+      state: "failed",
+      lastError: { code: "missing_result" },
+    });
+  });
+
   it("produces one server row however often the same record is replayed", async () => {
     // The server's side of idempotency, modelled: a second sight of an id is
     // `unchanged`. The client must treat that as sent, not as a new record.

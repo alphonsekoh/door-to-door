@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { VisitSyncItem } from "@/generated/types.gen";
+import { visit } from "../../../test/thread-fixtures";
 
 const item: VisitSyncItem = {
   id: "0190a000-0000-7000-8000-000000000001",
@@ -70,10 +71,33 @@ describe("sendBatch", () => {
     expect(await sendBatch([item])).toEqual({ kind: "ok", results });
   });
 
-  it("calls a reply that breaks the contract invalid", async () => {
+  it("calls a reply whose results are not a list invalid", async () => {
     const { sendBatch } = await load();
-    respond(200, () => Promise.resolve({ results: [{ id: "x", status: "maybe" }] }));
+    respond(200, () => Promise.resolve({ results: 5 }));
     expect(await sendBatch([item])).toEqual({ kind: "invalid" });
+    respond(200, () => Promise.resolve(null));
+    expect(await sendBatch([item])).toEqual({ kind: "invalid" });
+  });
+
+  it("leaves out a result it cannot read and keeps the others", async () => {
+    const { sendBatch } = await load();
+    const good = { id: item.id, status: "applied", visit: null, error: null };
+    // An unknown status is never read as sent: it is left out, so the record is charged a missing result.
+    const unreadable = { id: "0190a000-0000-7000-8000-000000000002", status: "maybe" };
+    respond(200, () => Promise.resolve({ results: [good, unreadable, "junk"] }));
+    expect(await sendBatch([item])).toEqual({ kind: "ok", results: [good] });
+  });
+
+  it("keeps a result whose visit holds an interest level or religion it does not know", async () => {
+    const { sendBatch } = await load();
+    const newer = { ...visit(item.id), followUpsMarkedDone: [], interestLevel: "maybe" };
+    respond(200, () =>
+      Promise.resolve({ results: [{ id: item.id, status: "stale", visit: newer, error: null }] }),
+    );
+    expect(await sendBatch([item])).toEqual({
+      kind: "ok",
+      results: [{ id: item.id, status: "stale", visit: newer, error: null }],
+    });
   });
 
   it("calls a reply that is not JSON at all invalid", async () => {

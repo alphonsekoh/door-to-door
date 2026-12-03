@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readRevisits } from "@/lib/offline/read-revisits";
+import { entryFor, history, visit } from "../../../test/thread-fixtures";
 
 const OUTING = "0190a000-0000-7000-8000-0000000000cc";
 
@@ -22,6 +23,42 @@ describe("readRevisits", () => {
       `/api/sessions/${OUTING}/revisits`,
       expect.objectContaining({ cache: "no-store" }),
     );
+  });
+
+  it("keeps a list whose latest visit and household hold values this build does not know", async () => {
+    const h = history(
+      1,
+      [visit("0190a000-0000-7000-8000-000000000091", { interestLevel: "maybe" as never })],
+      "jedi" as never,
+    );
+    const note = {
+      id: "0190a000-0000-7000-8000-0000000000f1",
+      householdId: h.household.id,
+      blockId: h.block.id,
+      blockName: "123",
+      unitNumber: "#05-01",
+      visitId: null,
+      status: "listed",
+      author: { id: "0190a000-0000-7000-8000-00000000000a", name: "Admin", image: null },
+      note: "Bring the booklet",
+      dueDate: null,
+      doneAt: null,
+      doneBy: null,
+      listedAt: "2026-10-15T09:00:00.000Z",
+      listedBy: { id: "0190a000-0000-7000-8000-00000000000a", name: "Admin", image: null },
+      deletedAt: null,
+      deletedBy: null,
+      deleteReason: null,
+      waitingSuggestionBy: null,
+      createdAt: "2026-10-15T09:00:00.000Z",
+    };
+    const entry = {
+      ...entryFor(h),
+      notes: [note],
+      household: { ...h.household, religion: "jedi" as never },
+    };
+    respond(200, () => Promise.resolve({ data: [entry] }));
+    expect(await readRevisits(OUTING)).toEqual([entry]);
   });
 
   it.each([
