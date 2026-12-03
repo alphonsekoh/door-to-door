@@ -1,5 +1,5 @@
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
-import type { Database } from "@/db/client";
+import type { DbOrTx } from "@/db/client";
 import { blocks, followUps, households, users, visits } from "@/db/schema";
 import type { BlockRow } from "@/server/blocks/service";
 import { firstOrThrow } from "@/server/db-utils";
@@ -27,7 +27,7 @@ export type ListedHouseholdRow = {
  * together (plus two to attach teams).
  */
 export async function listHouseholdsOnFollowUpList(
-  db: Database,
+  db: DbOrTx,
   options: { limit: number; offset: number },
 ): Promise<{ rows: ListedHouseholdRow[]; total: number }> {
   const owedHouseholds = db.select({ id: followUps.householdId }).from(followUps).where(owedOnList);

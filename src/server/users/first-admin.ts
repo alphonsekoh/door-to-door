@@ -1,5 +1,5 @@
 import { eq, sql } from "drizzle-orm";
-import type { Database } from "@/db/client";
+import type { DbOrTx } from "@/db/client";
 import { users } from "@/db/schema";
 import { zCreateUserRequest } from "@/generated/zod.gen";
 import { inGoogleDomains, listDomains } from "@/lib/session/google-domains";
@@ -74,7 +74,7 @@ export function checkGoogleOnlyAdmin(email: string, googleDomains: readonly stri
 }
 
 /* Deactivated admins count: the script must never become a way to add one. */
-export async function adminExists(db: Pick<Database, "select">): Promise<boolean> {
+export async function adminExists(db: Pick<DbOrTx, "select">): Promise<boolean> {
   const rows = await db
     .select({ id: users.id })
     .from(users)
@@ -91,7 +91,7 @@ export type FirstAdminInput = { email: string; name: string | null; password: st
 export type CreatedAdmin = { id: string; email: string; googleOnly: boolean };
 
 export async function createFirstAdmin(
-  db: Database,
+  db: DbOrTx,
   input: FirstAdminInput,
   googleDomains: readonly string[] | null,
 ): Promise<CreatedAdmin> {
@@ -143,7 +143,7 @@ export function pendingRequestMessage(email: string): string {
   );
 }
 
-async function addressTakenMessage(db: Pick<Database, "select">, email: string): Promise<string> {
+async function addressTakenMessage(db: Pick<DbOrTx, "select">, email: string): Promise<string> {
   const rows = await db
     .select({ approval: users.approval })
     .from(users)

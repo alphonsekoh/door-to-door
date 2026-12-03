@@ -61,7 +61,7 @@ const guard = auth((request) => {
     );
   }
 
-  return NextResponse.redirect(new URL(signInRedirect(pathname, search), request.nextUrl));
+  return NextResponse.redirect(new URL(signInRedirect(pathname, search), request.nextUrl.href));
 });
 
 /*

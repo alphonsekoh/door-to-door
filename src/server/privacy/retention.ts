@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
-import type { Database } from "@/db/client";
+import type { DbOrTx } from "@/db/client";
 import {
   erasureRequests,
   followUps,
@@ -58,7 +58,7 @@ function monthsBefore(now: Date, months: number): Date {
  * ones: Drizzle renders an interpolated column unqualified.
  */
 async function dueHouseholds(
-  db: Database,
+  db: DbOrTx,
   cutoff: Date,
   options: { id?: string; limit: number },
 ): Promise<{ id: string; erase: boolean }[]> {
@@ -112,7 +112,7 @@ async function dueHouseholds(
 type Outcome = "erased" | "pruned" | "spared";
 
 async function actOnDueHousehold(
-  db: Database,
+  db: DbOrTx,
   id: string,
   cutoff: Date,
   now: Date,
@@ -188,7 +188,7 @@ function accountDueWhere(cutoff: Date) {
   );
 }
 
-async function dueAccounts(db: Database, cutoff: Date): Promise<string[]> {
+async function dueAccounts(db: DbOrTx, cutoff: Date): Promise<string[]> {
   const due = await db
     .select({ id: users.id })
     .from(users)
@@ -203,7 +203,7 @@ async function dueAccounts(db: Database, cutoff: Date): Promise<string[]> {
  * session advisory lock would not hold through Neon's transaction-mode
  * pooler (D-250).
  */
-async function takeLease(db: Database, now: Date): Promise<string> {
+async function takeLease(db: DbOrTx, now: Date): Promise<string> {
   await db
     .update(retentionRuns)
     .set({ finishedAt: now })
@@ -227,7 +227,7 @@ async function takeLease(db: Database, now: Date): Promise<string> {
   }
 }
 
-export async function runRetention(db: Database, clock: Clock): Promise<RetentionRunView> {
+export async function runRetention(db: DbOrTx, clock: Clock): Promise<RetentionRunView> {
   const now = clock.now;
   const runId = await takeLease(db, now);
   const counts = { households: 0, accounts: 0, signIns: 0, more: false };

@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, gte, isNotNull, isNull, lt, ne, sql } from "drizzle-orm";
-import type { Database } from "@/db/client";
+import type { DbOrTx } from "@/db/client";
 import type { FollowUpStatus, Role } from "@/db/schema";
 import { followUps, households, visits } from "@/db/schema";
 import { waitingSentence } from "@/lib/follow-ups/waiting";
@@ -54,7 +54,7 @@ export type ListFollowUpOptions = {
 };
 
 export async function listFollowUps(
-  db: Database,
+  db: DbOrTx,
   options: ListFollowUpOptions,
 ): Promise<{ rows: FollowUpRow[]; total: number }> {
   const conditions = [
@@ -112,7 +112,7 @@ export async function listFollowUps(
 }
 
 /* A removed note is gone to everyone who would change it. */
-export async function getFollowUp(db: Database, id: string): Promise<FollowUpRow> {
+export async function getFollowUp(db: DbOrTx, id: string): Promise<FollowUpRow> {
   const rows = await selectFollowUps(db)
     .where(and(eq(followUps.id, id), liveFollowUp))
     .limit(1);
@@ -135,7 +135,7 @@ export async function getFollowUp(db: Database, id: string): Promise<FollowUpRow
  * instead.
  */
 async function hasOpenNote(
-  db: Database,
+  db: DbOrTx,
   householdId: string,
   status: FollowUpStatus,
 ): Promise<boolean> {
@@ -161,10 +161,7 @@ async function hasOpenNote(
  * suggesting it at once each find nothing and both write, leaving it listed
  * with a suggestion waiting beside it.
  */
-async function lockHousehold(
-  tx: Database,
-  householdId: string,
-): Promise<{ erasedAt: Date | null }> {
+async function lockHousehold(tx: DbOrTx, householdId: string): Promise<{ erasedAt: Date | null }> {
   const found = await tx
     .select({ id: households.id, erasedAt: households.erasedAt })
     .from(households)
@@ -189,7 +186,7 @@ export type NewFollowUp = {
  * and writes nothing; what is stored is the note trimmed.
  */
 export async function createFollowUp(
-  db: Database,
+  db: DbOrTx,
   input: NewFollowUp,
   actor: Actor,
 ): Promise<FollowUpRow> {
@@ -197,11 +194,7 @@ export async function createFollowUp(
   return db.transaction((tx) => insertFollowUp(tx, { ...input, note }, actor));
 }
 
-async function insertFollowUp(
-  db: Database,
-  input: NewFollowUp,
-  actor: Actor,
-): Promise<FollowUpRow> {
+async function insertFollowUp(db: DbOrTx, input: NewFollowUp, actor: Actor): Promise<FollowUpRow> {
   const household = await lockHousehold(db, input.householdId);
   await assertHoldsSomething(db, input.householdId, household);
 
@@ -279,7 +272,7 @@ function isEdit(changes: FollowUpChanges): boolean {
  * session whose list the note is on.
  */
 async function assertMemberMayUpdate(
-  db: Database,
+  db: DbOrTx,
   existing: FollowUpRow,
   changes: FollowUpChanges,
   actor: Actor,
@@ -328,7 +321,7 @@ async function assertMemberMayUpdate(
  * leave it listed with a fresh suggestion waiting. A note never changes
  * household, so where to lock can be read before locking.
  */
-async function lockFollowUp(tx: Database, id: string): Promise<FollowUpRow> {
+async function lockFollowUp(tx: DbOrTx, id: string): Promise<FollowUpRow> {
   const { householdId } = await getFollowUp(tx, id);
   await lockHousehold(tx, householdId);
   await tx.select({ id: followUps.id }).from(followUps).where(eq(followUps.id, id)).for("update");
@@ -342,7 +335,7 @@ async function lockFollowUp(tx: Database, id: string): Promise<FollowUpRow> {
  * owed passes: the undo has nothing left to do.
  */
 async function assertStillMarkedBy(
-  db: Database,
+  db: DbOrTx,
   existing: FollowUpRow,
   visitId: string,
   actor: Actor,
@@ -364,7 +357,7 @@ async function assertStillMarkedBy(
 }
 
 export async function updateFollowUp(
-  db: Database,
+  db: DbOrTx,
   id: string,
   changes: FollowUpChanges,
   actor: Actor,
@@ -376,7 +369,7 @@ export async function updateFollowUp(
 }
 
 async function applyUpdate(
-  db: Database,
+  db: DbOrTx,
   id: string,
   changes: FollowUpChanges,
   actor: Actor,
@@ -465,7 +458,7 @@ async function applyUpdate(
  * a note someone else removed, and to admins.
  */
 export function removeFollowUp(
-  db: Database,
+  db: DbOrTx,
   id: string,
   actor: Actor,
   reason: string,

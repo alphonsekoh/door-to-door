@@ -1,5 +1,5 @@
 import { type AnyColumn, asc, eq, inArray, or, sql } from "drizzle-orm";
-import type { Database } from "@/db/client";
+import type { DbOrTx } from "@/db/client";
 import type { FollowUpStatus } from "@/db/schema";
 import { blocks, followUps, households, users, visits } from "@/db/schema";
 
@@ -51,7 +51,7 @@ export type BlankText = {
 /* The inverse of each `<table>_<col>_not_blank` constraint. */
 const blank = (column: AnyColumn) => sql`btrim(${column}) = ''`;
 
-async function blankHouseholds(db: Database): Promise<BlankHousehold[]> {
+async function blankHouseholds(db: DbOrTx): Promise<BlankHousehold[]> {
   const rows = await db
     .select({
       id: households.id,
@@ -98,7 +98,7 @@ async function blankHouseholds(db: Database): Promise<BlankHousehold[]> {
 }
 
 /* Removed notes too: the constraint holds every row, whatever a screen shows. */
-async function blankFollowUps(db: Database): Promise<BlankFollowUp[]> {
+async function blankFollowUps(db: DbOrTx): Promise<BlankFollowUp[]> {
   const rows = await db
     .select({
       id: followUps.id,
@@ -121,7 +121,7 @@ async function blankFollowUps(db: Database): Promise<BlankFollowUp[]> {
   return rows.map(({ deletedAt, ...row }) => ({ ...row, removed: deletedAt !== null }));
 }
 
-function blankBlocks(db: Database): Promise<BlankBlock[]> {
+function blankBlocks(db: DbOrTx): Promise<BlankBlock[]> {
   return db
     .select({
       id: blocks.id,
@@ -134,7 +134,7 @@ function blankBlocks(db: Database): Promise<BlankBlock[]> {
     .orderBy(asc(blocks.createdAt), asc(blocks.id));
 }
 
-export async function findBlankText(db: Database): Promise<BlankText> {
+export async function findBlankText(db: DbOrTx): Promise<BlankText> {
   return {
     households: await blankHouseholds(db),
     followUps: await blankFollowUps(db),
@@ -209,9 +209,7 @@ export function formatBlankReport(found: BlankText): { lines: string[]; exitCode
 }
 
 /* Read only, so the check cannot change anything even by mistake. */
-export async function runBlankTextCheck(
-  db: Database,
-): Promise<{ lines: string[]; exitCode: 0 | 1 }> {
+export async function runBlankTextCheck(db: DbOrTx): Promise<{ lines: string[]; exitCode: 0 | 1 }> {
   const found = await db.transaction((tx) => findBlankText(tx), { accessMode: "read only" });
   return formatBlankReport(found);
 }

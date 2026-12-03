@@ -1,6 +1,6 @@
 import { and, asc, eq, gte, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import type { Database } from "@/db/client";
+import type { DbOrTx } from "@/db/client";
 import type { SessionKind } from "@/db/schema";
 import { blocks, followUps, households, outingSessions, sessionHouseholds } from "@/db/schema";
 
@@ -70,7 +70,7 @@ const listed = alias(followUps, "listed_note");
  * The set of notes on the list, uncorrelated, so each note is held to its
  * own pick's time and never compared with a caller's same-named column.
  */
-export function onRevisitList(db: Database, session: RevisitSession): SQL {
+export function onRevisitList(db: DbOrTx, session: RevisitSession): SQL {
   const { startedAt } = session;
   return inArray(
     followUps.id,
@@ -104,7 +104,7 @@ export function onRevisitList(db: Database, session: RevisitSession): SQL {
  * queries, so the rule is the list's own SQL rather than a copy of it joined
  * to the session table.
  */
-export async function isNoteOnActiveRevisitList(db: Database, noteId: string): Promise<boolean> {
+export async function isNoteOnActiveRevisitList(db: DbOrTx, noteId: string): Promise<boolean> {
   const active = await db
     .select({
       id: outingSessions.id,

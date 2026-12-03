@@ -1,5 +1,5 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
-import type { Database } from "@/db/client";
+import type { DbOrTx } from "@/db/client";
 import type { InterestLevel, Religion, SessionStatus } from "@/db/schema";
 import { blocks, households, outingSessions, sessionBlocks, users, visits } from "@/db/schema";
 import type { Clock } from "@/lib/clock";
@@ -86,7 +86,7 @@ export function assertRecordedAfterErasure(
 }
 
 export async function upsertHousehold(
-  db: Database,
+  db: DbOrTx,
   input: { blockId: string; unitNumber: string } & HouseholdIdentity,
 ): Promise<HouseholdRow> {
   const unitNumber = requireText(input.unitNumber, "/unitNumber");
@@ -149,7 +149,7 @@ export function foldHouseholds(places: readonly HouseholdPlace[]): FoldedHouseho
  * upsertHousehold's does.
  */
 export async function upsertHouseholds(
-  db: Database,
+  db: DbOrTx,
   places: readonly HouseholdPlace[],
 ): Promise<Map<string, { id: string; erasedAt: Date | null }>> {
   const upserted = await db
@@ -221,7 +221,7 @@ export const visitColumns = {
  * the foreign key already takes. First, so a visit waiting here holds nothing
  * that updateUser, which locks only user rows, could be waiting for.
  */
-async function lockActiveAuthor(tx: Database, memberId: string): Promise<void> {
+async function lockActiveAuthor(tx: DbOrTx, memberId: string): Promise<void> {
   const found = await tx
     .select({ approval: users.approval, deactivatedAt: users.deactivatedAt })
     .from(users)
@@ -248,10 +248,7 @@ async function lockActiveAuthor(tx: Database, memberId: string): Promise<void> {
  * household change wait for each other in one order. The checks that follow
  * then read what a remove committed, and a remove sees this visit.
  */
-async function requireActiveSessionWithBlock(
-  db: Database,
-  blockId: string,
-): Promise<RevisitSession> {
+async function requireActiveSessionWithBlock(db: DbOrTx, blockId: string): Promise<RevisitSession> {
   const active = await db
     .select({
       id: outingSessions.id,
@@ -284,7 +281,7 @@ async function requireActiveSessionWithBlock(
  * Reads back a visit the caller has just stored or found. An erasure can
  * delete it in between, which answers 404 (D-279, superseding D-123-6).
  */
-export async function getVisit(db: Database, id: string): Promise<VisitRow> {
+export async function getVisit(db: DbOrTx, id: string): Promise<VisitRow> {
   const rows = await db
     .select(visitColumns)
     .from(visits)
@@ -301,7 +298,7 @@ export async function getVisit(db: Database, id: string): Promise<VisitRow> {
 
 /* getVisit for many ids at once, keyed by id in lower case; an id not stored is absent. */
 export async function getVisits(
-  db: Database,
+  db: DbOrTx,
   ids: readonly string[],
 ): Promise<Map<string, VisitRow>> {
   const rows = await db
@@ -314,7 +311,7 @@ export async function getVisits(
 }
 
 export async function createVisit(
-  db: Database,
+  db: DbOrTx,
   given: {
     id: string;
     blockId: string;
@@ -424,7 +421,7 @@ type LockedVisit = {
  * visits after deleting the membership canAmend then waits to read - a
  * deadlock, where this way the disband is refused at once.
  */
-async function lockForAmend(tx: Database, id: string): Promise<LockedVisit> {
+async function lockForAmend(tx: DbOrTx, id: string): Promise<LockedVisit> {
   const found = await tx
     .select({ householdId: visits.householdId, sessionId: visits.sessionId })
     .from(visits)
@@ -478,7 +475,7 @@ async function lockForAmend(tx: Database, id: string): Promise<LockedVisit> {
  * updates no identity. Not refused, so an older phone's amend still lands.
  */
 export async function updateVisit(
-  db: Database,
+  db: DbOrTx,
   id: string,
   changes: {
     interestLevel?: InterestLevel | undefined;

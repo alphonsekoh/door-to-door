@@ -1,5 +1,6 @@
 import { notInArray } from "drizzle-orm";
-import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+import type { NodePgQueryResultHKT } from "drizzle-orm/node-postgres";
+import type { PgDatabase } from "drizzle-orm/pg-core";
 import { users } from "@/db/schema";
 import { seedUsers } from "@/db/seed-data";
 
@@ -40,7 +41,7 @@ export function requireDemoFlag(argv: readonly string[]): void {
 
 /* The seed's own users are fine: re-running the seed is meant to change nothing. */
 export async function assertOnlySeedUsers<TSchema extends Record<string, unknown>>(
-  db: NodePgDatabase<TSchema>,
+  db: PgDatabase<NodePgQueryResultHKT, TSchema>,
   target: string,
 ): Promise<void> {
   const others = await db

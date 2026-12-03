@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import type { Database } from "@/db/client";
+import type { DbOrTx } from "@/db/client";
 import { households } from "@/db/schema";
 import { firstOrThrow } from "@/server/db-utils";
 import { ConflictError, NotFoundError } from "@/server/http/errors";
@@ -13,7 +13,7 @@ import type { HouseholdRow } from "@/server/visits/service";
  */
 
 /* The household locked FOR UPDATE, as every household write is. */
-async function lockHousehold(tx: Database, id: string): Promise<HouseholdRow> {
+async function lockHousehold(tx: DbOrTx, id: string): Promise<HouseholdRow> {
   const found = await tx.select().from(households).where(eq(households.id, id)).for("update");
   const household = found[0];
   if (!household) throw new NotFoundError("No such household.");
@@ -22,7 +22,7 @@ async function lockHousehold(tx: Database, id: string): Promise<HouseholdRow> {
 
 /* Marking a unit already marked keeps the first time. */
 export async function markContactWithdrawn(
-  db: Database,
+  db: DbOrTx,
   id: string,
   now: Date,
 ): Promise<HouseholdRow> {
@@ -41,7 +41,7 @@ export async function markContactWithdrawn(
   });
 }
 
-export async function clearContactWithdrawn(db: Database, id: string): Promise<HouseholdRow> {
+export async function clearContactWithdrawn(db: DbOrTx, id: string): Promise<HouseholdRow> {
   return db.transaction(async (tx) => {
     const household = await lockHousehold(tx, id);
     if (household.contactWithdrawnAt === null) return household;
