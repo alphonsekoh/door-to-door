@@ -28,8 +28,9 @@ const SAMSUNG =
 type Member = { id: string; email: string; name: string };
 
 async function freshMember(api: APIRequestContext, label: string): Promise<Member> {
-  /* Not the clock: two workers, or a repeat, in one millisecond made the same
-     email and the second got a 409 (#181). */
+  /* Not the clock: the config pins one worker (D-37-4), but a run with more
+     than one, as for --repeat-each with --workers, could make the same email
+     in one millisecond and the second got a 409 (#181). */
   const suffix = `${label}-${randomUUID()}`;
   const name = `Sign-ins ${suffix}`;
   const created = await api.post("/api/users", {

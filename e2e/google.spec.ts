@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 
@@ -32,7 +33,7 @@ test("someone an admin added with no password signs in with Google", async ({
   browserName,
 }) => {
   // At gmail.com, which Google vouches for with no Workspace domain (hd).
-  const email = `google-${browserName}-${String(Date.now())}@gmail.com`;
+  const email = `google-${browserName}-${randomUUID()}@gmail.com`;
   const added = await adminApi.post("/api/users", { data: { email, name: "Google Member" } });
   expect(added.status()).toBe(201);
 
@@ -77,7 +78,7 @@ test("a new address asks to join, waits with no way into the app, and is let in 
   baseURL,
   browserName,
 }) => {
-  const email = `newcomer-${browserName}-${String(Date.now())}@gmail.com`;
+  const email = `newcomer-${browserName}-${randomUUID()}@gmail.com`;
   await askToJoin(page, baseURL, email);
 
   await expect(page.getByRole("heading", { level: 1, name: "Waiting for approval" })).toBeVisible();
@@ -123,7 +124,7 @@ test("a rejected address is told so, even signing in again, until an admin unblo
   browserName,
 }) => {
   // Long, so at the largest text it is wider than the screen.
-  const email = `turned-down-with-a-long-address-${browserName}-${String(Date.now())}@gmail.com`;
+  const email = `turned-down-with-a-long-address-${browserName}-${randomUUID()}@gmail.com`;
   await askToJoin(page, baseURL, email);
 
   await adminPage.goto("/admin/team");
@@ -174,7 +175,7 @@ test("a personal Google account on a Workspace domain is turned away with the on
   browserName,
 }) => {
   // tjc.sg is on Google Workspace, so a personal account made on it carries no hd.
-  const email = `personal-${browserName}-${String(Date.now())}@tjc.sg`;
+  const email = `personal-${browserName}-${randomUUID()}@tjc.sg`;
 
   await page.goto(local("/sign-in", baseURL));
   await page.getByRole("button", { name: "Sign in with Google" }).click();
