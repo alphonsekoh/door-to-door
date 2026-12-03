@@ -6,6 +6,7 @@ import {
   authSessions,
   blocks,
   erasureRequests,
+  erasureWithdrawReasonEnum,
   followUpStatusEnum,
   followUps,
   households,
@@ -401,6 +402,7 @@ describe("erasure (#279)", () => {
       user_id: "restrict",
       logged_by: "restrict",
       erased_by: "restrict",
+      withdrawn_by: "restrict",
     });
   });
 
@@ -422,16 +424,31 @@ describe("erasure (#279)", () => {
         "logged_at",
         "erased_at",
         "erased_by",
+        "withdrawn_at",
+        "withdrawn_by",
+        "withdraw_reason",
       ].sort(),
     );
   });
 
-  it("names exactly one subject, and an eraser only once erased", () => {
+  it("names exactly one subject, an eraser only once erased, and one outcome whole", () => {
     expect(
       config(erasureRequests)
         .checks.map((c) => c.name)
         .sort(),
-    ).toEqual(["erasure_requests_erased_by_check", "erasure_requests_one_subject_check"]);
+    ).toEqual([
+      "erasure_requests_erased_by_check",
+      "erasure_requests_one_outcome_check",
+      "erasure_requests_one_subject_check",
+      "erasure_requests_withdrawn_check",
+    ]);
+  });
+
+  it("withdraws for one of two fixed reasons, and keeps the time, admin and reason optional", () => {
+    expect(erasureWithdrawReasonEnum.enumValues).toEqual(["mistake", "changed_mind"]);
+    for (const name of ["withdrawn_at", "withdrawn_by", "withdraw_reason"]) {
+      expect(column(erasureRequests, name)?.notNull).toBe(false);
+    }
   });
 
   it("allows one unfinished run of the retention job at a time", () => {

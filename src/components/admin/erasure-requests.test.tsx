@@ -24,6 +24,7 @@ const unit = (
 ): ErasureRequest => ({
   id,
   kind: "household",
+  status: "open",
   household: {
     id: `h-${id}`,
     blockId: "b1",
@@ -41,6 +42,9 @@ const unit = (
   loggedAt: AT,
   erasedAt: null,
   erasedBy: null,
+  withdrawnAt: null,
+  withdrawnBy: null,
+  withdrawReason: null,
   ...over,
 });
 
@@ -71,9 +75,14 @@ const list = (
   ...over,
 });
 
-function serve(open: ErasureRequestList, erased: ErasureRequestList = list([])) {
+function serve(
+  open: ErasureRequestList,
+  erased: ErasureRequestList = list([]),
+  withdrawn: ErasureRequestList = list([]),
+) {
   apiFetch.mockImplementation((path: string, init?: RequestInit) => {
     if (init?.method === "POST") return Promise.resolve({});
+    if (path.includes("status=withdrawn")) return Promise.resolve(withdrawn);
     return Promise.resolve(path.includes("status=erased") ? erased : open);
   });
 }
@@ -125,8 +134,8 @@ describe("Erasure requests (#279)", () => {
     serve(
       list([]),
       list([
-        unit("r1", "#05-123", { erasedAt: AT, erasedBy: person("a1", "Admin") }),
-        account("r2", null, { erasedAt: AT, erasedBy: null }),
+        unit("r1", "#05-123", { status: "erased", erasedAt: AT, erasedBy: person("a1", "Admin") }),
+        account("r2", null, { status: "erased", erasedAt: AT, erasedBy: null }),
       ]),
     );
     render(<ErasureRequests />);
@@ -147,7 +156,7 @@ describe("Erasure requests (#279)", () => {
     apiFetch.mockImplementation((path: string) =>
       path.includes("status=open")
         ? new Promise((resolve) => (late = resolve))
-        : Promise.resolve(list([unit("r2", "#09-09", { erasedAt: AT })])),
+        : Promise.resolve(list([unit("r2", "#09-09", { status: "erased", erasedAt: AT })])),
     );
     render(<ErasureRequests />);
     await waitFor(() => {
@@ -248,6 +257,169 @@ describe("Erasure requests (#279)", () => {
     });
   });
 
+  describe("withdrawing (#282)", () => {
+    const WITHDRAWN = {
+      status: "withdrawn",
+      withdrawnAt: AT,
+      withdrawnBy: person("a1", "Admin"),
+      withdrawReason: "changed_mind",
+    } as const;
+
+    it("has three tabs, Waiting, Erased and Withdrawn", async () => {
+      serve(list([]));
+      render(<ErasureRequests />);
+      await screen.findByText("No requests are waiting.");
+      expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
+        "Waiting",
+        "Erased",
+        "Withdrawn",
+      ]);
+    });
+
+    it("offers Withdraw… on a waiting row only, which opens the sheet", async () => {
+      const user = userEvent.setup();
+      serve(list([unit("r1", "#05-123")]));
+      render(<ErasureRequests />);
+      await user.click(
+        await screen.findByRole("button", { name: "Withdraw the request for Blk 123 #05-123" }),
+      );
+      expect(
+        screen.getByRole("dialog", { name: /Withdraw the request for Blk 123 #05-123/ }),
+      ).toBeVisible();
+      expect(screen.getByRole("button", { name: "Withdraw request" })).toBeDisabled();
+    });
+
+    it("lists the withdrawn ones with who, when and why, and nothing to press", async () => {
+      serve(
+        list([]),
+        list([]),
+        list([
+          unit("r1", "#05-123", WITHDRAWN),
+          account("r2", "Ben", {
+            ...WITHDRAWN,
+            withdrawnBy: person("a2", null),
+            withdrawReason: "mistake",
+          }),
+        ]),
+      );
+      render(<ErasureRequests />);
+      await userEvent.setup().click(await screen.findByRole("tab", { name: "Withdrawn" }));
+
+      const row = (await screen.findByText("#05-123")).closest("li") as HTMLElement;
+      expect(row).toHaveTextContent(
+        `Withdrawn ${formatDay(AT)} by Admin · They changed their mind`,
+      );
+      expect(screen.getByText("Account: Ben").closest("li")).toHaveTextContent(
+        `Withdrawn ${formatDay(AT)} by Someone · Logged by mistake`,
+      );
+      expect(screen.queryByRole("button", { name: /Withdraw|Erase/ })).toBeNull();
+      expect(row).not.toHaveTextContent("Erase by");
+      expect(row).not.toHaveTextContent("(overdue)");
+      expect(row.querySelector(".text-danger")).toBeNull();
+      expect(apiFetch).toHaveBeenCalledWith("/erasure-requests?status=withdrawn&limit=50");
+    });
+
+    it("says nothing has been withdrawn", async () => {
+      serve(list([]));
+      render(<ErasureRequests />);
+      await userEvent.setup().click(await screen.findByRole("tab", { name: "Withdrawn" }));
+      expect(await screen.findByText("No request has been withdrawn.")).toBeVisible();
+    });
+
+    it("withdraws, removes the row and says nothing was erased, until the tab changes", async () => {
+      const user = userEvent.setup();
+      serve(list([unit("r1", "#05-123")]));
+      render(<ErasureRequests />);
+      await user.click(
+        await screen.findByRole("button", { name: "Withdraw the request for Blk 123 #05-123" }),
+      );
+      await user.click(screen.getByRole("radio", { name: /Logged by mistake/ }));
+
+      serve(list([]));
+      await user.click(screen.getByRole("button", { name: "Withdraw request" }));
+
+      expect(await screen.findByRole("status")).toHaveTextContent("Withdrawn. Nothing was erased.");
+      expect(apiFetch).toHaveBeenCalledWith("/erasure-requests/r1/withdraw", {
+        method: "POST",
+        body: JSON.stringify({ reason: "mistake" }),
+      });
+      expect(await screen.findByText("No requests are waiting.")).toBeVisible();
+      expect(screen.queryByText("#05-123")).toBeNull();
+
+      await user.click(screen.getByRole("tab", { name: "Erased" }));
+      expect(screen.queryByRole("status")).toBeNull();
+    });
+
+    it("drops the notice when the admin then erases another request", async () => {
+      const user = userEvent.setup();
+      serve(list([unit("r1", "#05-123"), unit("r2", "#09-09")]));
+      render(<ErasureRequests />);
+      await user.click(
+        await screen.findByRole("button", { name: "Withdraw the request for Blk 123 #05-123" }),
+      );
+      await user.click(screen.getByRole("radio", { name: /Logged by mistake/ }));
+      serve(list([unit("r2", "#09-09")]));
+      await user.click(screen.getByRole("button", { name: "Withdraw request" }));
+      expect(await screen.findByRole("status")).toBeVisible();
+
+      await user.click(await screen.findByRole("button", { name: "Erase Blk 123 #09-09" }));
+      expect(screen.queryByRole("status")).toBeNull();
+    });
+
+    it("announces a second withdrawal again", async () => {
+      const user = userEvent.setup();
+      serve(list([unit("r1", "#05-123"), unit("r2", "#09-09")]));
+      render(<ErasureRequests />);
+      const withdraw = async (name: string, rest: ErasureRequest[]) => {
+        await user.click(await screen.findByRole("button", { name }));
+        await user.click(screen.getByRole("radio", { name: /Logged by mistake/ }));
+        serve(list(rest));
+        await user.click(screen.getByRole("button", { name: "Withdraw request" }));
+        return screen.findByRole("status");
+      };
+      const first = await withdraw("Withdraw the request for Blk 123 #05-123", [
+        unit("r2", "#09-09"),
+      ]);
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).toBeNull();
+      });
+      const second = await withdraw("Withdraw the request for Blk 123 #09-09", []);
+      expect(second).toHaveTextContent("Withdrawn. Nothing was erased.");
+      expect(second).not.toBe(first);
+    });
+
+    it("closes the sheet without a call, and reads the list again after a conflict", async () => {
+      const user = userEvent.setup();
+      serve(list([unit("r1", "#05-123")]));
+      render(<ErasureRequests />);
+      await user.click(
+        await screen.findByRole("button", { name: "Withdraw the request for Blk 123 #05-123" }),
+      );
+      await user.click(screen.getByRole("button", { name: "Cancel" }));
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).toBeNull();
+      });
+      expect(apiFetch).toHaveBeenCalledTimes(1);
+
+      await user.click(screen.getByRole("button", { name: /Withdraw the request for/ }));
+      await user.click(screen.getByRole("radio", { name: /changed their mind/ }));
+      apiFetch.mockImplementation((_path: string, init?: RequestInit) =>
+        init?.method === "POST"
+          ? Promise.reject(
+              new ApiRequestError(409, {
+                error: { code: "conflict", message: "That request has been withdrawn." },
+              }),
+            )
+          : Promise.resolve(list([])),
+      );
+      await user.click(screen.getByRole("button", { name: "Withdraw request" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "That request has been withdrawn.",
+      );
+      expect(await screen.findByText("No requests are waiting.")).toBeVisible();
+    });
+  });
+
   describe("the list failing", () => {
     it("says so, and tries again", async () => {
       const user = userEvent.setup();
@@ -274,7 +446,7 @@ describe("Erasure requests (#279)", () => {
       apiFetch.mockImplementation((path: string) =>
         path.includes("status=open")
           ? new Promise((_resolve, fail) => (reject = fail))
-          : Promise.resolve(list([unit("r2", "#09-09", { erasedAt: AT })])),
+          : Promise.resolve(list([unit("r2", "#09-09", { status: "erased", erasedAt: AT })])),
       );
       render(<ErasureRequests />);
       await waitFor(() => {

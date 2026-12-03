@@ -54,7 +54,12 @@ info:
 
     A request is logged with `POST /erasure-requests` (a member may pass on a
     householder's; only an admin may log an account's) and carried out by an
-    admin with `POST /erasure-requests/{id}/erase`. The retention job,
+    admin with `POST /erasure-requests/{id}/erase`. A request logged by
+    mistake, or one the person takes back before it is carried out, is
+    withdrawn by an admin with `POST /erasure-requests/{id}/withdraw`: it
+    stays as the record, with who withdrew it, when and why, and is no
+    longer **open**. Open means neither carried out nor withdrawn; a
+    subject has at most one open request. The retention job,
     `GET /retention/run`, erases a household holding personal data (a name,
     contact or religion, a visit where someone talked with us, or a follow-up
     note) 24 months after its last such visit (`low`, `medium` or `high`)
@@ -68,7 +73,8 @@ info:
     Nothing recreates an erased household from what was recorded before it
     was erased. The household keeps an erasure time (`erased_at`): when an
     admin carried out a request, or when the job met an open request; for an
-    erasure purely at the end of the retention period, the cutoff, 24 months
+    erasure purely at the end of the retention period (a withdrawn request
+    is not open), the cutoff, 24 months
     before that run, so a record saved since then and synced late is kept.
     (Its `updated_at` holds when the erasure actually happened, until the
     unit next changes; the run's record keeps it.) A visit
@@ -1231,19 +1237,54 @@ components:
         a member's `account`.
       enum: [household, account]
 
+    ErasureRequestStatus:
+      type: string
+      description: |
+        Where a request stands. `open` waits for an admin; `erased` was
+        carried out, by an admin or met by the retention job; `withdrawn` was
+        taken back by an admin before it was carried out. Erased and
+        withdrawn are final: a withdrawn request is never reopened, a new one
+        is logged instead.
+      enum: [open, erased, withdrawn]
+
+    ErasureWithdrawReason:
+      type: string
+      description: |
+        Why a request was withdrawn: it was logged by `mistake` (the wrong
+        unit or account, or the person did not ask), or the person
+        `changed_mind` before it was carried out. A fixed choice, not free
+        text, so the request still holds no personal data.
+      enum: [mistake, changed_mind]
+
     ErasureRequest:
       description: |
         A person's request to have their data erased, and, once an admin has
-        carried it out, the record that it was: when and by whom. It holds no
-        personal data of its own: who asked is the subject itself, never a
-        name.
+        carried it out or withdrawn it, the record of that: when, by whom
+        and, for a withdrawal, why. It holds no personal data of its own: who
+        asked is the subject itself, never a name.
       type: object
       additionalProperties: false
       required:
-        [id, kind, household, block, account, requestedAt, loggedBy, loggedAt, erasedAt, erasedBy]
+        [
+          id,
+          kind,
+          status,
+          household,
+          block,
+          account,
+          requestedAt,
+          loggedBy,
+          loggedAt,
+          erasedAt,
+          erasedBy,
+          withdrawnAt,
+          withdrawnBy,
+          withdrawReason,
+        ]
       properties:
         id: { type: string, format: uuid }
         kind: { $ref: "#/components/schemas/ErasureSubjectKind" }
+        status: { $ref: "#/components/schemas/ErasureRequestStatus" }
         household:
           description: |
             For a `household` request, the unit as it is now: once erased,
@@ -1274,13 +1315,29 @@ components:
         erasedAt:
           type: [string, "null"]
           format: date-time
-          description: When the data was erased; null while the request is open.
+          description: |
+            When the data was erased; null while the request is open, and on
+            a withdrawn one.
         erasedBy:
           description: |
-            The admin who carried it out. Null while open, and when the
-            retention job erased the same data first.
+            The admin who carried it out. Null while open, on a withdrawn
+            request, and when the retention job erased the same data first.
           oneOf:
             - $ref: "#/components/schemas/UserSummary"
+            - type: "null"
+        withdrawnAt:
+          type: [string, "null"]
+          format: date-time
+          description: When an admin withdrew it; null unless `status` is `withdrawn`.
+        withdrawnBy:
+          description: The admin who withdrew it; null unless `status` is `withdrawn`.
+          oneOf:
+            - $ref: "#/components/schemas/UserSummary"
+            - type: "null"
+        withdrawReason:
+          description: Why it was withdrawn; null unless `status` is `withdrawn`.
+          oneOf:
+            - $ref: "#/components/schemas/ErasureWithdrawReason"
             - type: "null"
 
     ErasureRequestList:
@@ -1317,6 +1374,14 @@ components:
             When the person asked; now when left out. Later than the
             server's clock (beyond `sync.clockSkewToleranceSeconds`) is
             `400`.
+
+    WithdrawErasureRequestRequest:
+      description: Withdrawing a request always needs a reason.
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: { $ref: "#/components/schemas/ErasureWithdrawReason" }
 
     RetentionRun:
       description: What one run of the retention job did. Counts only.
@@ -2801,16 +2866,19 @@ paths:
     get:
       tags: [Privacy]
       operationId: listErasureRequests
-      summary: Requests to erase data, waiting or carried out
+      summary: Requests to erase data, waiting, carried out or withdrawn
       description: |
         **Requires: admin.** `open` requests oldest first by `requestedAt`,
         since the oldest is the nearest to its deadline; `erased` ones most
-        recently erased first. The id settles a tie.
+        recently erased first; `withdrawn` ones most recently withdrawn
+        first. The id settles a tie.
       parameters:
         - name: status
           in: query
-          description: Waiting (`open`) or carried out (`erased`).
-          schema: { type: string, enum: [open, erased], default: open }
+          description: Waiting (`open`), carried out (`erased`) or withdrawn (`withdrawn`).
+          schema:
+            allOf: [{ $ref: "#/components/schemas/ErasureRequestStatus" }]
+            default: open
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Offset"
       responses:
@@ -2833,7 +2901,9 @@ paths:
         `POST /erasure-requests/{id}/erase`.
 
         A subject has at most one open request. Asking again while one is
-        open answers `200` with that request, unchanged.
+        open answers `200` with that request, unchanged. A carried-out or
+        withdrawn request is not open, so asking again after one logs a new
+        request (`201`).
       requestBody:
         required: true
         content:
@@ -2901,11 +2971,69 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
           description: |
-            `conflict`: the request was already carried out, or it is the
-            caller's own account, or the account is the last active admin.
+            `conflict`: the request was already carried out, or withdrawn, or
+            it is the caller's own account, or the account is the last active
+            admin.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+
+  /erasure-requests/{id}/withdraw:
+    post:
+      tags: [Privacy]
+      operationId: withdrawErasureRequest
+      summary: Withdraw an open request
+      description: |
+        **Requires: admin.** For a request logged by mistake, or one the
+        person takes back before it is carried out. Nothing is erased. The
+        request stays as the record, with who withdrew it, when and the
+        required `reason`, and leaves the open list: it no longer counts
+        toward its "erase by" date, the retention job no longer meets it, and
+        a new request may be logged for the same subject. A withdrawal is
+        final; if the person asks again, a new request is logged.
+
+        A withdrawal racing an admin carrying the request out, or the
+        retention job erasing the same data, is settled so exactly one wins:
+        a request carried out first is `409` here, and one withdrawn first is
+        `409` to `POST /erasure-requests/{id}/erase`.
+
+        Not to be confused with a household withdrawing agreement to calls
+        or messages (`/households/{id}/contact-withdrawal`).
+      parameters: [{ $ref: "#/components/parameters/PathId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WithdrawErasureRequestRequest" }
+      responses:
+        "200":
+          description: The request, withdrawn.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErasureRequest" }
+        "400":
+          description: The id is not a UUID, or the reason is missing or not one of the choices.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403":
+          description: |
+            `forbidden`: the caller is not an admin, including the member who
+            logged it. Also every refusal of the shared `Forbidden` response.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: |
+            `conflict`: the request was already carried out (by an admin or
+            the retention job), or already withdrawn.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "413": { $ref: "#/components/responses/ContentTooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
 
   /retention/run:
     get:

@@ -8,6 +8,7 @@ import {
   users,
   type ErasureRequestRow,
 } from "@/db/schema";
+import type { ErasureRequestStatus, ErasureWithdrawReason } from "@/generated/types.gen";
 import { checkNotAhead, type Clock } from "@/lib/clock";
 import { firstOrThrow, getOrThrow, isConstraintViolation, presentOrThrow } from "@/server/db-utils";
 import {
@@ -33,6 +34,7 @@ export type PersonRef = { id: string; name: string | null; image: string | null 
 export type ErasureRequestView = {
   id: string;
   kind: "household" | "account";
+  status: ErasureRequestStatus;
   household: HouseholdRow | null;
   block: BlockRow | null;
   account: PersonRef | null;
@@ -41,6 +43,9 @@ export type ErasureRequestView = {
   loggedAt: Date;
   erasedAt: Date | null;
   erasedBy: PersonRef | null;
+  withdrawnAt: Date | null;
+  withdrawnBy: PersonRef | null;
+  withdrawReason: ErasureWithdrawReason | null;
 };
 
 export type RetentionRunView = {
@@ -53,6 +58,25 @@ export type RetentionRunView = {
 
 const OPEN_HOUSEHOLD = "erasure_requests_one_open_household_idx";
 const OPEN_USER = "erasure_requests_one_open_user_idx";
+
+/* The one definition of open: neither carried out nor withdrawn. The partial unique indexes say the same. */
+export function openRequest() {
+  return and(isNull(erasureRequests.erasedAt), isNull(erasureRequests.withdrawnAt));
+}
+
+function requestStatus(row: ErasureRequestRow): ErasureRequestStatus {
+  if (row.erasedAt !== null) return "erased";
+  return row.withdrawnAt !== null ? "withdrawn" : "open";
+}
+
+function closedError(row: ErasureRequestRow): ConflictError {
+  return new ConflictError(
+    "conflict",
+    requestStatus(row) === "withdrawn"
+      ? "That request has been withdrawn."
+      : "That request has already been carried out.",
+  );
+}
 
 /* Three reads however many requests: their units with blocks, and every person named. */
 export async function viewRequests(
@@ -68,6 +92,7 @@ export async function viewRequests(
         row.loggedBy,
         ...(row.userId === null ? [] : [row.userId]),
         ...(row.erasedBy === null ? [] : [row.erasedBy]),
+        ...(row.withdrawnBy === null ? [] : [row.withdrawnBy]),
       ]),
     ),
   ];
@@ -93,6 +118,7 @@ export async function viewRequests(
     return {
       id: row.id,
       kind: unit === null ? "account" : "household",
+      status: requestStatus(row),
       household: unit?.household ?? null,
       block: unit?.block ?? null,
       account: row.userId === null ? null : person(row.userId),
@@ -101,6 +127,9 @@ export async function viewRequests(
       loggedAt: row.loggedAt,
       erasedAt: row.erasedAt,
       erasedBy: row.erasedBy === null ? null : person(row.erasedBy),
+      withdrawnAt: row.withdrawnAt,
+      withdrawnBy: row.withdrawnBy === null ? null : person(row.withdrawnBy),
+      withdrawReason: row.withdrawReason,
     };
   });
 }
@@ -173,7 +202,7 @@ export async function createErasureRequest(
       .from(erasureRequests)
       .where(
         and(
-          isNull(erasureRequests.erasedAt),
+          openRequest(),
           eq(
             input.kind === "household" ? erasureRequests.householdId : erasureRequests.userId,
             input.id,
@@ -203,9 +232,7 @@ export async function eraseRequest(
     const found = await tx.select().from(erasureRequests).where(eq(erasureRequests.id, id));
     const request = found[0];
     if (!request) throw new NotFoundError("No such request.");
-    const alreadyDone = () =>
-      new ConflictError("conflict", "That request has already been carried out.");
-    if (request.erasedAt !== null) throw alreadyDone();
+    if (requestStatus(request) !== "open") throw closedError(request);
 
     if (request.householdId !== null) {
       await eraseHousehold(tx, request.householdId, now);
@@ -221,30 +248,77 @@ export async function eraseRequest(
     const stamped = await tx
       .update(erasureRequests)
       .set({ erasedAt: now, erasedBy: actor.id })
-      .where(and(eq(erasureRequests.id, id), isNull(erasureRequests.erasedAt)))
+      .where(and(eq(erasureRequests.id, id), openRequest()))
       .returning({ id: erasureRequests.id });
-    if (stamped.length === 0) throw alreadyDone();
+    if (stamped.length === 0) {
+      // Carried out or withdrawn meanwhile: roll this erasure back.
+      const again = await tx.select().from(erasureRequests).where(eq(erasureRequests.id, id));
+      throw closedError(firstOrThrow(again, "the request"));
+    }
+  });
+  return viewOne(db, id);
+}
+
+/*
+ * Withdraws an open request. A household's is withdrawn under the household's
+ * lock, which the retention job holds while it reads the open request, so the
+ * withdrawal comes before the job's read or finds the request carried out.
+ * An account's takes no lock: the conditional stamp settles it.
+ */
+export async function withdrawErasureRequest(
+  db: Database,
+  id: string,
+  reason: ErasureWithdrawReason,
+  actor: Actor,
+  now: Date,
+): Promise<ErasureRequestView> {
+  await db.transaction(async (tx) => {
+    const found = await tx.select().from(erasureRequests).where(eq(erasureRequests.id, id));
+    const request = found[0];
+    if (!request) throw new NotFoundError("No such request.");
+    if (requestStatus(request) !== "open") throw closedError(request);
+
+    if (request.householdId !== null) {
+      await tx
+        .select({ id: households.id })
+        .from(households)
+        .where(eq(households.id, request.householdId))
+        .for("update");
+    }
+    const stamped = await tx
+      .update(erasureRequests)
+      .set({ withdrawnAt: now, withdrawnBy: actor.id, withdrawReason: reason })
+      .where(and(eq(erasureRequests.id, id), openRequest()))
+      .returning({ id: erasureRequests.id });
+    if (stamped.length === 0) {
+      const again = await tx.select().from(erasureRequests).where(eq(erasureRequests.id, id));
+      throw closedError(firstOrThrow(again, "the request"));
+    }
   });
   return viewOne(db, id);
 }
 
 export async function listErasureRequests(
   db: Database,
-  options: { status: "open" | "erased"; limit: number; offset: number },
+  options: { status: ErasureRequestStatus; limit: number; offset: number },
 ): Promise<{
   rows: ErasureRequestView[];
   total: number;
   lastRun: RetentionRunView | null;
 }> {
-  const filter =
-    options.status === "open"
-      ? isNull(erasureRequests.erasedAt)
-      : isNotNull(erasureRequests.erasedAt);
-  /* The oldest request is the nearest its deadline; carried-out ones read newest first. The id settles a tie (#212). */
-  const order =
-    options.status === "open"
-      ? [asc(erasureRequests.requestedAt), asc(erasureRequests.id)]
-      : [desc(erasureRequests.erasedAt), asc(erasureRequests.id)];
+  const filters = {
+    open: openRequest(),
+    erased: isNotNull(erasureRequests.erasedAt),
+    withdrawn: isNotNull(erasureRequests.withdrawnAt),
+  };
+  const filter = filters[options.status];
+  /* The oldest request is the nearest its deadline; closed ones read newest first. The id settles a tie (#212). */
+  const orders = {
+    open: [asc(erasureRequests.requestedAt), asc(erasureRequests.id)],
+    erased: [desc(erasureRequests.erasedAt), asc(erasureRequests.id)],
+    withdrawn: [desc(erasureRequests.withdrawnAt), asc(erasureRequests.id)],
+  };
+  const order = orders[options.status];
 
   const [page, counted, runs] = await Promise.all([
     db

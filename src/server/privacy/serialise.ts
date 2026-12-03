@@ -7,6 +7,7 @@ export function toErasureRequest(view: ErasureRequestView): ErasureRequest {
   return {
     id: view.id,
     kind: view.kind,
+    status: view.status,
     household: view.household === null ? null : toHousehold(view.household),
     block: view.block === null ? null : toBlock(view.block),
     account: view.account,
@@ -15,6 +16,9 @@ export function toErasureRequest(view: ErasureRequestView): ErasureRequest {
     loggedAt: view.loggedAt.toISOString(),
     erasedAt: view.erasedAt?.toISOString() ?? null,
     erasedBy: view.erasedBy,
+    withdrawnAt: view.withdrawnAt?.toISOString() ?? null,
+    withdrawnBy: view.withdrawnBy,
+    withdrawReason: view.withdrawReason,
   };
 }
 

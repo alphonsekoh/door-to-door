@@ -2,18 +2,24 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { UnitNumber } from "@/components/ui/unit-number";
+import { WithdrawRequestSheet } from "@/components/admin/withdraw-request-sheet";
 import { ConfirmDialog, SheetPresence } from "@/components/ui/sheet";
-import type { ErasureRequest, ErasureRequestList } from "@/generated/types.gen";
+import type {
+  ErasureRequest,
+  ErasureRequestList,
+  ErasureRequestStatus,
+} from "@/generated/types.gen";
 import { ApiRequestError, apiFetch } from "@/lib/api-client";
 import { failureLine } from "@/lib/failure-line";
 import { formatDay } from "@/lib/history/dates";
 import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import { eraseBy, isErasureOverdue } from "@/lib/privacy/due";
+import { closedLine } from "@/lib/privacy/closed-line";
 import { displayName } from "@/lib/teams/team-ui";
 
 const PAGE_SIZE = 50;
 
-type Tab = "open" | "erased";
+type Tab = ErasureRequestStatus;
 
 type State =
   | { status: "loading" }
@@ -23,7 +29,14 @@ type State =
 const TABS: readonly { id: Tab; label: string }[] = [
   { id: "open", label: "Waiting" },
   { id: "erased", label: "Erased" },
+  { id: "withdrawn", label: "Withdrawn" },
 ];
+
+const EMPTY: Record<Tab, string> = {
+  open: "No requests are waiting.",
+  erased: "Nothing has been erased on request.",
+  withdrawn: "No request has been withdrawn.",
+};
 
 function subject(request: ErasureRequest) {
   if (request.household !== null && request.block !== null) {
@@ -63,15 +76,19 @@ function retentionLine(list: ErasureRequestList): string {
 
 /*
  * Requests to erase data (#279): waiting, oldest first, each with the date it
- * must be carried out by, and the erased ones for the record. Erasing asks
- * first, since it cannot be undone. A footer says when the retention job last
- * ran, or warns that it never has, so a job that was never set up shows.
+ * must be carried out by, and the erased and withdrawn ones for the record
+ * (#282). Erasing asks first, since it cannot be undone; withdrawing asks
+ * why. A footer says when the retention job last ran, or warns that it never
+ * has, so a job that was never set up shows.
  */
 export function ErasureRequests() {
   const [tab, setTab] = useState<Tab>("open");
   const [state, setState] = useState<State>({ status: "loading" });
   const [now] = useState(() => new Date());
   const [erasing, setErasing] = useState<ErasureRequest | null>(null);
+  const [withdrawing, setWithdrawing] = useState<ErasureRequest | null>(null);
+  /* A count, so a second withdrawal changes the keyed region and is announced again. */
+  const [withdrawn, setWithdrawn] = useState(0);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<{ at: string; message: string } | null>(null);
   const failureBlock = useRef<HTMLDivElement>(null);
@@ -110,6 +127,7 @@ export function ErasureRequests() {
   }, [failure]);
 
   async function erase(request: ErasureRequest): Promise<void> {
+    setWithdrawn(0);
     setFailure(null);
     setBusy(true);
     try {
@@ -141,6 +159,7 @@ export function ErasureRequests() {
             onClick={() => {
               if (tab !== id) {
                 setState({ status: "loading" });
+                setWithdrawn(0);
                 setTab(id);
               }
             }}
@@ -150,6 +169,12 @@ export function ErasureRequests() {
           </button>
         ))}
       </div>
+
+      {withdrawn > 0 ? (
+        <p key={withdrawn} role="status" className="notice-info">
+          Withdrawn. Nothing was erased.
+        </p>
+      ) : null}
 
       {state.status === "loading" ? (
         <p className="text-body text-foreground-muted">Loading…</p>
@@ -165,14 +190,13 @@ export function ErasureRequests() {
           </button>
         </div>
       ) : state.list.data.length === 0 ? (
-        <p className="text-body text-foreground-muted">
-          {tab === "open" ? "No requests are waiting." : "Nothing has been erased on request."}
-        </p>
+        <p className="text-body text-foreground-muted">{EMPTY[tab]}</p>
       ) : (
         <ul className="space-y-2">
           {state.list.data.map((request) => {
             const due = eraseBy(request.requestedAt);
-            const overdue = request.erasedAt === null && isErasureOverdue(due, now);
+            const open = request.status === "open";
+            const overdue = open && isErasureOverdue(due, now);
             const failed = failure?.at === request.id;
             return (
               <li key={request.id} className="rounded-xl border border-border bg-surface p-4">
@@ -181,7 +205,7 @@ export function ErasureRequests() {
                   Asked {formatDay(request.requestedAt)} · passed on by{" "}
                   {displayName(request.loggedBy.name)}
                 </p>
-                {request.erasedAt === null ? (
+                {open ? (
                   <p
                     className={`text-caption ${overdue ? "font-semibold text-danger" : "text-foreground-muted"}`}
                   >
@@ -189,14 +213,9 @@ export function ErasureRequests() {
                     {overdue ? " (overdue)" : ""}
                   </p>
                 ) : (
-                  <p className="text-caption text-foreground-muted">
-                    Erased {formatDay(request.erasedAt)}
-                    {request.erasedBy === null
-                      ? " by the retention job"
-                      : ` by ${displayName(request.erasedBy.name)}`}
-                  </p>
+                  <p className="text-caption text-foreground-muted">{closedLine(request)}</p>
                 )}
-                {request.erasedAt === null ? (
+                {open ? (
                   <div
                     ref={failed ? failureBlock : null}
                     className="mt-3 scroll-clear-nav space-y-3"
@@ -212,11 +231,25 @@ export function ErasureRequests() {
                       aria-label={`Erase ${called(request)}`}
                       onClick={() => {
                         notePress();
+                        setWithdrawn(0);
                         setErasing(request);
                       }}
                       className="min-h-11 w-full btn-danger-outline rounded-lg px-3 text-body font-medium"
                     >
                       Erase…
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      aria-label={`Withdraw the request for ${called(request)}`}
+                      onClick={() => {
+                        notePress();
+                        setWithdrawn(0);
+                        setWithdrawing(request);
+                      }}
+                      className="min-h-11 w-full btn-secondary rounded-lg px-3 text-body font-medium"
+                    >
+                      Withdraw…
                     </button>
                   </div>
                 ) : null}
@@ -234,6 +267,24 @@ export function ErasureRequests() {
           {retentionLine(list)}
         </p>
       )}
+
+      <SheetPresence>
+        {withdrawing === null ? null : (
+          <WithdrawRequestSheet
+            request={withdrawing}
+            subject={called(withdrawing)}
+            onClose={() => {
+              setWithdrawing(null);
+            }}
+            onDone={() => {
+              setWithdrawing(null);
+              setWithdrawn((count) => count + 1);
+              void load(tab);
+            }}
+            onConflict={() => void load(tab)}
+          />
+        )}
+      </SheetPresence>
 
       <SheetPresence>
         {erasing === null ? null : (

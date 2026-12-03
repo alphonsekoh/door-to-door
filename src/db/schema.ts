@@ -35,6 +35,11 @@ export const interestLevelEnum = pgEnum("interest_level", [
   "declined",
 ]);
 
+export const erasureWithdrawReasonEnum = pgEnum("erasure_withdraw_reason", [
+  "mistake",
+  "changed_mind",
+]);
+
 export const sessionStatusEnum = pgEnum("session_status", ["draft", "active", "ended"]);
 
 export const sessionKindEnum = pgEnum("session_kind", ["regular", "follow_up"]);
@@ -495,8 +500,9 @@ export const followUps = pgTable(
 
 /*
  * A request to erase a household's or an account's data, and once carried out
- * the record that it was. Holds no personal data: who asked is the subject
- * itself, and there is no free text.
+ * the record that it was, or that it was withdrawn (#282). Holds no personal
+ * data: who asked is the subject itself, and the withdrawal reason is a fixed
+ * choice, never free text.
  */
 export const erasureRequests = pgTable(
   "erasure_requests",
@@ -511,6 +517,9 @@ export const erasureRequests = pgTable(
     loggedAt: timestamp("logged_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
     erasedAt: timestamp("erased_at", { withTimezone: true, mode: "date" }),
     erasedBy: uuid("erased_by").references(() => users.id, { onDelete: "restrict" }),
+    withdrawnAt: timestamp("withdrawn_at", { withTimezone: true, mode: "date" }),
+    withdrawnBy: uuid("withdrawn_by").references(() => users.id, { onDelete: "restrict" }),
+    withdrawReason: erasureWithdrawReasonEnum("withdraw_reason"),
   },
   (table) => [
     check(
@@ -521,13 +530,22 @@ export const erasureRequests = pgTable(
       "erasure_requests_erased_by_check",
       sql`${table.erasedBy} IS NULL OR ${table.erasedAt} IS NOT NULL`,
     ),
-    // One open request per subject, held here so two admins cannot both log it.
+    check(
+      "erasure_requests_withdrawn_check",
+      sql`(${table.withdrawnAt} IS NULL) = (${table.withdrawnBy} IS NULL) AND (${table.withdrawnAt} IS NULL) = (${table.withdrawReason} IS NULL)`,
+    ),
+    check(
+      "erasure_requests_one_outcome_check",
+      sql`${table.erasedAt} IS NULL OR ${table.withdrawnAt} IS NULL`,
+    ),
+    // One open (neither carried out nor withdrawn) request per subject, held
+    // here so two admins cannot both log it.
     uniqueIndex("erasure_requests_one_open_household_idx")
       .on(table.householdId)
-      .where(sql`${table.erasedAt} IS NULL`),
+      .where(sql`${table.erasedAt} IS NULL AND ${table.withdrawnAt} IS NULL`),
     uniqueIndex("erasure_requests_one_open_user_idx")
       .on(table.userId)
-      .where(sql`${table.erasedAt} IS NULL`),
+      .where(sql`${table.erasedAt} IS NULL AND ${table.withdrawnAt} IS NULL`),
     index("erasure_requests_erased_idx").on(table.erasedAt),
   ],
 );
