@@ -239,7 +239,6 @@ describe("HouseholdHistorySheet", () => {
 describe("a notice inside the panel takes focus (#300)", () => {
   const visited: HouseholdHistory = {
     ...history,
-    contact: null,
     visits: [
       {
         id: "v1",

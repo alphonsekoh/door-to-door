@@ -5,6 +5,7 @@ import type { FollowUp, FollowUpList } from "@/generated/types.gen";
 import type * as ApiClientModule from "@/lib/api-client";
 import userEvent from "@testing-library/user-event";
 import { focusDropped, pressByKey } from "../../../test/focus-dropped";
+import { at, methodOf } from "../../../test/at";
 
 const { apiFetch } = vi.hoisted(() => ({ apiFetch: vi.fn() }));
 vi.mock("@/lib/api-client", async () => {
@@ -520,7 +521,7 @@ describe("a note that leaves the list (#300)", () => {
   /* Answers the change by hand; the re-read after it has `after`, once the
      change is out of the way. Anything else a sheet asks for is empty. */
   function serve(before: FollowUp[], after: FollowUp[]) {
-    const change = { release: () => undefined as void };
+    const change = { release: (): void => undefined };
     let changed = false;
     apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
       if (path.startsWith("/sessions?")) return Promise.resolve(page([]));
@@ -537,8 +538,7 @@ describe("a note that leaves the list (#300)", () => {
     return change;
   }
 
-  const requests = () =>
-    apiFetch.mock.calls.filter(([, init]) => init?.method !== undefined).length;
+  const requests = () => apiFetch.mock.calls.filter((call) => methodOf(call) !== undefined).length;
 
   /* Where the sentence sits: between what was before and after it. */
   function between(line: HTMLElement, before: string, after: string | null) {
@@ -553,7 +553,7 @@ describe("a note that leaves the list (#300)", () => {
     const user = userEvent.setup();
     render(<FollowUpsScreen />);
     const marks = await screen.findAllByRole("button", { name: "Mark done" });
-    await pressByKey(user, marks[1] as HTMLElement);
+    await pressByKey(user, at(marks, 1));
     await focusDropped();
 
     change.release();
@@ -575,7 +575,7 @@ describe("a note that leaves the list (#300)", () => {
     const user = userEvent.setup();
     render(<FollowUpsScreen />);
     const marks = await screen.findAllByRole("button", { name: "Mark done" });
-    await pressByKey(user, marks[2] as HTMLElement);
+    await pressByKey(user, at(marks, 2));
     await focusDropped();
     change.release();
     between(await screen.findByText("Marked done."), "Note 2", null);
@@ -599,7 +599,7 @@ describe("a note that leaves the list (#300)", () => {
     const change = serve(three, [note("1"), note("3")]);
     render(<FollowUpsScreen />);
     const marks = await screen.findAllByRole("button", { name: "Mark done" });
-    fireEvent.click(marks[1] as HTMLElement);
+    fireEvent.click(at(marks, 1));
     change.release();
     const line = await screen.findByText("Marked done.");
     between(line, "Note 1", "Note 3");
@@ -612,12 +612,12 @@ describe("a note that leaves the list (#300)", () => {
     const user = userEvent.setup();
     render(<FollowUpsScreen />);
     const marks = await screen.findAllByRole("button", { name: "Mark done" });
-    await pressByKey(user, marks[1] as HTMLElement);
+    await pressByKey(user, at(marks, 1));
     await focusDropped();
     change.release();
     await screen.findByText("Marked done.");
 
-    fireEvent.click(screen.getAllByRole("button", { name: "Mark done" })[0] as HTMLElement);
+    fireEvent.click(at(screen.getAllByRole("button", { name: "Mark done" }), 0));
     expect(screen.queryByText("Marked done.")).not.toBeInTheDocument();
   });
 
@@ -626,7 +626,7 @@ describe("a note that leaves the list (#300)", () => {
     const user = userEvent.setup();
     render(<FollowUpsScreen />);
     const marks = await screen.findAllByRole("button", { name: "Mark done" });
-    await pressByKey(user, marks[1] as HTMLElement);
+    await pressByKey(user, at(marks, 1));
     await focusDropped();
     change.release();
     await screen.findByText("Marked done.");
@@ -642,11 +642,11 @@ describe("a note that leaves the list (#300)", () => {
       note("2", { status: "suggested" }),
       note("3", { status: "suggested" }),
     ];
-    const change = serve(mine, [mine[0] as FollowUp, mine[2] as FollowUp]);
+    const change = serve(mine, [at(mine, 0), at(mine, 2)]);
     const user = userEvent.setup();
     render(<FollowUpsScreen />);
     const withdraws = await screen.findAllByRole("button", { name: "Withdraw" });
-    const opener = withdraws[1] as HTMLElement;
+    const opener = at(withdraws, 1);
     await pressByKey(user, opener);
     await user.type(await screen.findByLabelText("Why withdraw it?"), "Wrong unit");
     await user.click(screen.getByRole("button", { name: "Withdraw suggestion" }));
@@ -674,11 +674,11 @@ describe("a note that leaves the list (#300)", () => {
       async (opener, view, confirm, words, overrides) => {
         search.value = view === "list" ? "" : `view=${view}`;
         const notes = [note("1", overrides), note("2", overrides), note("3", overrides)];
-        const change = serve(notes, [notes[0] as FollowUp, notes[2] as FollowUp]);
+        const change = serve(notes, [at(notes, 0), at(notes, 2)]);
         const user = userEvent.setup();
         render(<FollowUpsScreen />);
         const buttons = await screen.findAllByRole("button", { name: opener });
-        await pressByKey(user, buttons[1] as HTMLElement);
+        await pressByKey(user, at(buttons, 1));
         await user.type(await screen.findByRole("textbox"), "Visited last week");
         await user.click(
           within(screen.getByRole("dialog")).getByRole("button", { name: new RegExp(confirm) }),
@@ -698,11 +698,11 @@ describe("a note that leaves the list (#300)", () => {
         note("2", { status: "suggested" }),
         note("3", { status: "suggested" }),
       ];
-      const change = serve(notes, [notes[0] as FollowUp, notes[2] as FollowUp]);
+      const change = serve(notes, [at(notes, 0), at(notes, 2)]);
       const user = userEvent.setup();
       render(<FollowUpsScreen />);
       const adds = await screen.findAllByRole("button", { name: "Add to list" });
-      await pressByKey(user, adds[1] as HTMLElement);
+      await pressByKey(user, at(adds, 1));
       const confirm = await within(await screen.findByRole("dialog")).findByRole("button", {
         name: "Add to list",
       });

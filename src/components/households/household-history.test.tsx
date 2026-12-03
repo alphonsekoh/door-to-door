@@ -7,6 +7,7 @@ import type { ActiveSession, FollowUp, HouseholdHistory, Visit } from "@/generat
 import { ApiRequestError } from "@/lib/api-client";
 import type * as ApiClientModule from "@/lib/api-client";
 import { focusDropped, pressByKey } from "../../../test/focus-dropped";
+import { at } from "../../../test/at";
 import { landWhileTyping } from "../../../test/land-while-typing";
 
 const { apiFetch } = vi.hoisted(() => ({ apiFetch: vi.fn() }));
@@ -1271,7 +1272,7 @@ describe("a note that leaves its section (#300)", () => {
       "button",
       { name: "Mark done" },
     );
-    await pressByKey(user, marks[1] as HTMLElement);
+    await pressByKey(user, at(marks, 1));
     await focusDropped();
 
     act(() => {
@@ -1383,7 +1384,7 @@ describe("a note that leaves its section (#300)", () => {
     const release = gate();
     const user = userEvent.setup();
     render(<Parent before={[FIRST, SECOND]} after={[SECOND]} release={release} />);
-    await pressByKey(user, screen.getAllByRole("button", { name: "Mark done" })[0] as HTMLElement);
+    await pressByKey(user, at(screen.getAllByRole("button", { name: "Mark done" }), 0));
     act(() => {
       release.go();
     });

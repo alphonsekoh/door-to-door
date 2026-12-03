@@ -11,6 +11,7 @@ import {
 import type { HouseholdAttention, InterestLevel } from "@/generated/types.gen";
 import type * as ApiClientModule from "@/lib/api-client";
 import { focusDropped, pressByKey } from "../../../test/focus-dropped";
+import { at, methodOf } from "../../../test/at";
 
 /* A door's label, drawn in pieces so its unit number never breaks: the
    innermost element in a card's link holding the whole of it. The table's door
@@ -1005,7 +1006,7 @@ describe("a door that leaves the list (#300)", () => {
 
   async function addAt(user: ReturnType<typeof userEvent.setup>, index: number, byKey = true) {
     const adds = await screen.findAllByRole("button", { name: "Add to list" });
-    const opener = adds[index] as HTMLElement;
+    const opener = at(adds, index);
     if (byKey) await pressByKey(user, opener);
     else fireEvent.click(opener);
     const sheet = within(screen.getByRole("dialog"));
@@ -1020,7 +1021,7 @@ describe("a door that leaves the list (#300)", () => {
 
   it("ends on the message in the row's place, as a row of one cell, after the sheet gave focus back", async () => {
     const user = userEvent.setup();
-    const { answer } = serveAdd([three[0] as HouseholdAttention, three[2] as HouseholdAttention]);
+    const { answer } = serveAdd([at(three, 0), at(three, 2)]);
     render(<AttentionList />);
     const opener = await addAt(user, 1);
 
@@ -1044,12 +1045,12 @@ describe("a door that leaves the list (#300)", () => {
     expect(doors()).toEqual(["#05-12", "#06-01"]);
 
     await user.keyboard("{Enter}");
-    expect(apiFetch.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1);
+    expect(apiFetch.mock.calls.filter((call) => methodOf(call) === "POST")).toHaveLength(1);
   });
 
   it("puts the message last when the last door was added, and above the empty line when none is left", async () => {
     const user = userEvent.setup();
-    const { answer } = serveAdd([three[0] as HouseholdAttention, three[1] as HouseholdAttention]);
+    const { answer } = serveAdd([at(three, 0), at(three, 1)]);
     render(<AttentionList />);
     await addAt(user, 2);
     await answer();
@@ -1077,7 +1078,7 @@ describe("a door that leaves the list (#300)", () => {
 
   it("is drawn in place, with nothing focused, after a tap", async () => {
     const user = userEvent.setup();
-    const { answer } = serveAdd([three[0] as HouseholdAttention, three[2] as HouseholdAttention]);
+    const { answer } = serveAdd([at(three, 0), at(three, 2)]);
     render(<AttentionList />);
     await addAt(user, 1, false);
     await answer();
@@ -1089,7 +1090,7 @@ describe("a door that leaves the list (#300)", () => {
 
   it("goes when the search changes", async () => {
     const user = userEvent.setup();
-    const { answer } = serveAdd([three[0] as HouseholdAttention, three[2] as HouseholdAttention]);
+    const { answer } = serveAdd([at(three, 0), at(three, 2)]);
     render(<AttentionList />);
     await addAt(user, 1);
     await answer();
@@ -1100,7 +1101,7 @@ describe("a door that leaves the list (#300)", () => {
 
   it("goes when the block changes, and when the sort is pressed", async () => {
     const user = userEvent.setup();
-    const { answer } = serveAdd([three[0] as HouseholdAttention, three[2] as HouseholdAttention]);
+    const { answer } = serveAdd([at(three, 0), at(three, 2)]);
     render(<AttentionList />);
     await addAt(user, 1);
     await answer();
@@ -1112,14 +1113,14 @@ describe("a door that leaves the list (#300)", () => {
 
   it("Cancel on the sheet with an earlier message showing returns to Add to list", async () => {
     const user = userEvent.setup();
-    const { answer } = serveAdd([three[0] as HouseholdAttention, three[2] as HouseholdAttention]);
+    const { answer } = serveAdd([at(three, 0), at(three, 2)]);
     render(<AttentionList />);
     await addAt(user, 1);
     await answer();
     await screen.findByText("Added to the follow-up list.");
 
     const adds = screen.getAllByRole("button", { name: "Add to list" });
-    await pressByKey(user, adds[0] as HTMLElement);
+    await pressByKey(user, at(adds, 0));
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => {
       expect(adds[0]).toHaveFocus();

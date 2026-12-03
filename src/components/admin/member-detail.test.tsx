@@ -7,6 +7,7 @@ import { ApiRequestError } from "@/lib/api-client";
 import type * as ApiClientModule from "@/lib/api-client";
 import { formatDayTime } from "@/lib/history/dates";
 import { focusDropped, pressByKey } from "../../../test/focus-dropped";
+import { at } from "../../../test/at";
 
 const { apiFetch, useRole } = vi.hoisted(() => ({ apiFetch: vi.fn(), useRole: vi.fn() }));
 vi.mock("@/lib/hooks/use-role", () => ({ useRole }));
@@ -716,9 +717,9 @@ describe("where focus goes when a sign-in, or the button for all of them, has go
   ];
 
   /* The delete is answered by hand; the list is then read again, also by hand. */
-  function setup(signIns: SignIn[], after: SignIn[], user: User = alice, failWith?: unknown) {
+  function setup(signIns: SignIn[], after: SignIn[], user: User = alice, failWith?: Error) {
     const reread = held();
-    const answer = { go: () => undefined as void };
+    const answer = { go: (): void => undefined };
     serveReads(user, [Promise.resolve(signIns), reread.promise], () =>
       failWith === undefined
         ? new Promise((resolve) => {
@@ -728,7 +729,12 @@ describe("where focus goes when a sign-in, or the button for all of them, has go
           })
         : Promise.reject(failWith),
     );
-    return { answer, reread: () => reread.settle(after) };
+    return {
+      answer,
+      reread: () => {
+        reread.settle(after);
+      },
+    };
   }
 
   function between(line: HTMLElement, before: string, after: string | null) {
@@ -740,7 +746,7 @@ describe("where focus goes when a sign-in, or the button for all of them, has go
 
   it("Sign out ends on Signed out. in the sign-in's place", async () => {
     const user = userEvent.setup();
-    const { answer, reread } = setup(three, [three[0] as SignIn, three[2] as SignIn]);
+    const { answer, reread } = setup(three, [at(three, 0), at(three, 2)]);
     render(<MemberDetail userId="u1" />);
     await screen.findByText("Chrome on Android");
     const button = within(card("Safari on iPhone")).getByRole("button", { name: /^Sign out / });
@@ -767,7 +773,7 @@ describe("where focus goes when a sign-in, or the button for all of them, has go
 
   it("is drawn above 'Not signed in anywhere.' when the last one goes", async () => {
     const user = userEvent.setup();
-    const { answer, reread } = setup([three[0] as SignIn], []);
+    const { answer, reread } = setup([at(three, 0)], []);
     render(<MemberDetail userId="u1" />);
     await screen.findByText("Chrome on Android");
     await pressByKey(user, screen.getByRole("button", { name: /^Sign out Chrome/ }));
@@ -787,7 +793,7 @@ describe("where focus goes when a sign-in, or the button for all of them, has go
     const user = userEvent.setup();
     const { reread } = setup(
       three,
-      [three[0] as SignIn, three[2] as SignIn],
+      [at(three, 0), at(three, 2)],
       alice,
       new ApiRequestError(404, { error: { code: "not_found", message: "Gone." } }),
     );
@@ -806,7 +812,7 @@ describe("where focus goes when a sign-in, or the button for all of them, has go
   });
 
   it("moves nothing after a tap, and draws the sentence in place", async () => {
-    const { answer, reread } = setup(three, [three[0] as SignIn, three[2] as SignIn]);
+    const { answer, reread } = setup(three, [at(three, 0), at(three, 2)]);
     render(<MemberDetail userId="u1" />);
     await screen.findByText("Chrome on Android");
     fireEvent.click(within(card("Safari on iPhone")).getByRole("button", { name: /^Sign out / }));
@@ -851,7 +857,7 @@ describe("where focus goes when a sign-in, or the button for all of them, has go
     useRole.mockReturnValue({ userId: "u1", isAdmin: true });
     const user = userEvent.setup();
     const here = signIn("s0", "Safari on iPhone", true);
-    const { answer, reread } = setup([here, three[0] as SignIn], [here], {
+    const { answer, reread } = setup([here, at(three, 0)], [here], {
       ...alice,
       role: "admin",
     });

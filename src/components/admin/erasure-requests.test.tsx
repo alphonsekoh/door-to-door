@@ -8,6 +8,7 @@ import type * as ApiClientModule from "@/lib/api-client";
 import { eraseBy } from "@/lib/privacy/due";
 import { formatDay } from "@/lib/history/dates";
 import { focusDropped, pressByKey } from "../../../test/focus-dropped";
+import { at, methodOf } from "../../../test/at";
 
 const { apiFetch } = vi.hoisted(() => ({ apiFetch: vi.fn() }));
 vi.mock("@/lib/api-client", async () => {
@@ -473,7 +474,7 @@ describe("Erasure requests (#279)", () => {
 
     it("Withdraw ends on its sentence in the row's place, after the sheet gave focus back", async () => {
       const user = userEvent.setup();
-      const reread = serveChange([three[0] as ErasureRequest, three[2] as ErasureRequest]);
+      const reread = serveChange([at(three, 0), at(three, 2)]);
       render(<ErasureRequests />);
       const opener = await withdrawing(user, "Blk 123 #05-22");
       await user.click(screen.getByRole("button", { name: "Withdraw request" }));
@@ -496,14 +497,14 @@ describe("Erasure requests (#279)", () => {
       expect(line.closest("ul")).not.toBeNull();
 
       await user.keyboard("{Enter}");
-      expect(apiFetch.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1);
+      expect(apiFetch.mock.calls.filter((call) => methodOf(call) === "POST")).toHaveLength(1);
       await user.tab();
       expect(screen.getByRole("button", { name: "Erase Blk 123 #05-33" })).toHaveFocus();
     });
 
     it("goes last for the last row, and above the empty line for the only one", async () => {
       const user = userEvent.setup();
-      const reread = serveChange([three[0] as ErasureRequest, three[1] as ErasureRequest]);
+      const reread = serveChange([at(three, 0), at(three, 1)]);
       render(<ErasureRequests />);
       await withdrawing(user, "Blk 123 #05-33");
       await user.click(screen.getByRole("button", { name: "Withdraw request" }));
@@ -543,7 +544,7 @@ describe("Erasure requests (#279)", () => {
 
     it("moves nothing after a tap, which noted no control, and draws the sentence in place", async () => {
       const user = userEvent.setup();
-      const reread = serveChange([three[0] as ErasureRequest, three[2] as ErasureRequest]);
+      const reread = serveChange([at(three, 0), at(three, 2)]);
       render(<ErasureRequests />);
       await withdrawing(user, "Blk 123 #05-22", false);
       await user.click(screen.getByRole("button", { name: "Withdraw request" }));
@@ -558,7 +559,7 @@ describe("Erasure requests (#279)", () => {
 
     it("Erase… ends on Erased. in the row's place, after the confirm gave focus back", async () => {
       const user = userEvent.setup();
-      const reread = serveChange([three[0] as ErasureRequest, three[1] as ErasureRequest]);
+      const reread = serveChange([at(three, 0), at(three, 1)]);
       render(<ErasureRequests />);
       const opener = await screen.findByRole("button", { name: "Erase Blk 123 #05-33" });
       await pressByKey(user, opener);
@@ -580,7 +581,7 @@ describe("Erasure requests (#279)", () => {
 
     it("Cancel on Withdraw… with an earlier sentence showing returns to Withdraw…", async () => {
       const user = userEvent.setup();
-      const reread = serveChange([three[0] as ErasureRequest, three[2] as ErasureRequest]);
+      const reread = serveChange([at(three, 0), at(three, 2)]);
       render(<ErasureRequests />);
       await withdrawing(user, "Blk 123 #05-22");
       await user.click(screen.getByRole("button", { name: "Withdraw request" }));
@@ -606,7 +607,7 @@ describe("Erasure requests (#279)", () => {
       "a 409 on Withdraw says it in the row's place, and Cancel ends there, %s",
       async (_how, byKey) => {
         const user = userEvent.setup();
-        const reread = serveChange([three[0] as ErasureRequest, three[2] as ErasureRequest], () =>
+        const reread = serveChange([at(three, 0), at(three, 2)], () =>
           Promise.reject(
             new ApiRequestError(409, {
               error: { code: "conflict", message: "That request has already been carried out." },
@@ -634,7 +635,7 @@ describe("Erasure requests (#279)", () => {
 
     it("goes when the tab changes", async () => {
       const user = userEvent.setup();
-      const reread = serveChange([three[0] as ErasureRequest, three[2] as ErasureRequest]);
+      const reread = serveChange([at(three, 0), at(three, 2)]);
       render(<ErasureRequests />);
       await withdrawing(user, "Blk 123 #05-22");
       await user.click(screen.getByRole("button", { name: "Withdraw request" }));

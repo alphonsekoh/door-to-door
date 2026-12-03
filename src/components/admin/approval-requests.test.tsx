@@ -8,6 +8,7 @@ import type * as ApiClientModule from "@/lib/api-client";
 import { formatDay } from "@/lib/history/dates";
 import { approvalCount } from "@/lib/session/approval-count";
 import { focusDropped, pressByKey } from "../../../test/focus-dropped";
+import { methodOf } from "../../../test/at";
 import { nextFrame } from "../../../test/next-frame";
 
 const { apiFetch } = vi.hoisted(() => ({ apiFetch: vi.fn() }));
@@ -396,7 +397,7 @@ describe("a person who leaves the list (#300)", () => {
   function serveChange(before: User[], after: User[], approval: "pending" | "blocked" = "pending") {
     const change = {
       /* The change is answered. */
-      release: () => undefined as void,
+      release: (): void => undefined,
       /* Then the list is read again, a moment later as a network does. */
       reread: () => Promise.resolve(),
     };
@@ -449,7 +450,7 @@ describe("a person who leaves the list (#300)", () => {
     between(line, "Pat", "Sam");
 
     await user.keyboard("{Enter}");
-    expect(apiFetch.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1);
+    expect(apiFetch.mock.calls.filter((call) => methodOf(call) === "POST")).toHaveLength(1);
     await user.tab();
     expect(screen.getByRole("link", { name: "Sam" })).toHaveFocus();
   });

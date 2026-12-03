@@ -5,6 +5,7 @@ import type { FollowUp, FollowUpList } from "@/generated/types.gen";
 import type * as ApiClientModule from "@/lib/api-client";
 import userEvent from "@testing-library/user-event";
 import { focusDropped, pressByKey } from "../../../test/focus-dropped";
+import { at, methodOf } from "../../../test/at";
 
 const { apiFetch } = vi.hoisted(() => ({ apiFetch: vi.fn() }));
 vi.mock("@/lib/api-client", async () => {
@@ -538,7 +539,7 @@ describe("AdminFollowUps", () => {
 describe("a note that leaves its tab (#300)", () => {
   /* The change is answered by hand; the reads after it see `after`. */
   function serveChange(before: Pages, after: Pages) {
-    const change = { release: () => undefined as void };
+    const change = { release: (): void => undefined };
     let changed = false;
     apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
       if (init?.method === undefined) return read(path, changed ? after : before);
@@ -552,8 +553,7 @@ describe("a note that leaves its tab (#300)", () => {
     return change;
   }
 
-  const requests = () =>
-    apiFetch.mock.calls.filter(([, init]) => init?.method !== undefined).length;
+  const requests = () => apiFetch.mock.calls.filter((call) => methodOf(call) !== undefined).length;
 
   const suggestions = [note("1"), note("2"), note("3")];
   const without = (notes: FollowUp[], id: string) => notes.filter((one) => one.id !== id);
@@ -573,7 +573,7 @@ describe("a note that leaves its tab (#300)", () => {
     const user = userEvent.setup();
     render(<AdminFollowUps />);
     const adds = await screen.findAllByRole("button", { name: "Add to list" });
-    await pressByKey(user, adds[1] as HTMLElement);
+    await pressByKey(user, at(adds, 1));
     const add = within(await screen.findByRole("dialog")).getByRole("button", {
       name: "Add to list",
     });
@@ -599,7 +599,7 @@ describe("a note that leaves its tab (#300)", () => {
     const user = userEvent.setup();
     render(<AdminFollowUps />);
     const dismisses = await screen.findAllByRole("button", { name: "Dismiss" });
-    await pressByKey(user, dismisses[2] as HTMLElement);
+    await pressByKey(user, at(dismisses, 2));
     await user.type(await screen.findByLabelText("Why not add it?"), "Moved");
     await user.click(screen.getByRole("button", { name: "Dismiss suggestion" }));
     change.release();
@@ -625,7 +625,7 @@ describe("a note that leaves its tab (#300)", () => {
       const user = userEvent.setup();
       render(<AdminFollowUps />);
       const marks = await screen.findAllByRole("button", { name: "Mark done" });
-      await pressByKey(user, marks[1] as HTMLElement);
+      await pressByKey(user, at(marks, 1));
       await focusDropped();
       change.release();
 
@@ -644,7 +644,7 @@ describe("a note that leaves its tab (#300)", () => {
       const user = userEvent.setup();
       render(<AdminFollowUps />);
       const marks = await screen.findAllByRole("button", { name: "Mark done" });
-      await pressByKey(user, marks[0] as HTMLElement);
+      await pressByKey(user, at(marks, 0));
       await focusDropped();
       change.release();
 
@@ -660,7 +660,7 @@ describe("a note that leaves its tab (#300)", () => {
       const user = userEvent.setup();
       render(<AdminFollowUps />);
       const removes = await screen.findAllByRole("button", { name: "Remove from list" });
-      await pressByKey(user, removes[2] as HTMLElement);
+      await pressByKey(user, at(removes, 2));
       await user.type(await screen.findByLabelText("Why take it off the list?"), "Moved away");
       await user.click(
         within(screen.getByRole("dialog")).getByRole("button", { name: "Remove from list" }),
@@ -675,7 +675,7 @@ describe("a note that leaves its tab (#300)", () => {
     });
 
     it("puts the sentence above the empty line when the last door goes", async () => {
-      const change = serveChange({ list: [notes[0] as FollowUp] }, { list: [] });
+      const change = serveChange({ list: [at(notes, 0)] }, { list: [] });
       const user = userEvent.setup();
       render(<AdminFollowUps />);
       await pressByKey(user, await screen.findByRole("button", { name: "Mark done" }));
@@ -694,7 +694,7 @@ describe("a note that leaves its tab (#300)", () => {
       const user = userEvent.setup();
       render(<AdminFollowUps />);
       const marks = await screen.findAllByRole("button", { name: "Mark done" });
-      await pressByKey(user, marks[1] as HTMLElement);
+      await pressByKey(user, at(marks, 1));
       await focusDropped();
       change.release();
       await screen.findByText("Marked done.");

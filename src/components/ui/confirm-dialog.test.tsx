@@ -52,7 +52,12 @@ describe("ConfirmDialog", () => {
       const line = useRef<HTMLParagraphElement>(null);
       return (
         <>
-          <button type="button" onClick={() => setOpen(true)}>
+          <button
+            type="button"
+            onClick={() => {
+              setOpen(true);
+            }}
+          >
             Open
           </button>
           <p ref={line} tabIndex={-1}>
@@ -62,8 +67,12 @@ describe("ConfirmDialog", () => {
             <ConfirmDialog
               {...props}
               returnFocus={line}
-              onConfirm={() => setOpen(false)}
-              onCancel={() => setOpen(false)}
+              onConfirm={() => {
+                setOpen(false);
+              }}
+              onCancel={() => {
+                setOpen(false);
+              }}
             />
           ) : null}
         </>

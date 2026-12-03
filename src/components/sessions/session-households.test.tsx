@@ -566,7 +566,7 @@ describe("an ended follow-up session", () => {
 describe("a household that leaves the session (#300)", () => {
   /* The remove is answered by hand; the picks read after it come from `after`. */
   function serveRemove(after: SessionHousehold[]) {
-    const answer = { go: () => undefined as void };
+    const answer = { go: (): void => undefined };
     let removed = false;
     server({
       picks: () => Promise.resolve({ data: removed ? after : PICKS }),
@@ -611,7 +611,7 @@ describe("a household that leaves the session (#300)", () => {
 
     await user.keyboard("{Enter}");
     expect(
-      apiFetch.mock.calls.filter(([, init]) => (init as { method?: string })?.method === "DELETE"),
+      apiFetch.mock.calls.filter(([, init]) => (init as { method?: string }).method === "DELETE"),
     ).toHaveLength(1);
   });
 
