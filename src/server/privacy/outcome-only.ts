@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray, isNotNull, isNull, notInArray, or, sql } from "drizzle-orm";
-import type { Database } from "@/db/client";
+import type { Database, DbOrTx } from "@/db/client";
 import { households, visits } from "@/db/schema";
 import { OUTCOME_ONLY } from "@/lib/visits/outcome-only";
 
@@ -9,7 +9,7 @@ import { OUTCOME_ONLY } from "@/lib/visits/outcome-only";
  * outcome only) and when it was first visited. A grouped subquery to left join: Drizzle renders an interpolated
  * column unqualified, so a correlated one would compare the wrong column.
  */
-export function visitDates(db: Database) {
+export function visitDates(db: DbOrTx) {
   return db
     .select({
       householdId: visits.householdId,

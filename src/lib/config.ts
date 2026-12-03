@@ -70,7 +70,7 @@ const httpUrl = z.string().refine(
       return false;
     }
   },
-  { message: "must be an http or https URL" },
+  { error: "must be an http or https URL" },
 );
 
 /* Lower-case labels of letters, digits and inner hyphens, at least two of them. */
@@ -78,7 +78,7 @@ const DOMAIN_NAME =
   /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
 
 const domainName = z.string().regex(DOMAIN_NAME, {
-  message: "must be a lower-case domain name, such as gmail.com, with no @",
+  error: "must be a lower-case domain name, such as gmail.com, with no @",
 });
 
 const PRIVACY_REQUIRED =
@@ -128,7 +128,7 @@ export const appConfigSchema = z.strictObject({
                   ? "is required once auth.google is set: list the domains Google sign-in is for"
                   : "must be a list of domain names",
             })
-            .min(1, { message: "must list at least one domain" }),
+            .min(1, { error: "must list at least one domain" }),
         })
         .optional(),
     })

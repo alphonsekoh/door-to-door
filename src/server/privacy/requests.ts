@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
-import type { Database } from "@/db/client";
+import type { DbOrTx } from "@/db/client";
 import {
   blocks,
   erasureRequests,
@@ -80,7 +80,7 @@ function closedError(row: ErasureRequestRow): ConflictError {
 
 /* Three reads however many requests: their units with blocks, and every person named. */
 export async function viewRequests(
-  db: Database,
+  db: DbOrTx,
   rows: readonly ErasureRequestRow[],
 ): Promise<ErasureRequestView[]> {
   if (rows.length === 0) return [];
@@ -134,7 +134,7 @@ export async function viewRequests(
   });
 }
 
-async function viewOne(db: Database, id: string): Promise<ErasureRequestView> {
+async function viewOne(db: DbOrTx, id: string): Promise<ErasureRequestView> {
   const rows = await db.select().from(erasureRequests).where(eq(erasureRequests.id, id));
   return firstOrThrow(await viewRequests(db, rows), "the request");
 }
@@ -151,7 +151,7 @@ export type NewErasureRequest = {
  * at once cannot make two.
  */
 export async function createErasureRequest(
-  db: Database,
+  db: DbOrTx,
   input: NewErasureRequest,
   actor: Actor,
   clock: Clock,
@@ -223,7 +223,7 @@ export async function createErasureRequest(
  * one out: the second finds it stamped and is told so.
  */
 export async function eraseRequest(
-  db: Database,
+  db: DbOrTx,
   id: string,
   actor: Actor,
   now: Date,
@@ -266,7 +266,7 @@ export async function eraseRequest(
  * An account's takes no lock: the conditional stamp settles it.
  */
 export async function withdrawErasureRequest(
-  db: Database,
+  db: DbOrTx,
   id: string,
   reason: ErasureWithdrawReason,
   actor: Actor,
@@ -299,7 +299,7 @@ export async function withdrawErasureRequest(
 }
 
 export async function listErasureRequests(
-  db: Database,
+  db: DbOrTx,
   options: { status: ErasureRequestStatus; limit: number; offset: number },
 ): Promise<{
   rows: ErasureRequestView[];

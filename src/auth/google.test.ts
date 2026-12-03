@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Adapter, AdapterUser } from "next-auth/adapters";
 import type * as Credentials from "@/server/auth/credentials";
-import type { Database } from "@/db/client";
+import type { DbOrTx } from "@/db/client";
+import { unconnectedDatabase } from "@/db/testing";
 import {
   SignInRefused,
   allowGoogleSignIn,
@@ -22,7 +23,7 @@ vi.mock("@/server/auth/credentials", async (importOriginal) => ({
   findUserForSignIn,
 }));
 
-const db = {} as Database;
+const db = unconnectedDatabase();
 const GOOGLE = { domains: ["gmail.com", "tjc.sg", "tjc.org"] };
 const ALICE = { id: "a", email: "alice@gmail.com", deactivatedAt: null };
 
@@ -199,7 +200,7 @@ describe("allowGoogleSignIn: where Google vouches for the address", () => {
     );
 
   beforeEach(() => {
-    findUserForSignIn.mockImplementation((_db: Database, email: string) =>
+    findUserForSignIn.mockImplementation((_db: DbOrTx, email: string) =>
       Promise.resolve({ ...ALICE, email }),
     );
   });

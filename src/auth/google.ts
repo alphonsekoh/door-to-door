@@ -1,7 +1,7 @@
 import { AuthError, customFetch } from "next-auth";
 import type { Adapter, AdapterUser } from "next-auth/adapters";
 import Google, { type GoogleProfile } from "next-auth/providers/google";
-import type { Database } from "@/db/client";
+import type { DbOrTx } from "@/db/client";
 import { findUserForSignIn, normaliseEmail } from "@/server/auth/credentials";
 import type { AppConfig, RuntimeConfig } from "@/lib/config";
 import { emailDomain } from "@/lib/session/google-domains";
@@ -117,7 +117,7 @@ function googleVouchesFor(email: string, hd: unknown, domains: readonly string[]
  * waiting for approval, or rejected, signs in to see where it stands.
  */
 export async function allowGoogleSignIn(
-  db: Database,
+  db: DbOrTx,
   google: GoogleSettings,
   user: Claimed,
   profile: Asserted,
@@ -141,7 +141,7 @@ export async function allowGoogleSignIn(
  * otherwise link the Google account to: on a shared phone, member B's Google
  * would become a way into member A's account.
  */
-export function linkByEmailOnly(adapter: Adapter, db: Database): Adapter {
+export function linkByEmailOnly(adapter: Adapter, db: DbOrTx): Adapter {
   return {
     ...adapter,
     async createUser(user: AdapterUser): Promise<AdapterUser> {

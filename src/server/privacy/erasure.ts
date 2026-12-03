@@ -1,5 +1,5 @@
 import { and, eq, gte, inArray, sql } from "drizzle-orm";
-import type { Database } from "@/db/client";
+import type { DbOrTx } from "@/db/client";
 import {
   accounts,
   authSessions,
@@ -32,7 +32,7 @@ import { lockAccountChange } from "@/server/users/service";
  * erasure committed; an erasure waiting behind a write deletes what it stored.
  */
 export async function eraseHousehold(
-  tx: Database,
+  tx: DbOrTx,
   id: string,
   now: Date,
   /* Sync refuses records saved before this; the retention job passes its cutoff. */
@@ -82,7 +82,7 @@ export async function eraseHousehold(
  * a kept outcome-only one included (its created_at is at or after the cutoff).
  */
 export async function assertHoldsSomething(
-  tx: Database,
+  tx: DbOrTx,
   householdId: string,
   household: { erasedAt: Date | null },
 ): Promise<void> {
@@ -113,7 +113,7 @@ export const erasedEmail = (id: string) => `erased-${id.toLowerCase()}@erased.in
  * deactivating does (#125).
  */
 export async function eraseAccount(
-  tx: Database,
+  tx: DbOrTx,
   id: string,
   actorId: string | null,
   now: Date,

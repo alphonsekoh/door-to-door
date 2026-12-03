@@ -1,6 +1,6 @@
 import { drizzle } from "drizzle-orm/node-postgres";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { resetDatabase, type Database } from "@/db/client";
+import { resetDatabase } from "@/db/client";
 import * as schema from "@/db/schema";
 import { createTestPool, signedInAs, truncateAll } from "@/db/testing";
 
@@ -282,7 +282,7 @@ function pausedBefore<T extends object>(builder: T, before: () => Promise<unknow
 
 describe("a note resolved between the page and its notes", () => {
   it("leaves the household out rather than answer it with no notes", async () => {
-    const real = drizzle(pool, { schema }) as unknown as Database;
+    const real = drizzle(pool, { schema });
     let selects = 0;
     const racing = new Proxy(real, {
       get(target, property) {

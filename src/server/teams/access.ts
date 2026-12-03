@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
-import type { Database } from "@/db/client";
+import type { DbOrTx } from "@/db/client";
 import type { Role } from "@/db/schema";
 import { sessionTeamMembers, sessionTeams, users, visitTeammates } from "@/db/schema";
 import { appendTo, getOrThrow, selectInChunks } from "@/server/db-utils";
@@ -22,7 +22,7 @@ export type PersonRow = { id: string; name: string | null; image: string | null 
 export type TeamStamp = { id: string; name: string; members: PersonRow[] };
 
 export async function teamIdFor(
-  db: Database,
+  db: DbOrTx,
   userId: string,
   sessionId: string,
 ): Promise<string | null> {
@@ -36,7 +36,7 @@ export async function teamIdFor(
 
 /* Everyone on the team now except the author: what gets frozen onto a visit. */
 export async function snapshotTeammates(
-  db: Database,
+  db: DbOrTx,
   teamId: string,
   authorId: string,
 ): Promise<string[]> {
@@ -47,7 +47,7 @@ export async function snapshotTeammates(
   return found.map((row) => row.userId);
 }
 
-const membership = (db: Database, userId: string, teamId: string) =>
+const membership = (db: DbOrTx, userId: string, teamId: string) =>
   db
     .select({ userId: sessionTeamMembers.userId })
     .from(sessionTeamMembers)
@@ -55,7 +55,7 @@ const membership = (db: Database, userId: string, teamId: string) =>
     .limit(1);
 
 export async function isCurrentMember(
-  db: Database,
+  db: DbOrTx,
   userId: string,
   teamId: string,
   lock?: "key share",
@@ -75,7 +75,7 @@ export async function isCurrentMember(
  * landing between this check and the write.
  */
 export async function canAmend(
-  db: Database,
+  db: DbOrTx,
   actor: { id: string; role: Role },
   visit: { memberId: string; teamId: string | null },
 ): Promise<boolean> {
@@ -90,7 +90,7 @@ export async function canAmend(
  * author is active is the caller's to judge: createVisit under the author's
  * lock, sync per request, since its author is always the caller (D-83-11).
  */
-export async function autoJoin(db: Database, sessionId: string, userId: string): Promise<void> {
+export async function autoJoin(db: DbOrTx, sessionId: string, userId: string): Promise<void> {
   await db.execute(sql`
     insert into session_participants (session_id, user_id)
     select ${sessionId}::uuid, id from users where id = ${userId}::uuid and role = 'member'
@@ -104,7 +104,7 @@ export async function autoJoin(db: Database, sessionId: string, userId: string):
  * race never writes a second snapshot.
  */
 export async function stampVisit(
-  db: Database,
+  db: DbOrTx,
   visitId: string,
   teamId: string | null,
   authorId: string,
@@ -114,7 +114,7 @@ export async function stampVisit(
 
 /* stampVisit for visits one author just inserted together: one snapshot, one insert. */
 export async function stampVisits(
-  db: Database,
+  db: DbOrTx,
   visitIds: readonly string[],
   teamId: string | null,
   authorId: string,
@@ -137,7 +137,7 @@ export async function stampVisits(
  * order.
  */
 export async function attachTeams<T extends { id: string; teamId: string | null }>(
-  db: Database,
+  db: DbOrTx,
   rows: T[],
 ): Promise<(T & { team: TeamStamp | null })[]> {
   const stamped = rows.filter((row) => row.teamId !== null);

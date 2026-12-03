@@ -1,12 +1,22 @@
 import { attachDatabasePool } from "@vercel/functions/db-connections";
 import { drizzle } from "drizzle-orm/node-postgres";
-import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+import type { NodePgDatabase, NodePgQueryResultHKT } from "drizzle-orm/node-postgres";
+import type { PgDatabase } from "drizzle-orm/pg-core";
 import { Pool } from "pg";
 import { attachPoolErrorHandler } from "@/db/pool-errors";
 import * as schema from "@/db/schema";
 import { getConfig } from "@/server/config";
 
 export type Database = NodePgDatabase<typeof schema>;
+
+/*
+ * What a query needs: the connection or a transaction on it. Both extend
+ * PgDatabase, but a transaction is not a NodePgDatabase instance, so services
+ * that run in either take this (no-unsafe-class-instance-assignment).
+ * Database is for code that opens and owns its transaction: inside one,
+ * drizzle turns a nested transaction into a savepoint and drops its config.
+ */
+export type DbOrTx = PgDatabase<NodePgQueryResultHKT, typeof schema>;
 
 type Cached = { pool: Pool; db: Database };
 

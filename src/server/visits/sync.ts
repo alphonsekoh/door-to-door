@@ -1,5 +1,5 @@
 import { and, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
-import type { Database } from "@/db/client";
+import type { DbOrTx } from "@/db/client";
 import type { InterestLevel, SessionKind, SessionStatus } from "@/db/schema";
 import { blocks, households, outingSessions, sessionBlocks, visits } from "@/db/schema";
 import type { Clock } from "@/lib/clock";
@@ -128,7 +128,7 @@ type BatchReads = {
  * first, then the stored visits, whose sessions the last read takes along
  * with the ones named and the active one.
  */
-async function readBatch(db: Database, items: readonly SyncItem[]): Promise<BatchReads> {
+async function readBatch(db: DbOrTx, items: readonly SyncItem[]): Promise<BatchReads> {
   const blockIds = distinctUuidsInOrder(items.map((item) => item.blockId));
   /*
    * Read with the blocks, not after them (D-279): one more statement per
@@ -233,7 +233,7 @@ type Verdict =
  * throws. What is left is a replay to answer, or a record to write.
  */
 async function judgeItem(
-  db: Database,
+  db: DbOrTx,
   item: SyncItem,
   reads: BatchReads,
   caller: SyncCaller,
@@ -362,7 +362,7 @@ async function settle(work: () => Promise<WriteStatus>): Promise<Result> {
   }
 }
 
-async function persistOne(db: Database, write: Write): Promise<WriteStatus> {
+async function persistOne(db: DbOrTx, write: Write): Promise<WriteStatus> {
   try {
     return await persist(db, write);
   } catch (error) {
@@ -385,7 +385,7 @@ async function persistOne(db: Database, write: Write): Promise<WriteStatus> {
  * remove sees this visit, or this sees the remove.
  */
 async function refuseUnderLock(
-  tx: Database,
+  tx: DbOrTx,
   session: ResolvedSession,
   writes: readonly Write[],
 ): Promise<Map<Write, ApiError>> {
@@ -426,7 +426,7 @@ async function refuseUnderLock(
  * the session (already held), households in one order, visits, then notes.
  */
 async function insertRun(
-  tx: Database,
+  tx: DbOrTx,
   session: ResolvedSession,
   writes: readonly Write[],
   caller: SyncCaller,
@@ -498,7 +498,7 @@ async function insertRun(
  * A race is not an error, so the run's failure is not logged (D-251-11).
  */
 async function persistRun(
-  db: Database,
+  db: DbOrTx,
   session: ResolvedSession,
   entries: readonly RunEntry[],
   caller: SyncCaller,
@@ -549,7 +549,7 @@ class NotApplied extends Error {
  * Author, session, team, household and clientCreatedAt are set at insert and
  * never in the UPDATE (D-29-2, D-74-16).
  */
-async function persist(db: Database, write: Write): Promise<WriteStatus> {
+async function persist(db: DbOrTx, write: Write): Promise<WriteStatus> {
   const { item, memberId, session, createdAt, updatedAt } = write;
   const sessionId = session.id;
   try {
@@ -674,7 +674,7 @@ type Answers = { visits: Map<string, VisitRow>; marked: Map<string, string[]> };
  * resend answers it unchanged.
  */
 async function readAnswers(
-  db: Database,
+  db: DbOrTx,
   keys: readonly string[],
 ): Promise<Answers | { failure: unknown }> {
   if (keys.length === 0) {
@@ -709,7 +709,7 @@ function outcome(
 }
 
 async function judgeAndWrite(
-  db: Database,
+  db: DbOrTx,
   items: readonly SyncItem[],
   caller: SyncCaller,
   clock: Clock,
@@ -748,7 +748,7 @@ async function judgeAndWrite(
 
 /* Ids are distinct in the batch: a repeat goes to syncOneByOne. */
 async function syncBatch(
-  db: Database,
+  db: DbOrTx,
   sent: readonly SyncItem[],
   caller: SyncCaller,
   clock: Clock,
@@ -793,7 +793,7 @@ async function syncBatch(
  * The queue is keyed by id, so this is rare.
  */
 async function syncOneByOne(
-  db: Database,
+  db: DbOrTx,
   items: readonly SyncItem[],
   caller: SyncCaller,
   clock: Clock,
@@ -810,7 +810,7 @@ async function syncOneByOne(
  * one malformed record should still get the rest of their afternoon saved.
  */
 export async function syncVisits(
-  db: Database,
+  db: DbOrTx,
   items: SyncItem[],
   caller: SyncCaller,
   clock: Clock,
