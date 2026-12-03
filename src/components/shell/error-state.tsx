@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { PageHeader } from "@/components/ui/page-header";
 import { useRole } from "@/lib/hooks/use-role";
 import { useWaitingUpdate } from "@/lib/hooks/use-waiting-update";
@@ -24,8 +24,14 @@ export function ErrorState({ retry }: { retry: () => void }) {
     heading.current?.focus({ preventScroll: true });
   }, []);
 
+  /* After ScreenTrailKeeper's effect (an earlier sibling) has recorded this path. */
+  const [retraceable, setRetraceable] = useState(false);
+  useEffect(() => {
+    setRetraceable(canRetrace());
+  }, []);
+
   const offerUpdate = isSignedIn && waiting !== null;
-  const somewhereToGo = canRetrace() || pathname !== "/";
+  const somewhereToGo = retraceable || pathname !== "/";
 
   return (
     <>
@@ -52,7 +58,7 @@ export function ErrorState({ retry }: { retry: () => void }) {
               }}
               className="min-h-11 btn-primary rounded-lg px-4 text-body font-semibold"
             >
-              Update
+              Reload
             </button>
           ) : null}
           <button

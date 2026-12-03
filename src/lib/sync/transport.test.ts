@@ -88,7 +88,7 @@ describe("sendBatch", () => {
     expect(await sendBatch([item])).toEqual({ kind: "ok", results: [good] });
   });
 
-  it("keeps a result whose visit holds an interest level or religion it does not know", async () => {
+  it("keeps a result whose visit holds an interest level it does not know", async () => {
     const { sendBatch } = await load();
     const newer = { ...visit(item.id), followUpsMarkedDone: [], interestLevel: "maybe" };
     respond(200, () =>
@@ -98,6 +98,18 @@ describe("sendBatch", () => {
       kind: "ok",
       results: [{ id: item.id, status: "stale", visit: newer, error: null }],
     });
+  });
+
+  it("keeps a refusal whose error code it does not know", async () => {
+    const { sendBatch } = await load();
+    const refused = {
+      id: item.id,
+      status: "rejected",
+      visit: null,
+      error: { error: { code: "newer_code", message: "no" } },
+    };
+    respond(200, () => Promise.resolve({ results: [refused] }));
+    expect(await sendBatch([item])).toEqual({ kind: "ok", results: [refused] });
   });
 
   it("calls a reply that is not JSON at all invalid", async () => {

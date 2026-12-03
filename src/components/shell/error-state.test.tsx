@@ -1,6 +1,7 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ScreenTrailKeeper } from "@/components/shell/screen-trail-keeper";
 import { ErrorState } from "@/components/shell/error-state";
 import { arrived, resetTrail } from "@/lib/session/screen-trail";
 
@@ -22,7 +23,7 @@ const send = vi.hoisted(() => {
 });
 vi.mock("@/lib/pwa/sw-update", async (original) => ({
   ...(await original()),
-  hasRecordsToSend: () => Promise.resolve(send.sending),
+  hasRecordsToSend: (id: string | undefined) => Promise.resolve(id === "u1" && send.sending),
 }));
 
 function stubServiceWorker(waiting: boolean) {
@@ -44,6 +45,7 @@ function stubServiceWorker(waiting: boolean) {
 beforeEach(() => {
   nav.pathname = "/history";
   role.isSignedIn = true;
+  role.userId = "u1";
   send.sending = false;
   resetTrail();
   stubServiceWorker(false);
@@ -76,10 +78,16 @@ describe("ErrorState", () => {
     expect(screen.queryByRole("link", { name: "Back" })).toBeNull();
     unmount();
 
-    // A trail through the app, even to the home screen.
+    // A trail through the app, even to the home screen: the keeper records
+    // "/" in its effect, which runs before the error state reads the trail.
+    resetTrail();
     arrived("/history");
-    arrived("/");
-    render(<ErrorState retry={vi.fn()} />);
+    render(
+      <>
+        <ScreenTrailKeeper />
+        <ErrorState retry={vi.fn()} />
+      </>,
+    );
     expect(screen.getByRole("link", { name: "Back" })).toHaveAttribute("href", "/");
   });
 
@@ -91,7 +99,7 @@ describe("ErrorState", () => {
   it("offers no update when nothing is waiting", async () => {
     render(<ErrorState retry={vi.fn()} />);
     await act(() => Promise.resolve());
-    expect(screen.queryByRole("button", { name: "Update" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Reload" })).toBeNull();
     expect(screen.getByRole("button", { name: "Try again" })).toHaveClass("btn-primary");
   });
 
@@ -101,7 +109,7 @@ describe("ErrorState", () => {
     stubServiceWorker(true);
     render(<ErrorState retry={vi.fn()} />);
     await act(() => Promise.resolve());
-    expect(screen.queryByRole("button", { name: "Update" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Reload" })).toBeNull();
   });
 
   it("offers the update first when a newer version waits, and Try again second", async () => {
@@ -109,7 +117,7 @@ describe("ErrorState", () => {
     const { postMessage } = stubServiceWorker(true);
     render(<ErrorState retry={vi.fn()} />);
 
-    const update = await screen.findByRole("button", { name: "Update" });
+    const update = await screen.findByRole("button", { name: "Reload" });
     expect(update).toHaveClass("btn-primary");
     expect(screen.getByRole("button", { name: "Try again" })).toHaveClass("btn-secondary");
     expect(
@@ -127,7 +135,7 @@ describe("ErrorState", () => {
     const { postMessage } = stubServiceWorker(true);
     render(<ErrorState retry={vi.fn()} />);
 
-    await userEvent.click(await screen.findByRole("button", { name: "Update" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Reload" }));
 
     expect(
       await screen.findByText("Update ready. Reload once your saved visits have synced."),

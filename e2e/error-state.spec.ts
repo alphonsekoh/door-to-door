@@ -24,7 +24,7 @@ test("a screen that throws keeps the nav, and a tab leaves the error state", asy
   await expect(page.getByRole("heading", { level: 1, name: "Something went wrong" })).toBeVisible();
   await expect(nav).toBeVisible();
   // Not Next's default page.
-  await expect(page.getByText("Application error")).toBeHidden();
+  await expect(page.getByText("This page couldn’t load")).toBeHidden();
 
   // Try again is above the nav, not under it.
   const tryAgain = page.getByRole("button", { name: "Try again" });

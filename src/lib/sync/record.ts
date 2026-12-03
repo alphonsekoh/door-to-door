@@ -55,7 +55,8 @@ export function readRecord(raw: unknown): QueuedVisit {
   const salvage = zSalvageable.safeParse(raw);
   const itemIsOurs = salvage.success && salvage.data.id === salvage.data.item.id;
   /* The server's copy of the visit may hold a level this build does not
-     know, as a sync answer may (D-297-8); the knock itself never does. */
+     know, as a sync answer may (D-297-8); the knock itself is still checked
+     strictly by `zSalvageable` above. */
   if (itemIsOurs && fitsContract(zEnvelope, raw)) return raw as QueuedVisit;
 
   const id = String(field(raw, "id"));

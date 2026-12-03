@@ -76,6 +76,19 @@ describe("watchForWaitingWorker", () => {
     expect(onWaiting).toHaveBeenCalledWith(installing.worker);
   });
 
+  it("follows a worker already installing when it subscribes", () => {
+    const { registration, raw } = fakeRegistration();
+    const installing = fakeWorker();
+    raw.installing = installing.worker;
+    const onWaiting = vi.fn();
+    watchForWaitingWorker(registration, () => true, onWaiting);
+    expect(onWaiting).not.toHaveBeenCalled();
+
+    installing.raw.state = "installed";
+    installing.listeners.get("statechange")?.();
+    expect(onWaiting).toHaveBeenCalledWith(installing.worker);
+  });
+
   it("ignores states other than installed, and an update with no worker", () => {
     const { registration, raw, listeners } = fakeRegistration();
     const installing = fakeWorker();
