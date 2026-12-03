@@ -293,7 +293,11 @@ export function AttentionList() {
 
       {/* Pressed at a width with a table, the sort is under the heads; anywhere
           else nothing shows it, so a line says so (D-283-21). */}
-      {visible.length > 0 || gone !== null ? (
+      {/* A list left empty says what happened above its empty line. */}
+      {visible.length === 0 && gone !== null ? (
+        <LeftLine rows={leftRows} left={gone.left} as="div" />
+      ) : null}
+      {visible.length > 0 ? (
         /* A real table with its roles said outright, a table only where there
            is room for one (D-283-14); below that, the cards a phone has. */
         <div className="@container/data-table">

@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type ReactElement, useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
@@ -982,6 +982,171 @@ describe("adding a door to the follow-up list", () => {
       expect(screen.queryByRole("dialog")).toBeNull();
     });
     expect(apiFetch).not.toHaveBeenCalledWith("/follow-ups", expect.anything());
+  });
+});
+
+/* A door that leaves the list after Add to list is replaced, where it was,
+   by what the sheet said, which takes focus (#300). */
+describe("a door that leaves the list (#300)", () => {
+  const three = [row("#05-12"), row("#05-13"), row("#06-01")];
+
+  /* The add is answered at once; the re-read after it waits for the test. */
+  function serveAdd(after: HouseholdAttention[]) {
+    const reread = held();
+    let added = false;
+    serve(
+      () => (added ? reread.promise : page(three)),
+      () => {
+        added = true;
+      },
+    );
+    return { reread, answer: () => reread.answer(page(after)) };
+  }
+
+  async function addAt(user: ReturnType<typeof userEvent.setup>, index: number, byKey = true) {
+    const adds = await screen.findAllByRole("button", { name: "Add to list" });
+    const opener = adds[index] as HTMLElement;
+    if (byKey) await pressByKey(user, opener);
+    else fireEvent.click(opener);
+    const sheet = within(screen.getByRole("dialog"));
+    await user.type(sheet.getByLabelText("What should the next visit do?"), "Bring the booklet");
+    const add = sheet.getByRole("button", { name: "Add to list" });
+    await waitFor(() => {
+      expect(add).toBeEnabled();
+    });
+    await user.click(add);
+    return opener;
+  }
+
+  it("ends on the message in the row's place, as a row of one cell, after the sheet gave focus back", async () => {
+    const user = userEvent.setup();
+    const { answer } = serveAdd([three[0] as HouseholdAttention, three[2] as HouseholdAttention]);
+    render(<AttentionList />);
+    const opener = await addAt(user, 1);
+
+    // The premise: the sheet closed with the row still there, so focus went to its opener.
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    await waitFor(() => {
+      expect(opener).toHaveFocus();
+    });
+
+    await answer();
+    const line = await screen.findByText("Added to the follow-up list.");
+    expect(line).toHaveFocus();
+    expect(line).toHaveAttribute("role", "status");
+    const cell = line.closest("td");
+    expect(cell).toHaveAttribute("colspan", "6");
+    const tr = cell?.closest("tr");
+    expect(tr?.previousElementSibling).toHaveTextContent("#05-12");
+    expect(tr?.nextElementSibling).toHaveTextContent("#06-01");
+    expect(doors()).toEqual(["#05-12", "#06-01"]);
+
+    await user.keyboard("{Enter}");
+    expect(apiFetch.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1);
+  });
+
+  it("puts the message last when the last door was added, and above the empty line when none is left", async () => {
+    const user = userEvent.setup();
+    const { answer } = serveAdd([three[0] as HouseholdAttention, three[1] as HouseholdAttention]);
+    render(<AttentionList />);
+    await addAt(user, 2);
+    await answer();
+    const line = await screen.findByText("Added to the follow-up list.");
+    expect(line.closest("tr")?.nextElementSibling).toBeNull();
+  });
+
+  it("is drawn above the empty line when the last door goes", async () => {
+    const user = userEvent.setup();
+    const reread = held();
+    let added = false;
+    serve(
+      () => (added ? reread.promise : page([row("#05-12")])),
+      () => {
+        added = true;
+      },
+    );
+    render(<AttentionList />);
+    await addAt(user, 0);
+    await reread.answer(page([]));
+    const line = await screen.findByText("Added to the follow-up list.");
+    expect(line).toHaveFocus();
+    expect(line.parentElement?.nextElementSibling).toHaveTextContent("Nothing is waiting.");
+  });
+
+  it("is drawn in place, with nothing focused, after a tap", async () => {
+    const user = userEvent.setup();
+    const { answer } = serveAdd([three[0] as HouseholdAttention, three[2] as HouseholdAttention]);
+    render(<AttentionList />);
+    await addAt(user, 1, false);
+    await answer();
+    const line = await screen.findByText("Added to the follow-up list.");
+    expect(doors()).toEqual(["#05-12", "#06-01"]);
+    expect(line.closest("tr")?.previousElementSibling).toHaveTextContent("#05-12");
+    expect(line).not.toHaveFocus();
+  });
+
+  it("goes when the search changes", async () => {
+    const user = userEvent.setup();
+    const { answer } = serveAdd([three[0] as HouseholdAttention, three[2] as HouseholdAttention]);
+    render(<AttentionList />);
+    await addAt(user, 1);
+    await answer();
+    await screen.findByText("Added to the follow-up list.");
+    await user.type(searchBox(), "0");
+    expect(screen.queryByText("Added to the follow-up list.")).not.toBeInTheDocument();
+  });
+
+  it("goes when the block changes, and when the sort is pressed", async () => {
+    const user = userEvent.setup();
+    const { answer } = serveAdd([three[0] as HouseholdAttention, three[2] as HouseholdAttention]);
+    render(<AttentionList />);
+    await addAt(user, 1);
+    await answer();
+    await screen.findByText("Added to the follow-up list.");
+    await blocksListed();
+    await user.selectOptions(blockPicker(), "Blk 125");
+    expect(screen.queryByText("Added to the follow-up list.")).not.toBeInTheDocument();
+  });
+
+  it("Cancel on the sheet with an earlier message showing returns to Add to list", async () => {
+    const user = userEvent.setup();
+    const { answer } = serveAdd([three[0] as HouseholdAttention, three[2] as HouseholdAttention]);
+    render(<AttentionList />);
+    await addAt(user, 1);
+    await answer();
+    await screen.findByText("Added to the follow-up list.");
+
+    const adds = screen.getAllByRole("button", { name: "Add to list" });
+    await pressByKey(user, adds[0] as HTMLElement);
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => {
+      expect(adds[0]).toHaveFocus();
+    });
+  });
+
+  it("is replaced by an end line on the last page of Show more, which takes focus and does not scroll", async () => {
+    const user = userEvent.setup();
+    const first = Array.from({ length: 50 }, (_, index) =>
+      row(`#${String(index).padStart(2, "0")}-01`),
+    );
+    const next = held();
+    const scrolled = vi
+      .spyOn(Element.prototype, "scrollIntoView")
+      .mockImplementation(() => undefined);
+    serve((query) => (query.get("offset") === "0" ? page(first, 51) : next.promise));
+    render(<AttentionList />);
+    await screen.findByText(door("Blk 123, #00-01"));
+    await pressByKey(user, screen.getByRole("button", { name: "Show more (50 of 51)" }));
+    await focusDropped();
+
+    await next.answer(page([row("#99-01")], 51));
+    const end = await screen.findByText("All 51 are shown.");
+    expect(end).toHaveFocus();
+    expect(screen.queryByRole("button", { name: /Show more/ })).not.toBeInTheDocument();
+    expect(scrolled).not.toHaveBeenCalled();
+    scrolled.mockRestore();
   });
 });
 
