@@ -198,7 +198,7 @@ describe("refreshing", () => {
   });
 
   it("polls without the member touching anything", async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
     apiFetch.mockResolvedValue(session([block("123")]));
     render(<ActiveSessionScreen />);
     await vi.advanceTimersByTimeAsync(0);
@@ -209,7 +209,7 @@ describe("refreshing", () => {
   });
 
   it("stops polling once the screen is gone", async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
     apiFetch.mockResolvedValue(session([block("123")]));
     const { unmount } = render(<ActiveSessionScreen />);
     await vi.advanceTimersByTimeAsync(0);
@@ -230,7 +230,7 @@ describe("refreshing", () => {
     });
 
     it("asks nothing while hidden, and reads at once when seen again", async () => {
-      vi.useFakeTimers();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
       apiFetch.mockResolvedValue(session([block("123")]));
       render(<ActiveSessionScreen />);
       await vi.advanceTimersByTimeAsync(0);
@@ -248,7 +248,7 @@ describe("refreshing", () => {
     });
 
     it("does not read again on being seen when no poll fell while hidden", async () => {
-      vi.useFakeTimers();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
       apiFetch.mockResolvedValue(session([block("123")]));
       render(<ActiveSessionScreen />);
       await vi.advanceTimersByTimeAsync(0);
@@ -261,7 +261,7 @@ describe("refreshing", () => {
     });
 
     it("stops listening once the screen is gone", async () => {
-      vi.useFakeTimers();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
       apiFetch.mockResolvedValue(session([block("123")]));
       const { unmount } = render(<ActiveSessionScreen />);
       await vi.advanceTimersByTimeAsync(0);

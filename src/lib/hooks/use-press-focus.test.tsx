@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useLayoutEffect, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import { nextFrame } from "../../../test/next-frame";
@@ -13,16 +13,27 @@ type Answer = (accepted: boolean) => void;
 function Attempt({
   attempt,
   goes = false,
+  leaves = false,
+  stillDisabled = false,
+  noSentence = false,
   onDrawn = () => undefined,
 }: {
   attempt: () => Promise<boolean>;
   /* Go leaves the page while busy, and a new one comes back. */
   goes?: boolean;
+  /* Go is replaced by a sentence once it is accepted, which takes focus. */
+  leaves?: boolean;
+  /* Go is disabled again once accepted, as when it is also offline. */
+  stillDisabled?: boolean;
+  /* The fallback is never drawn. */
+  noSentence?: boolean;
   onDrawn?: (focused: Element | null) => void;
 }) {
   const { notePress, giveBack } = usePressFocus();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [accepted, setAccepted] = useState(false);
+  const sentence = useRef<HTMLParagraphElement>(null);
 
   useLayoutEffect(() => {
     if (failed) onDrawn(document.activeElement);
@@ -31,12 +42,11 @@ function Attempt({
   async function go(): Promise<void> {
     notePress();
     setBusy(true);
-    const accepted = await attempt();
+    const answer = await attempt();
     setBusy(false);
-    if (!accepted) {
-      setFailed(true);
-      giveBack();
-    }
+    if (answer) setAccepted(true);
+    else setFailed(true);
+    giveBack(sentence);
   }
 
   return (
@@ -48,17 +58,27 @@ function Attempt({
         }}
       >
         <input aria-label="Unit" />
-        {goes && busy ? null : (
-          <button type="submit" disabled={busy}>
+        {(goes && busy) || (leaves && accepted) ? null : (
+          <button type="submit" disabled={busy || (stillDisabled && accepted)}>
             Go
           </button>
         )}
       </form>
       <button type="button">Elsewhere</button>
-      <button type="button" onClick={() => { giveBack(); }}>
+      <button
+        type="button"
+        onClick={() => {
+          giveBack();
+        }}
+      >
         Refuse
       </button>
       {failed ? <p role="alert">Refused.</p> : null}
+      {accepted && !noSentence ? (
+        <p ref={sentence} tabIndex={-1}>
+          Done.
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -101,6 +121,17 @@ async function refusedAfterADrop(press: () => Promise<void> | void, answer: Answ
       expect(go()).toBeEnabled();
     });
     expect(screen.getByRole("alert")).toBeInTheDocument();
+  };
+}
+
+/* Pressed and disabled past a frame; then accepted, and drawn. */
+async function acceptedAfterADrop(press: () => Promise<void> | void, answer: Answer) {
+  await press();
+  expect(go()).toBeDisabled();
+  await nextFrame();
+  return async () => {
+    answer(true);
+    await screen.findByText("Done.");
   };
 }
 
@@ -236,5 +267,131 @@ describe("usePressFocus", () => {
     await screen.findByRole("alert");
     expect(document.body).toHaveFocus();
     expect(go()).not.toHaveFocus();
+  });
+
+  describe("after a press that was accepted (D-233-2)", () => {
+    it("gives focus back to the pressed button, without a scroll", async () => {
+      const { attempt, answer } = held();
+      const user = userEvent.setup();
+      render(<Attempt attempt={attempt} />);
+      const button = go();
+
+      const accept = await acceptedAfterADrop(() => user.click(button), answer);
+      expect(document.body).toHaveFocus();
+      focused.mockClear();
+
+      await accept();
+      await waitFor(() => {
+        expect(go()).toBeEnabled();
+      });
+      expect(button).toHaveFocus();
+      expect(focused.mock.contexts).toEqual([button]);
+      expect(focused).toHaveBeenCalledWith({ preventScroll: true });
+    });
+
+    it("takes it to the fallback, then into view, where the button has gone", async () => {
+      const { attempt, answer } = held();
+      const user = userEvent.setup();
+      const scrolled = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
+      render(<Attempt attempt={attempt} leaves />);
+
+      const accept = await acceptedAfterADrop(() => user.click(go()), answer);
+      focused.mockClear();
+      await accept();
+
+      const sentence = screen.getByText("Done.");
+      expect(screen.queryByRole("button", { name: "Go" })).toBeNull();
+      expect(sentence).toHaveFocus();
+      expect(focused.mock.contexts).toEqual([sentence]);
+      expect(focused).toHaveBeenCalledWith({ preventScroll: true });
+      expect(scrolled).toHaveBeenCalledExactlyOnceWith({ block: "nearest" });
+      expect(scrolled.mock.contexts).toEqual([sentence]);
+      scrolled.mockRestore();
+    });
+
+    it("leaves the fallback alone while the button is there to take it", async () => {
+      const { attempt, answer } = held();
+      const user = userEvent.setup();
+      const scrolled = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
+      render(<Attempt attempt={attempt} />);
+
+      const accept = await acceptedAfterADrop(() => user.click(go()), answer);
+      await accept();
+
+      expect(screen.getByText("Done.")).not.toHaveFocus();
+      expect(go()).toHaveFocus();
+      expect(scrolled).not.toHaveBeenCalled();
+      scrolled.mockRestore();
+    });
+
+    it("moves nothing while the button is still disabled, and forgets the press", async () => {
+      const { attempt, answer } = held();
+      const user = userEvent.setup();
+      render(<Attempt attempt={attempt} stillDisabled noSentence />);
+
+      await user.click(go());
+      await nextFrame();
+      focused.mockClear();
+      await act(async () => {
+        answer(true);
+        await nextFrame();
+      });
+      expect(go()).toBeDisabled();
+      expect(document.body).toHaveFocus();
+      expect(focused).not.toHaveBeenCalled();
+    });
+
+    it("takes the fallback instead while the button is still disabled", async () => {
+      const { attempt, answer } = held();
+      const user = userEvent.setup();
+      render(<Attempt attempt={attempt} stillDisabled />);
+
+      const accept = await acceptedAfterADrop(() => user.click(go()), answer);
+      await accept();
+      expect(go()).toBeDisabled();
+      expect(screen.getByText("Done.")).toHaveFocus();
+    });
+
+    it("leaves focus where the member put it while the attempt was out", async () => {
+      const { attempt, answer } = held();
+      const user = userEvent.setup();
+      render(<Attempt attempt={attempt} leaves />);
+
+      const accept = await acceptedAfterADrop(() => user.click(go()), answer);
+      const elsewhere = screen.getByRole("button", { name: "Elsewhere" });
+      await user.click(elsewhere);
+
+      await accept();
+      expect(elsewhere).toHaveFocus();
+    });
+
+    it("moves nothing after a press that focused no button, from the page", async () => {
+      const { attempt, answer } = held();
+      render(<Attempt attempt={attempt} leaves />);
+
+      const accept = await acceptedAfterADrop(() => {
+        fireEvent.click(go());
+      }, answer);
+      focused.mockClear();
+      await accept();
+      expect(document.body).toHaveFocus();
+      expect(focused).not.toHaveBeenCalled();
+    });
+
+    it("moves nothing when the fallback is not on the page", async () => {
+      const { attempt, answer } = held();
+      const user = userEvent.setup();
+      render(<Attempt attempt={attempt} leaves noSentence />);
+
+      await user.click(go());
+      await nextFrame();
+      focused.mockClear();
+      answer(true);
+      await waitFor(() => {
+        expect(screen.queryByRole("button", { name: "Go" })).toBeNull();
+      });
+      expect(document.body).toHaveFocus();
+      expect(focused).not.toHaveBeenCalled();
+    });
   });
 });

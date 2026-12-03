@@ -373,7 +373,7 @@ describe("AdminRecords", () => {
 
   it("never draws a read for the filters just left that lands before the next pick's load starts", async () => {
     // The pick's load waits a tick; the screen already shows the new filter.
-    vi.useFakeTimers();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
       const held = new Map<string, Held>();
       apiFetch.mockImplementation((path: string) => {
@@ -1102,7 +1102,7 @@ describe("AdminRecords", () => {
   });
 
   it("re-reads the records every 30 seconds, so a member's new record turns up", async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
     try {
       serve([entry("#05-123")]);
       render(<AdminRecords />);
