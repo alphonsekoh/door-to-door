@@ -17,7 +17,7 @@ import { firstOrThrow, isConstraintViolation } from "@/server/db-utils";
 import { ConflictError, NotFoundError } from "@/server/http/errors";
 import { eraseAccount, eraseHousehold } from "@/server/privacy/erasure";
 import { clearOutcomeOnly, visitDates } from "@/server/privacy/outcome-only";
-import type { RetentionRunView } from "@/server/privacy/requests";
+import { openRequest, type RetentionRunView } from "@/server/privacy/requests";
 import { lockAccountChange } from "@/server/users/service";
 
 /*
@@ -144,7 +144,7 @@ async function actOnDueHousehold(
     const open = await tx
       .select({ id: erasureRequests.id })
       .from(erasureRequests)
-      .where(and(eq(erasureRequests.householdId, id), isNull(erasureRequests.erasedAt)))
+      .where(and(eq(erasureRequests.householdId, id), openRequest()))
       .limit(1);
     /*
      * Purely about age, it is stamped at the cutoff and keeps the outcome-only
@@ -160,7 +160,7 @@ async function actOnDueHousehold(
     await tx
       .update(erasureRequests)
       .set({ erasedAt: now })
-      .where(and(eq(erasureRequests.householdId, id), isNull(erasureRequests.erasedAt)));
+      .where(and(eq(erasureRequests.householdId, id), openRequest()));
     return "erased";
   });
 }
@@ -264,7 +264,7 @@ export async function runRetention(db: Database, clock: Clock): Promise<Retentio
           await tx
             .update(erasureRequests)
             .set({ erasedAt: now })
-            .where(and(eq(erasureRequests.userId, id), isNull(erasureRequests.erasedAt)));
+            .where(and(eq(erasureRequests.userId, id), openRequest()));
           return true;
         });
         if (erased) counts.accounts += 1;

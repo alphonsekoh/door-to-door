@@ -401,6 +401,68 @@ describe("accounts", () => {
   });
 });
 
+describe("withdrawn requests", () => {
+  const OLD = new Date("2020-01-01T00:00:00Z");
+  const withdrawn = (column: "household_id" | "user_id", id: string, requested: string) =>
+    pool.query(
+      `INSERT INTO erasure_requests (${column}, requested_at, logged_by, withdrawn_at, withdrawn_by, withdraw_reason)
+       VALUES ($1,$2,$3,$4,$5,'mistake')`,
+      [id, new Date(requested), ALICE, new Date("2026-11-21T00:00:00Z"), ADMIN],
+    );
+  const requests = async () =>
+    (
+      await pool.query(
+        `SELECT erased_at, erased_by, withdrawn_at IS NOT NULL AS withdrawn FROM erasure_requests ORDER BY requested_at`,
+      )
+    ).rows;
+
+  it("are ignored by the job: an age-due household is dated at the cutoff and the request is untouched", async () => {
+    await household(H1, "#01-01");
+    await visitAt("01960000-0000-7000-8279-000000000001", H1, OLD);
+    await withdrawn("household_id", H1, "2026-11-20T00:00:00Z");
+
+    expect((await runRetention(db, clock)).households).toBe(1);
+
+    expect(
+      (await pool.query(`SELECT erased_at FROM households WHERE id = $1`, [H1])).rows[0],
+    ).toEqual({ erased_at: HOUSEHOLD_CUTOFF });
+    expect(await requests()).toEqual([{ erased_at: null, erased_by: null, withdrawn: true }]);
+  });
+
+  it("leave a newer open request to be closed at the run, and the withdrawn one alone", async () => {
+    await household(H1, "#01-01");
+    await visitAt("01960000-0000-7000-8279-000000000001", H1, OLD);
+    await withdrawn("household_id", H1, "2026-11-10T00:00:00Z");
+    await pool.query(
+      `INSERT INTO erasure_requests (household_id, requested_at, logged_by) VALUES ($1,$2,$3)`,
+      [H1, new Date("2026-11-20T00:00:00Z"), ALICE],
+    );
+
+    await runRetention(db, clock);
+
+    expect(await requests()).toEqual([
+      { erased_at: null, erased_by: null, withdrawn: true },
+      { erased_at: NOW, erased_by: null, withdrawn: false },
+    ]);
+    expect(
+      (await pool.query(`SELECT erased_at FROM households WHERE id = $1`, [H1])).rows[0],
+    ).toEqual({ erased_at: NOW });
+  });
+
+  it("do not stop an age-due account being erased, and stay as they were", async () => {
+    await pool.query(
+      `INSERT INTO users (id, email, name, role, approval, deactivated_at)
+       VALUES ('27927901-0000-4000-8000-0000000000b1','b@t.local','Bee','member','approved',$1)`,
+      [ms(ACCOUNT_CUTOFF, -1)],
+    );
+    await withdrawn("user_id", "27927901-0000-4000-8000-0000000000b1", "2026-11-20T00:00:00Z");
+
+    expect((await runRetention(db, clock)).accounts).toBe(1);
+
+    expect(await requests()).toEqual([{ erased_at: null, erased_by: null, withdrawn: true }]);
+  });
+});
+
 describe("sign-ins", () => {
   it("deletes one 30 days and 15 minutes after its last use, and not before", async () => {
     const boundary = ms(NOW, -EXPIRES_AFTER_SECONDS * 1000);

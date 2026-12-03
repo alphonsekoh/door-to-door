@@ -1,10 +1,12 @@
 import { drizzle } from "drizzle-orm/node-postgres";
+import type { PoolClient } from "pg";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import type { Database } from "@/db/client";
 import * as schema from "@/db/schema";
 import { createTestPool, truncateAll } from "@/db/testing";
 import { eraseHousehold } from "@/server/privacy/erasure";
-import { eraseRequest } from "@/server/privacy/requests";
+import { runRetention } from "@/server/privacy/retention";
+import { eraseRequest, withdrawErasureRequest } from "@/server/privacy/requests";
 import { updateOwnName } from "@/server/users/service";
 import { syncVisits } from "@/server/visits/sync";
 import { getVisit, updateVisit } from "@/server/visits/service";
@@ -194,6 +196,129 @@ describe("two admins carrying out one request", () => {
     }
     // The second's own erasure was rolled back with its refusal.
     expect(await count("visits")).toBe(1);
+  });
+});
+
+describe("a withdrawal and what races it", () => {
+  const request = "27927903-0000-4000-8005-000000000002";
+  const asAdmin = { id: ADMIN, role: "admin" } as const;
+  const status = (error: unknown) => (error as { status: number }).status;
+  const stateOf = async () =>
+    (
+      await pool.query<{ erased_at: Date | null; withdrawn_at: Date | null }>(
+        `SELECT erased_at, withdrawn_at FROM erasure_requests WHERE id = $1`,
+        [request],
+      )
+    ).rows[0];
+
+  beforeEach(async () => {
+    await pool.query(
+      `INSERT INTO erasure_requests (id, household_id, requested_at, logged_by) VALUES ($1,$2,now(),$3)`,
+      [request, HOUSEHOLD, ALICE],
+    );
+  });
+
+  const withLock = async (during: (holder: PoolClient) => Promise<void>) => {
+    const holder = await pool.connect();
+    try {
+      await holder.query("BEGIN");
+      await holder.query(`SELECT id FROM households WHERE id = $1 FOR UPDATE`, [HOUSEHOLD]);
+      await during(holder);
+      await holder.query("COMMIT");
+    } finally {
+      holder.release(true);
+    }
+  };
+  const stampWithdrawal = (holder: PoolClient) =>
+    holder.query(
+      `UPDATE erasure_requests SET withdrawn_at = now(), withdrawn_by = $2, withdraw_reason = 'mistake' WHERE id = $1`,
+      [request, ADMIN],
+    );
+
+  it("is refused when the request was carried out while it waited on the household", async () => {
+    let outcome: Promise<unknown> = Promise.resolve();
+    await withLock(async (holder) => {
+      outcome = withdrawErasureRequest(db, request, "mistake", asAdmin, new Date()).then(
+        () => "withdrawn",
+        status,
+      );
+      await settle();
+      await holder.query(
+        `UPDATE erasure_requests SET erased_at = now(), erased_by = $2 WHERE id = $1`,
+        [request, ADMIN],
+      );
+    });
+    expect(await outcome).toBe(409);
+    expect((await stateOf())?.withdrawn_at).toBeNull();
+  });
+
+  it("leaves the job to erase the household at the cutoff, the request staying withdrawn", async () => {
+    const now = new Date();
+    await pool.query(`UPDATE visits SET created_at = '2020-01-01', updated_at = '2020-01-01'`);
+    await pool.query(`UPDATE households SET created_at = '2020-01-01'`);
+    let run: Promise<unknown> = Promise.resolve();
+    await withLock(async (holder) => {
+      await stampWithdrawal(holder);
+      run = runRetention(db, { now, toleranceMs: 0 });
+      await settle();
+    });
+    await run;
+
+    const household = (
+      await pool.query<{ erased_at: Date }>(`SELECT erased_at FROM households WHERE id = $1`, [
+        HOUSEHOLD,
+      ])
+    ).rows[0];
+    const cutoff = new Date(now);
+    cutoff.setUTCMonth(cutoff.getUTCMonth() - 24);
+    expect(household?.erased_at.getTime()).toBeLessThan(now.getTime() - 86_400_000);
+    expect(Math.abs((household?.erased_at.getTime() ?? 0) - cutoff.getTime())).toBeLessThan(
+      86_400_000,
+    );
+    expect(await stateOf()).toMatchObject({ erased_at: null });
+    expect((await stateOf())?.withdrawn_at).not.toBeNull();
+  });
+
+  it("makes an erase that waited behind a withdrawal roll back, saying withdrawn", async () => {
+    let outcome: Promise<unknown> = Promise.resolve();
+    await withLock(async (holder) => {
+      await stampWithdrawal(holder);
+      outcome = eraseRequest(db, request, asAdmin, new Date()).then(
+        () => "erased",
+        (error: unknown) => error,
+      );
+      await settle();
+    });
+    expect(await outcome).toMatchObject({
+      status: 409,
+      message: "That request has been withdrawn.",
+    });
+    expect(await count("visits")).toBe(1);
+    expect((await stateOf())?.erased_at).toBeNull();
+  });
+
+  it("tells the second of two withdrawals it was withdrawn already", async () => {
+    let outcome: Promise<unknown> = Promise.resolve();
+    await withLock(async (holder) => {
+      outcome = withdrawErasureRequest(db, request, "changed_mind", asAdmin, new Date()).then(
+        () => "withdrawn",
+        (error: unknown) => error,
+      );
+      await settle();
+      await stampWithdrawal(holder);
+    });
+    expect(await outcome).toMatchObject({
+      status: 409,
+      message: "That request has been withdrawn.",
+    });
+    expect(
+      (
+        await pool.query<{ withdraw_reason: string }>(
+          `SELECT withdraw_reason FROM erasure_requests WHERE id = $1`,
+          [request],
+        )
+      ).rows[0]?.withdraw_reason,
+    ).toBe("mistake");
   });
 });
 
