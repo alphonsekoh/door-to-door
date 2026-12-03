@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ErasureRequests } from "@/components/admin/erasure-requests";
@@ -7,6 +7,7 @@ import { ApiRequestError } from "@/lib/api-client";
 import type * as ApiClientModule from "@/lib/api-client";
 import { eraseBy } from "@/lib/privacy/due";
 import { formatDay } from "@/lib/history/dates";
+import { focusDropped, pressByKey } from "../../../test/focus-dropped";
 
 const { apiFetch } = vi.hoisted(() => ({ apiFetch: vi.fn() }));
 vi.mock("@/lib/api-client", async () => {
@@ -217,7 +218,7 @@ describe("Erasure requests (#279)", () => {
       expect(screen.queryByRole("alertdialog")).toBeNull();
     });
 
-    it("says why it was refused in that row, and reads again when someone got there first", async () => {
+    it("says why it was refused in the row's place, as the request is gone when someone got there first", async () => {
       const user = userEvent.setup();
       serve(list([unit("r1", "#05-123")]));
       render(<ErasureRequests />);
@@ -230,13 +231,15 @@ describe("Erasure requests (#279)", () => {
                 error: { code: "conflict", message: "That request has already been carried out." },
               }),
             )
-          : Promise.resolve(list([unit("r1", "#05-123")])),
+          : Promise.resolve(list([])),
       );
       await user.click(screen.getByRole("button", { name: "Erase" }));
 
-      const alert = await screen.findByRole("alert");
-      expect(alert).toHaveTextContent("That request has already been carried out.");
-      expect(alert.closest("li")).toHaveTextContent("#05-123");
+      // Its row leaves with the re-read, and a failure beside it would leave
+      // with it: the words are said in its place (D-300-11).
+      const line = await screen.findByRole("status");
+      expect(line).toHaveTextContent("That request has already been carried out.");
+      expect(screen.queryByRole("alert")).toBeNull();
       // Read again: the list call after the refused POST.
       await waitFor(() => {
         expect(
@@ -417,6 +420,231 @@ describe("Erasure requests (#279)", () => {
         "That request has been withdrawn.",
       );
       expect(await screen.findByText("No requests are waiting.")).toBeVisible();
+    });
+  });
+
+  /* A request that leaves its tab after a change made from it is replaced,
+     where it was, by a sentence that takes focus (#300). */
+  describe("a request that leaves the list (#300)", () => {
+    const three = [unit("r1", "#05-11"), unit("r2", "#05-22"), unit("r3", "#05-33")];
+
+    /* The change is answered at once; the re-read after it waits. */
+    function serveChange(
+      after: ErasureRequest[],
+      change: (path: string) => Promise<unknown> = () => Promise.resolve({}),
+    ) {
+      let release: (value: ErasureRequestList) => void = () => undefined;
+      let changed = false;
+      apiFetch.mockImplementation((path: string, init?: RequestInit) => {
+        if (init?.method === "POST") {
+          changed = true;
+          return change(path);
+        }
+        if (!changed) return Promise.resolve(list(three));
+        return new Promise((resolve) => {
+          release = resolve;
+        });
+      });
+      return () => {
+        release(list(after));
+      };
+    }
+
+    const withdrawing = async (
+      user: ReturnType<typeof userEvent.setup>,
+      subject: string,
+      byKey = true,
+    ) => {
+      const opener = await screen.findByRole("button", {
+        name: `Withdraw the request for ${subject}`,
+      });
+      if (byKey) await pressByKey(user, opener);
+      else fireEvent.click(opener);
+      await user.click(screen.getByRole("radio", { name: /Logged by mistake/ }));
+      return opener;
+    };
+
+    function between(line: HTMLElement, before: string, after: string | null) {
+      const item = line.closest("li");
+      expect(item?.previousElementSibling).toHaveTextContent(before);
+      if (after === null) expect(item?.nextElementSibling).toBeNull();
+      else expect(item?.nextElementSibling).toHaveTextContent(after);
+    }
+
+    it("Withdraw ends on its sentence in the row's place, after the sheet gave focus back", async () => {
+      const user = userEvent.setup();
+      const reread = serveChange([three[0] as ErasureRequest, three[2] as ErasureRequest]);
+      render(<ErasureRequests />);
+      const opener = await withdrawing(user, "Blk 123 #05-22");
+      await user.click(screen.getByRole("button", { name: "Withdraw request" }));
+
+      // The premise: the sheet closed while the row was still there.
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).toBeNull();
+      });
+      await waitFor(() => {
+        expect(opener).toHaveFocus();
+      });
+
+      reread();
+      const line = await screen.findByText("Withdrawn. Nothing was erased.");
+      expect(line).toHaveFocus();
+      expect(line).toHaveAttribute("role", "status");
+      expect(line).toHaveClass("notice-info");
+      between(line, "#05-11", "#05-33");
+      // In the list, in view with the row it replaced, not above it.
+      expect(line.closest("ul")).not.toBeNull();
+
+      await user.keyboard("{Enter}");
+      expect(apiFetch.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1);
+      await user.tab();
+      expect(screen.getByRole("button", { name: "Erase Blk 123 #05-33" })).toHaveFocus();
+    });
+
+    it("goes last for the last row, and above the empty line for the only one", async () => {
+      const user = userEvent.setup();
+      const reread = serveChange([three[0] as ErasureRequest, three[1] as ErasureRequest]);
+      render(<ErasureRequests />);
+      await withdrawing(user, "Blk 123 #05-33");
+      await user.click(screen.getByRole("button", { name: "Withdraw request" }));
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).toBeNull();
+      });
+      reread();
+      between(await screen.findByText("Withdrawn. Nothing was erased."), "#05-22", null);
+    });
+
+    it("is drawn above the empty line when the last request goes", async () => {
+      const user = userEvent.setup();
+      let release: (value: ErasureRequestList) => void = () => undefined;
+      let changed = false;
+      apiFetch.mockImplementation((_path: string, init?: RequestInit) => {
+        if (init?.method === "POST") {
+          changed = true;
+          return Promise.resolve({});
+        }
+        return changed
+          ? new Promise((resolve) => {
+              release = resolve;
+            })
+          : Promise.resolve(list([unit("r1", "#05-11")]));
+      });
+      render(<ErasureRequests />);
+      await withdrawing(user, "Blk 123 #05-11");
+      await user.click(screen.getByRole("button", { name: "Withdraw request" }));
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).toBeNull();
+      });
+      release(list([]));
+      const line = await screen.findByText("Withdrawn. Nothing was erased.");
+      expect(line).toHaveFocus();
+      expect(line.parentElement?.nextElementSibling).toHaveTextContent("No requests are waiting.");
+    });
+
+    it("moves nothing after a tap, which noted no control, and draws the sentence in place", async () => {
+      const user = userEvent.setup();
+      const reread = serveChange([three[0] as ErasureRequest, three[2] as ErasureRequest]);
+      render(<ErasureRequests />);
+      await withdrawing(user, "Blk 123 #05-22", false);
+      await user.click(screen.getByRole("button", { name: "Withdraw request" }));
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).toBeNull();
+      });
+      reread();
+      const line = await screen.findByText("Withdrawn. Nothing was erased.");
+      between(line, "#05-11", "#05-33");
+      expect(line).not.toHaveFocus();
+    });
+
+    it("Erase… ends on Erased. in the row's place, after the confirm gave focus back", async () => {
+      const user = userEvent.setup();
+      const reread = serveChange([three[0] as ErasureRequest, three[1] as ErasureRequest]);
+      render(<ErasureRequests />);
+      const opener = await screen.findByRole("button", { name: "Erase Blk 123 #05-33" });
+      await pressByKey(user, opener);
+      await user.click(
+        within(screen.getByRole("alertdialog")).getByRole("button", { name: "Erase" }),
+      );
+      await waitFor(() => {
+        expect(screen.queryByRole("alertdialog")).toBeNull();
+      });
+      // Erase… is disabled while the erasure is read back, so focus is on the page.
+      await focusDropped();
+      expect(opener).toBeDisabled();
+
+      reread();
+      const line = await screen.findByText("Erased.");
+      expect(line).toHaveFocus();
+      between(line, "#05-22", null);
+    });
+
+    it("Cancel on Withdraw… with an earlier sentence showing returns to Withdraw…", async () => {
+      const user = userEvent.setup();
+      const reread = serveChange([three[0] as ErasureRequest, three[2] as ErasureRequest]);
+      render(<ErasureRequests />);
+      await withdrawing(user, "Blk 123 #05-22");
+      await user.click(screen.getByRole("button", { name: "Withdraw request" }));
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).toBeNull();
+      });
+      reread();
+      await screen.findByText("Withdrawn. Nothing was erased.");
+
+      const other = screen.getByRole("button", { name: "Withdraw the request for Blk 123 #05-33" });
+      await pressByKey(user, other);
+      await user.click(screen.getByRole("button", { name: "Cancel" }));
+      await waitFor(() => {
+        expect(other).toHaveFocus();
+      });
+      expect(screen.queryByText("Withdrawn. Nothing was erased.")).not.toBeInTheDocument();
+    });
+
+    it.each([
+      ["by key", true],
+      ["by tap", false],
+    ])(
+      "a 409 on Withdraw says it in the row's place, and Cancel ends there, %s",
+      async (_how, byKey) => {
+        const user = userEvent.setup();
+        const reread = serveChange([three[0] as ErasureRequest, three[2] as ErasureRequest], () =>
+          Promise.reject(
+            new ApiRequestError(409, {
+              error: { code: "conflict", message: "That request has already been carried out." },
+            }),
+          ),
+        );
+        render(<ErasureRequests />);
+        await withdrawing(user, "Blk 123 #05-22", byKey);
+        await user.click(screen.getByRole("button", { name: "Withdraw request" }));
+        const sheet = within(await screen.findByRole("dialog"));
+        expect(await sheet.findByRole("alert")).toHaveTextContent(
+          "That request has already been carried out.",
+        );
+        reread();
+        const line = await screen.findByRole("status");
+        expect(line).toHaveTextContent("That request has already been carried out.");
+
+        await user.click(sheet.getByRole("button", { name: "Cancel" }));
+        await waitFor(() => {
+          expect(screen.queryByRole("dialog")).toBeNull();
+        });
+        expect(line).toHaveFocus();
+      },
+    );
+
+    it("goes when the tab changes", async () => {
+      const user = userEvent.setup();
+      const reread = serveChange([three[0] as ErasureRequest, three[2] as ErasureRequest]);
+      render(<ErasureRequests />);
+      await withdrawing(user, "Blk 123 #05-22");
+      await user.click(screen.getByRole("button", { name: "Withdraw request" }));
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).toBeNull();
+      });
+      reread();
+      await screen.findByText("Withdrawn. Nothing was erased.");
+      await user.click(screen.getByRole("tab", { name: "Erased" }));
+      expect(screen.queryByText("Withdrawn. Nothing was erased.")).toBeNull();
     });
   });
 
