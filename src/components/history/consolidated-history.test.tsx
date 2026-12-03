@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useRef } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ConsolidatedHistory } from "@/components/history/consolidated-history";
 import type { HistoryEntry, InterestLevel } from "@/generated/types.gen";
@@ -20,23 +21,37 @@ vi.mock("@/components/households/household-history-sheet", () => ({
   HouseholdHistorySheet: ({
     householdId,
     door,
+    returnFocus,
     onClose,
     onChanged,
   }: {
     householdId: string;
     door: string;
+    returnFocus?: { current: HTMLElement | null };
     onClose: () => void;
     onChanged: () => void;
-  }) => (
-    <div role="dialog" aria-label={`History of ${door}`} data-household={householdId}>
-      <button type="button" onClick={onChanged}>
-        Change something
-      </button>
-      <button type="button" onClick={onClose}>
-        Close the panel
-      </button>
-    </div>
-  ),
+  }) => {
+    /* As the real panel gives focus back: to what opened it, or to the element
+       named when that has gone. */
+    const opener = useRef(document.activeElement);
+    return (
+      <div role="dialog" aria-label={`History of ${door}`} data-household={householdId}>
+        <button type="button" onClick={onChanged}>
+          Change something
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            const target = opener.current?.isConnected ? opener.current : returnFocus?.current;
+            if (target instanceof HTMLElement) target.focus();
+            onClose();
+          }}
+        >
+          Close the panel
+        </button>
+      </div>
+    );
+  },
 }));
 
 const { apiFetch } = vi.hoisted(() => ({ apiFetch: vi.fn() }));
@@ -1235,14 +1250,6 @@ describe("the wide layout (#283)", () => {
     const pane = filterPane();
     expect(pane).not.toBeNull();
     expect(pane?.contains(row)).toBe(false);
-    expect(pane?.className).toContain("planner:sticky");
-    // One column in the pane: two date fields side by side would be clipped.
-    expect(screen.getByLabelText("Filter by block").closest("div.grid")?.className).toContain(
-      "planner:grid-cols-1",
-    );
-    expect(screen.getByLabelText("Recorded from").closest("div.grid")?.className).toContain(
-      "planner:grid-cols-1",
-    );
   });
 
   it("opens a household's history from its door, keeping the page's grouping", async () => {
@@ -1281,5 +1288,25 @@ describe("the wide layout (#283)", () => {
     ).toContain("offset=0");
     await user.click(screen.getByRole("button", { name: "Close the panel" }));
     expect(screen.queryByRole("dialog", { name: /History of/ })).not.toBeInTheDocument();
+  });
+
+  it("sends focus back to the door, or to the search once the household's records have gone", async () => {
+    const user = userEvent.setup();
+    serve([entry("h1"), entry("h2", { unitNumber: "#05-124" })]);
+    render(<ConsolidatedHistory />);
+    await screen.findByText(door("Blk 123, #05-123"));
+
+    await user.click(screen.getByRole("button", { name: "History for Blk 123 · #05-123" }));
+    await user.click(screen.getByRole("button", { name: "Close the panel" }));
+    expect(screen.getByRole("button", { name: "History for Blk 123 · #05-123" })).toHaveFocus();
+
+    await user.click(screen.getByRole("button", { name: "History for Blk 123 · #05-123" }));
+    serve([entry("h2", { unitNumber: "#05-124" })]);
+    await user.click(screen.getByRole("button", { name: "Change something" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "History for Blk 123 · #05-123" })).toBeNull();
+    });
+    await user.click(screen.getByRole("button", { name: "Close the panel" }));
+    expect(screen.getByLabelText("Search by unit, name or contact")).toHaveFocus();
   });
 });

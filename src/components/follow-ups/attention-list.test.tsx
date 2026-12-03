@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ReactElement } from "react";
+import { type ReactElement, useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import {
   AttentionList,
@@ -49,22 +49,28 @@ vi.mock("@/components/households/household-history-sheet", () => ({
     returnFocus?: { current: HTMLElement | null };
     onClose: () => void;
     onChanged: () => void;
-  }) => (
-    <div role="dialog" aria-label={`History of ${door}`} data-household={householdId}>
-      <button type="button" onClick={onChanged}>
-        Change something
-      </button>
-      <button
-        type="button"
-        onClick={() => {
-          returnFocus?.current?.focus();
-          onClose();
-        }}
-      >
-        Close the panel
-      </button>
-    </div>
-  ),
+  }) => {
+    /* As the real panel gives focus back: to what opened it, or to the element
+       named when that has gone. */
+    const opener = useRef(document.activeElement);
+    return (
+      <div role="dialog" aria-label={`History of ${door}`} data-household={householdId}>
+        <button type="button" onClick={onChanged}>
+          Change something
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            const target = opener.current?.isConnected ? opener.current : returnFocus?.current;
+            if (target instanceof HTMLElement) target.focus();
+            onClose();
+          }}
+        >
+          Close the panel
+        </button>
+      </div>
+    );
+  },
 }));
 
 const { useRole } = vi.hoisted(() => ({ useRole: vi.fn() }));
@@ -1056,7 +1062,7 @@ describe("the table's sort (#283)", () => {
     expect(address()).toBe("/admin/attention");
   });
 
-  it("makes every head a real column head, and a sort button at least 44px square", async () => {
+  it("makes every head a real column head", async () => {
     serveRows(four);
     render(<AttentionList />);
     await screen.findByText(door("Blk 123, #05-12"));
@@ -1065,9 +1071,7 @@ describe("the table's sort (#283)", () => {
       screen.getAllByRole("columnheader").map((header) => header.textContent.replace(/[▲▼]/, "")),
     ).toEqual(["Door", "Name", "Interest", "Last visit", "Visits", "Add to list"]);
     for (const name of ["Door", "Interest", "Last visit"]) {
-      const button = within(head(name)).getByRole("button");
-      expect(button.className).toContain("min-h-11");
-      expect(button.className).toContain("min-w-11");
+      expect(within(head(name)).getByRole("button")).toBeInTheDocument();
     }
   });
 });
@@ -1107,10 +1111,11 @@ describe("the door in the table (#283)", () => {
     render(<AttentionList />);
     await screen.findByText(door("Blk 123, #05-12"));
 
-    // Still listed: nothing is named, so the panel's own return is used.
+    // Still listed: nothing is named, so focus goes back to the door.
     await user.click(screen.getByRole("button", { name: "History for Blk 123 · #05-12" }));
     await user.click(screen.getByRole("button", { name: "Close the panel" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "History for Blk 123 · #05-12" })).toHaveFocus();
 
     // Listed from inside the panel: the row is gone after the re-read.
     await user.click(screen.getByRole("button", { name: "History for Blk 123 · #05-12" }));

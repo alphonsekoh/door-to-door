@@ -977,8 +977,9 @@ test.describe("the admin tables", () => {
       await expect(head("Door")).toHaveAttribute("aria-sort", "ascending");
       // The heads say it; the line for a screen without them does not.
       await expect(page.getByText(/^Sorted by/)).toBeHidden();
+      // The page for the old order stays until the sorted one lands.
+      await expect.poll(async () => inDoorOrder(await doorsIn(table))).toBe(true);
       await expect(doorsOf(table)).toHaveCount(50);
-      expect(inDoorOrder(await doorsIn(table))).toBe(true);
       const first = await doorsIn(table);
       await page.getByRole("button", { name: /^Show more/ }).click();
       await expect.poll(() => doorsOf(table).count()).toBeGreaterThan(50);

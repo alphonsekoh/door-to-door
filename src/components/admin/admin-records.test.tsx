@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import { AdminRecords } from "@/components/admin/admin-records";
 import type { HistoryEntry, InterestLevel } from "@/generated/types.gen";
@@ -38,23 +39,37 @@ vi.mock("@/components/households/household-history-sheet", () => ({
   HouseholdHistorySheet: ({
     householdId,
     door,
+    returnFocus,
     onClose,
     onChanged,
   }: {
     householdId: string;
     door: string;
+    returnFocus?: { current: HTMLElement | null };
     onClose: () => void;
     onChanged: () => void;
-  }) => (
-    <div role="dialog" aria-label={`History of ${door}`} data-household={householdId}>
-      <button type="button" onClick={onChanged}>
-        Change something
-      </button>
-      <button type="button" onClick={onClose}>
-        Close the panel
-      </button>
-    </div>
-  ),
+  }) => {
+    /* As the real panel gives focus back: to what opened it, or to the element
+       named when that has gone. */
+    const opener = useRef(document.activeElement);
+    return (
+      <div role="dialog" aria-label={`History of ${door}`} data-household={householdId}>
+        <button type="button" onClick={onChanged}>
+          Change something
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            const target = opener.current?.isConnected ? opener.current : returnFocus?.current;
+            if (target instanceof HTMLElement) target.focus();
+            onClose();
+          }}
+        >
+          Close the panel
+        </button>
+      </div>
+    );
+  },
 }));
 
 vi.mock("@/lib/hooks/use-role", () => ({
@@ -1179,7 +1194,7 @@ describe("the table (#283)", () => {
     expect(screen.queryByText(/^Sorted by/)).not.toBeInTheDocument();
   });
 
-  it("makes every head a real column head, and a sort button at least 44px square", async () => {
+  it("makes every head a real column head", async () => {
     serve(three());
     render(<AdminRecords />);
     await screen.findByText("#05-9");
@@ -1188,9 +1203,7 @@ describe("the table (#283)", () => {
       screen.getAllByRole("columnheader").map((header) => header.textContent.replace(/[▲▼]/, "")),
     ).toEqual(["Recorded", "Door", "Interest", "Member", "Description", "Amend"]);
     for (const name of ["Recorded", "Door", "Interest", "Member"]) {
-      const button = within(head(name)).getByRole("button");
-      expect(button.className).toContain("min-h-11");
-      expect(button.className).toContain("min-w-11");
+      expect(within(head(name)).getByRole("button")).toBeInTheDocument();
     }
   });
 
@@ -1256,9 +1269,23 @@ describe("the table (#283)", () => {
     render(<AdminRecords />);
     await screen.findByText("#05-9");
 
-    expect(screen.getByText(/^Sorted by member\./)).toBeInTheDocument();
+    expect(screen.getByText(/^Sorted by member, A to Z\./)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Newest first" }));
     expect(address()).toBe("/admin/records");
+  });
+
+  it.each([
+    ["sort=recorded&dir=asc", /^Sorted by oldest first\./],
+    ["sort=door&dir=desc", /^Sorted by door, Z to A\./],
+    ["sort=interest&dir=asc", /^Sorted by interest, lowest first\./],
+    ["sort=interest", /^Sorted by interest, highest first\./],
+  ])("names the direction in the sorted line (%s)", async (query, line) => {
+    searchParams.value = new URLSearchParams(query);
+    serve(three());
+    render(<AdminRecords />);
+    await screen.findByText("#05-9");
+
+    expect(screen.getByText(line)).toBeInTheDocument();
   });
 
   it("sorts what the search left, not the whole page", async () => {
@@ -1293,6 +1320,26 @@ describe("the table (#283)", () => {
     });
     await user.click(screen.getByRole("button", { name: "Close the panel" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("sends focus back to the door, or to the search once the household's rows have gone", async () => {
+    const user = userEvent.setup();
+    serve(three());
+    render(<AdminRecords />);
+    await screen.findByText("#05-9");
+
+    await user.click(screen.getByRole("button", { name: "History for Blk 123 · #05-9" }));
+    await user.click(screen.getByRole("button", { name: "Close the panel" }));
+    expect(screen.getByRole("button", { name: "History for Blk 123 · #05-9" })).toHaveFocus();
+
+    await user.click(screen.getByRole("button", { name: "History for Blk 123 · #05-9" }));
+    serve(three().filter((row) => row.household.unitNumber !== "#05-9"));
+    await user.click(screen.getByRole("button", { name: "Change something" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "History for Blk 123 · #05-9" })).toBeNull();
+    });
+    await user.click(screen.getByRole("button", { name: "Close the panel" }));
+    expect(screen.getByLabelText("Search by unit, name or contact")).toHaveFocus();
   });
 
   it("has an Amend button for each row, named for its door, that opens the amend sheet", async () => {

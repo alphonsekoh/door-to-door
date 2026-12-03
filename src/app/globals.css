@@ -547,7 +547,8 @@
 }
 
 /*
- * The planner's two panes, only where the list keeps its 36rem table beside
+ * The planner's two panes (the picker's rows beside their filters, All records'
+ * households beside theirs), only where the list keeps its 36rem table beside
  * the pane (16 reader-rem), the gap and the form's padding: a `@container/plan`
  * wrapper 55rem wide, from lg. Under that the pane stacks under the list, as
  * on a phone, rather than squeeze it narrower than the pane (D-283-16).
@@ -713,9 +714,10 @@
   }
 }
 
-/* A row pressed anywhere in a label it holds, as a tap on its tick is. */
+/* A row pressed anywhere in a label it holds, as a tap on its tick is, or on
+   its one row action (`data-row-action`), whose box spans the row. */
 @utility press-row-within {
-  &:has(label:active) {
+  &:has(label:active, [data-row-action]:active) {
     background-color: var(--app-surface-muted);
   }
 }

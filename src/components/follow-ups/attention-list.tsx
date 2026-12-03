@@ -389,7 +389,7 @@ export function AttentionList() {
                       role="cell"
                       className="hidden min-w-0 text-body list-table:table-cell list-table:px-3 list-table:py-2 list-table:align-middle"
                     >
-                      <span className="block break-words">{named}</span>
+                      <span className="block wrap-anywhere">{named}</span>
                       {row.latestVisit.description === "" ? null : (
                         <span className="line-clamp-2 block text-caption wrap-anywhere text-foreground-muted">
                           {row.latestVisit.description}

@@ -49,18 +49,20 @@ import {
   type RecordFilters,
   type RecordSortKey,
 } from "@/lib/history/record-filters";
-import { nextSort } from "@/lib/tables/sort";
+import { type SortDirection, nextSort } from "@/lib/tables/sort";
 import { SheetPresence } from "@/components/ui/sheet";
 import { UnitNumber, WholeWords } from "@/components/ui/unit-number";
 
 const PAGE_SIZE = 100;
 const POLL_INTERVAL_MS = 30_000;
 
-const SORTED_BY: Record<RecordSortKey, string> = {
-  recorded: "when recorded",
-  door: "door",
-  interest: "interest",
-  member: "member",
+/* The direction too: Records turns round on a second press, so the line must
+   say which way it is going. */
+const SORTED_BY: Record<RecordSortKey, Record<SortDirection, string>> = {
+  recorded: { ascending: "oldest first", descending: "newest first" },
+  door: { ascending: "door, A to Z", descending: "door, Z to A" },
+  interest: { ascending: "interest, lowest first", descending: "interest, highest first" },
+  member: { ascending: "member, A to Z", descending: "member, Z to A" },
 };
 
 type State =
@@ -115,6 +117,10 @@ export function AdminRecords() {
   const [amending, setAmending] = useState<HistoryEntry | null>(null);
   const [viewing, setViewing] = useState<HistoryEntry | null>(null);
   const [recording, setRecording] = useState(false);
+  /* Where focus goes as the panel closes on a household whose rows have gone
+     (a changed interest the filter drops, an erasure); otherwise the door. */
+  const searchRef = useRef<HTMLInputElement>(null);
+  const returnTo = useRef<HTMLElement | null>(null);
   const [marked, setMarked] = useState<Marked | null>(null);
   const online = useOnline();
   /* The record whose Undo is on its way, as on the member's Saved line. */
@@ -220,6 +226,16 @@ export function AdminRecords() {
   ): void {
     chooseFilters(toSearchParams({ ...filters, [key]: value }));
   }
+
+  const stillShown =
+    viewing === null ||
+    state.status !== "ready" ||
+    state.entries.some(
+      (entry) => entry.household.id === viewing.household.id && matchesSearch(entry, filters.q),
+    );
+  useEffect(() => {
+    returnTo.current = stillShown ? null : searchRef.current;
+  }, [stillShown]);
 
   if (state.status === "loading") {
     return (
@@ -344,6 +360,7 @@ export function AdminRecords() {
           </label>
           <input
             id="records-search"
+            ref={searchRef}
             type="search"
             value={q}
             onChange={(event) => {
@@ -466,7 +483,7 @@ export function AdminRecords() {
         <div className="@container/data-table">
           {isDefaultSort(filters.sort) ? null : (
             <p className="mb-4 text-caption text-foreground-muted list-table:hidden">
-              Sorted by {SORTED_BY[filters.sort.key]}.{" "}
+              Sorted by {SORTED_BY[filters.sort.key][filters.sort.direction]}.{" "}
               <button
                 type="button"
                 onClick={() => {
@@ -552,6 +569,7 @@ export function AdminRecords() {
           <HouseholdHistorySheet
             householdId={viewing.household.id}
             door={`Blk ${viewing.block.name} · ${viewing.household.unitNumber}`}
+            returnFocus={returnTo}
             onClose={() => {
               setViewing(null);
             }}
@@ -626,7 +644,7 @@ function RecordRow({
   return (
     <tr
       role="row"
-      className="relative flex min-h-14 scroll-clear-list-head flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-4 py-2 last:border-b-0 has-[[data-row-action]:active]:bg-surface-muted list-table:static list-table:table-row list-table:min-h-0 list-table:p-0 list-table:has-[[data-row-action]:active]:bg-transparent"
+      className="relative flex min-h-14 scroll-clear-list-head flex-wrap items-center gap-x-3 gap-y-1 border-b border-border press-row-within px-4 py-2 last:border-b-0 list-table:static list-table:table-row list-table:min-h-0 list-table:p-0 list-table:has-[[data-row-action]:active]:bg-transparent"
     >
       <td
         role="cell"
@@ -670,7 +688,7 @@ function RecordRow({
           {`Blk ${block.name}, ${household.unitNumber}`}
         </button>
         {household.name === null ? null : (
-          <span className="hidden text-caption text-foreground-muted list-table:block">
+          <span className="hidden text-caption wrap-anywhere text-foreground-muted list-table:block">
             {household.name}
           </span>
         )}
@@ -702,7 +720,7 @@ function RecordRow({
           data-row-action=""
           aria-label={`Amend the record at ${door}`}
           onClick={onAmend}
-          className="block size-px after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-primary list-table:size-auto list-table:min-h-11 list-table:btn-secondary list-table:rounded-lg list-table:px-4 list-table:text-body list-table:font-medium list-table:after:hidden"
+          className="block size-px after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-primary list-table:size-auto list-table:min-h-11 list-table:btn-secondary list-table:rounded-lg list-table:px-4 list-table:text-body list-table:font-medium list-table:after:hidden list-table:focus-visible:[outline-style:auto]"
         >
           <span className="sr-only list-table:not-sr-only">Amend</span>
         </button>

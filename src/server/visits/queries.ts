@@ -361,19 +361,6 @@ const AT_LEAST: Record<"medium" | "high", ("medium" | "high")[]> = {
   high: ["high"],
 };
 
-/*
- * Doors that said yes and were never gone back to.
- *
- * "Most recent visit" is the whole point: a unit that was high in March and
- * declined in June is not on this list, because the last thing it said is what
- * matters. Comparing against max(created_at) rather than picking any matching
- * visit is what makes that true.
- *
- * A household with an open follow-up is excluded - an unresolved listed note
- * is already someone's job, and a pending suggestion is already in the review
- * queue. Leaving either here would make the list something to scroll past
- * rather than work through. Removed notes do not count.
- */
 /* A door's text in natural order, so block 9 comes before block 10, #05-2
    before #05-12 and A10 before B2: split into its runs of digits and of
    anything else, the digits padded to one width. The text itself breaks a tie. */
@@ -401,6 +388,7 @@ function attentionOrder(sort: AttentionSort) {
       return [
         asc(naturalKey(blocks.name)),
         asc(blocks.name),
+        asc(naturalKey(blocks.street)),
         asc(blocks.street),
         asc(naturalKey(households.unitNumber)),
         asc(households.unitNumber),
@@ -411,6 +399,19 @@ function attentionOrder(sort: AttentionSort) {
   }
 }
 
+/*
+ * Doors that said yes and were never gone back to.
+ *
+ * "Most recent visit" is the whole point: a unit that was high in March and
+ * declined in June is not on this list, because the last thing it said is what
+ * matters. Comparing against max(created_at) rather than picking any matching
+ * visit is what makes that true.
+ *
+ * A household with an open follow-up is excluded - an unresolved listed note
+ * is already someone's job, and a pending suggestion is already in the review
+ * queue. Leaving either here would make the list something to scroll past
+ * rather than work through. Removed notes do not count.
+ */
 export async function listHouseholdsNeedingAttention(
   db: Database,
   options: {

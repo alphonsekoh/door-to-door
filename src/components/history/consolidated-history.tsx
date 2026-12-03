@@ -87,6 +87,10 @@ export function ConsolidatedHistory() {
   const teamsGeneration = useRef(0);
   const [amending, setAmending] = useState<HistoryEntry | null>(null);
   const [viewing, setViewing] = useState<{ householdId: string; door: string } | null>(null);
+  /* Where focus goes as the panel closes on a household whose records have
+     gone (an erasure; a reload to the first page); otherwise the door. */
+  const searchRef = useRef<HTMLInputElement>(null);
+  const returnTo = useRef<HTMLElement | null>(null);
   const [exporting, setExporting] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const exportFocus = useRefusalFocus();
@@ -249,6 +253,17 @@ export function ConsolidatedHistory() {
     }
   }
 
+  const stillShown =
+    viewing === null ||
+    state.status !== "ready" ||
+    state.entries.some(
+      (entry) =>
+        entry.household.id === viewing.householdId && matchesHistorySearch(entry, filters.q),
+    );
+  useEffect(() => {
+    returnTo.current = stillShown ? null : searchRef.current;
+  }, [stillShown]);
+
   if (state.status === "loading") {
     return (
       <p data-wide="" className="text-body text-foreground-muted">
@@ -294,6 +309,7 @@ export function ConsolidatedHistory() {
             </label>
             <input
               id="history-q"
+              ref={searchRef}
               type="search"
               value={q}
               onChange={(event) => {
@@ -611,6 +627,7 @@ export function ConsolidatedHistory() {
           <HouseholdHistorySheet
             householdId={viewing.householdId}
             door={viewing.door}
+            returnFocus={returnTo}
             onClose={() => {
               setViewing(null);
             }}
