@@ -1,6 +1,6 @@
 # #282 · Withdraw an erasure request logged by mistake
 
-- **Status:** In progress (PR into #273's branch)
+- **Status:** In progress (PR into dev)
 - **Phase:** Cross-cutting
 - **Depends on:** #279 (the requests), #289 (D-289-32)
 
@@ -77,7 +77,9 @@ IS NULL`, so a subject can be logged again after a withdrawal. _Refines D-279-2.
 
 Coverage thresholds met; erasure and account specs 12 of 12 on both phone projects; four
 race tests (withdraw behind an erase, job after a withdrawal, erase after a withdrawal,
-two withdrawals); reviewed, with a fix round.
+two withdrawals); reviewed, with a fix round. Device check (2026-12-03) on Pixel 5, iPhone 13, the iPad and
+desktop Chromium at 16px and 32px: tabs, sheet, offline and `409`, member refusals and
+the privacy page pass.
 
 ## Relies on
 
@@ -88,8 +90,14 @@ D-279-19, D-279-20, D-289-32, D-117-4, D-117-33, D-117-34, D-37-6.
 - A log that hits the one-open rule, whose open request is carried out or withdrawn before
   the fallback read, gets `500`; a retry works. Needs two admins within milliseconds.
 - The deadlock in D-282-6.
-- After success the opener's row leaves the Waiting tab: add to the list in #300 (no task
-  file yet).
+- After success the opener's row leaves the Waiting tab and focus falls to the page; the
+  same after closing the sheet on a `409`. Withdrawing a row low in the list leaves the
+  notice out of sight above the screen (about 2700px at 32px on a Pixel 5). Both are
+  listed in #300.
+- After a `409` the sheet's "Withdraw request" stays enabled; pressing it again repeats
+  the `409`, and Cancel is the way out.
+- At 32px on a phone each reason card (250 to 266px) is taller than the sheet's scroll
+  area (190 to 253px); both are reachable and can be picked.
 
 **Refines:** D-279-2, D-279-3, D-279-20, D-279-21, D-279-23, D-279-25 and D-273-15.
 **Supersedes:** none.
