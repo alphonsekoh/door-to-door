@@ -49,6 +49,8 @@ export function CreateSessionForm({ onCreated }: { onCreated: (session: OutingSe
      panel's own return to the button that opened it is used otherwise. */
   const pickerRef = useRef<HTMLFieldSetElement>(null);
   const returnTo = useRef<HTMLElement | null>(null);
+  /* Where focus goes once a created draft has closed the form it was pressed in. */
+  const opener = useRef<HTMLButtonElement>(null);
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   /* A retry and a reload after a refusal can overlap; the newest answer wins. */
@@ -156,6 +158,7 @@ export function CreateSessionForm({ onCreated }: { onCreated: (session: OutingSe
       setUnticked(new Set());
       setRereading(null);
       setOpen(false);
+      giveBack(opener);
       onCreated(session);
     } catch (error) {
       setFailure(failureLine(error, "Could not create the session."));
@@ -175,13 +178,14 @@ export function CreateSessionForm({ onCreated }: { onCreated: (session: OutingSe
   if (!open) {
     return (
       <button
+        ref={opener}
         type="button"
         onClick={() => {
           setOpen(true);
           setRereading(null);
           void loadList();
         }}
-        className="min-h-12 w-full btn-secondary rounded-xl text-body font-medium lg:w-auto lg:px-6"
+        className="min-h-12 w-full btn-secondary scroll-clear-nav rounded-xl text-body font-medium lg:w-auto lg:px-6"
       >
         New session
       </button>

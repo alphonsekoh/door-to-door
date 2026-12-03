@@ -142,8 +142,8 @@ export function HouseholdHistoryPanel({
   const [loadingEarlier, setLoadingEarlier] = useState(false);
   const [earlierFailed, setEarlierFailed] = useState(false);
   const earlierControl = useRef<HTMLButtonElement>(null);
-  /* Show earlier visits is disabled while it reads. A failed read gives it
-     focus back, before the line is brought into view (D-208-4). */
+  /* Show earlier visits is disabled while it reads. Either answer gives it
+     focus back, a failed one before the line is brought into view (D-208-4). */
   const earlierFocus = usePressFocus();
   const panel = useRef<HTMLElement>(null);
   const firstLine = useRef<HTMLParagraphElement>(null);
@@ -216,6 +216,7 @@ export function HouseholdHistoryPanel({
         startTransition(() => {
           setEarlier((current) => addEarlier(current, page));
           setLoadingEarlier(false);
+          earlierFocus.giveBack();
         });
       },
       () => {

@@ -119,10 +119,10 @@ export function SessionActionButton({
       const stale = error instanceof ApiRequestError && error.status === 409;
       setAwaitsRead(stale);
       setConfirming(false);
-      giveBack();
       if (stale) onStale();
     } finally {
       setBusy(false);
+      giveBack();
     }
   }
 

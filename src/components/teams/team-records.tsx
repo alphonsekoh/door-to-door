@@ -6,6 +6,7 @@ import type { HistoryEntry, HistoryList } from "@/generated/types.gen";
 import { apiFetch } from "@/lib/api-client";
 import { failureLine } from "@/lib/failure-line";
 import { ownHistoryRequest } from "@/lib/teams/team-view";
+import { usePressFocus } from "@/lib/hooks/use-press-focus";
 
 const PAGE_SIZE = 20;
 
@@ -18,6 +19,8 @@ type State =
 export function TeamRecords() {
   const [state, setState] = useState<State>({ status: "loading" });
   const [loadingMore, setLoadingMore] = useState(false);
+  /* Show more is disabled while it reads, and gets focus back as it is enabled. */
+  const { notePress, giveBack } = usePressFocus();
   /* A reload after an amend can cross a "Show more"; only the newest lands. */
   const generation = useRef(0);
 
@@ -96,9 +99,11 @@ export function TeamRecords() {
           type="button"
           disabled={loadingMore}
           onClick={() => {
+            notePress();
             setLoadingMore(true);
             void load(entries.length).finally(() => {
               setLoadingMore(false);
+              giveBack();
             });
           }}
           className="min-h-12 w-full btn-secondary rounded-xl text-body font-medium"

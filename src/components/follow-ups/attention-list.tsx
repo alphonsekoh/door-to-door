@@ -22,6 +22,7 @@ import {
 } from "@/lib/follow-ups/attention-filters";
 import { formatDay } from "@/lib/history/dates";
 import { useAddressFilters } from "@/lib/hooks/use-address-filters";
+import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import { useSearchTerm } from "@/lib/hooks/use-search-term";
 import { matchesHouseholdSearch } from "@/lib/households/search";
 import { SheetPresence } from "@/components/ui/sheet";
@@ -78,6 +79,7 @@ export function AttentionList() {
   /* A read of the list is out. Show more waits for it: pressed under a reload,
      it would ask for the next page of rows about to be replaced. */
   const [busy, setBusy] = useState(false);
+  const { notePress, giveBack } = usePressFocus();
   const [blocks, setBlocks] = useState<Block[]>([]);
   const [adding, setAdding] = useState<FollowUpSheetMode | null>(null);
   const [added, setAdded] = useState<string | null>(null);
@@ -85,27 +87,35 @@ export function AttentionList() {
      more overtaken by a reload, must not appear under the new ones. */
   const generation = useRef(0);
 
-  const load = useCallback(async (current: AttentionFilters, offset: number) => {
-    const mine = ++generation.current;
-    setBusy(true);
-    try {
-      const page = await apiFetch<HouseholdAttentionList>(
-        `/households/attention?${toAttentionRequest(current, { limit: PAGE_SIZE, offset })}`,
-      );
-      if (mine !== generation.current) return;
-      setState((previous) => ({
-        status: "ready",
-        rows:
-          previous.status === "ready" && offset > 0 ? [...previous.rows, ...page.data] : page.data,
-        total: page.pagination.total,
-      }));
-    } catch (error) {
-      if (mine !== generation.current) return;
-      setState({ status: "error", message: failureLine(error, "Could not load the list.") });
-    } finally {
-      if (mine === generation.current) setBusy(false);
-    }
-  }, []);
+  const load = useCallback(
+    async (current: AttentionFilters, offset: number) => {
+      const mine = ++generation.current;
+      setBusy(true);
+      try {
+        const page = await apiFetch<HouseholdAttentionList>(
+          `/households/attention?${toAttentionRequest(current, { limit: PAGE_SIZE, offset })}`,
+        );
+        if (mine !== generation.current) return;
+        setState((previous) => ({
+          status: "ready",
+          rows:
+            previous.status === "ready" && offset > 0
+              ? [...previous.rows, ...page.data]
+              : page.data,
+          total: page.pagination.total,
+        }));
+      } catch (error) {
+        if (mine !== generation.current) return;
+        setState({ status: "error", message: failureLine(error, "Could not load the list.") });
+      } finally {
+        if (mine === generation.current) {
+          setBusy(false);
+          giveBack();
+        }
+      }
+    },
+    [giveBack],
+  );
 
   /* The rows on screen stay while the new ones load, so the controls stay
      mounted and keep focus. Deferred, as React warns on a state change made
@@ -298,7 +308,10 @@ export function AttentionList() {
         <button
           type="button"
           disabled={busy}
-          onClick={() => void load(filters, rows.length)}
+          onClick={() => {
+            notePress();
+            void load(filters, rows.length);
+          }}
           className="min-h-12 w-full btn-secondary rounded-xl text-body font-medium"
         >
           {busy ? "Loading…" : `Show more (${String(rows.length)} of ${String(total)})`}

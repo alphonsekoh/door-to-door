@@ -138,9 +138,9 @@ function NameForm({ initial }: { initial: string | null }) {
         return;
       }
       setFailure(failureLine(error, "Could not save your name."));
-      focus.giveBack();
     } finally {
       setSaving(false);
+      focus.giveBack();
     }
   }
 

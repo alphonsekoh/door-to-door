@@ -108,9 +108,9 @@ export function MemberList({ googleDomains }: { googleDomains: readonly string[]
          message keeps one rule in one place rather than two that can drift. */
       setFailure({ at: user.id, message: failureLine(error, "Could not make that change.") });
       setDeactivating(null);
-      giveBack();
     } finally {
       setBusy(false);
+      giveBack();
     }
   }
 

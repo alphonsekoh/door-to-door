@@ -96,9 +96,9 @@ export function AccountScreen() {
       await update({ name: updated.name }).catch(() => undefined);
     } catch (error) {
       setFailure(failureLine(error, "Could not save your name."));
-      nameFocus.giveBack();
     } finally {
       setSaving(false);
+      nameFocus.giveBack();
     }
   }
 

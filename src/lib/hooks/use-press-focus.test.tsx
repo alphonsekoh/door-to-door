@@ -55,7 +55,7 @@ function Attempt({
         )}
       </form>
       <button type="button">Elsewhere</button>
-      <button type="button" onClick={() => giveBack()}>
+      <button type="button" onClick={() => { giveBack(); }}>
         Refuse
       </button>
       {failed ? <p role="alert">Refused.</p> : null}

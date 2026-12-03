@@ -61,6 +61,8 @@ export function OutingTeam({ sessionId, tick }: { sessionId: string; tick: numbe
      refusal ends on it, where D-90-9 returns focus too. A sheet's refusal
      keeps the sheet open, and the sheet gives focus back itself. */
   const { notePress, giveBack } = usePressFocus();
+  /* Join becomes this sentence, which takes its focus (D-233-6). */
+  const joinedLine = useRef<HTMLParagraphElement>(null);
 
   const load = useCallback(async () => {
     const mine = ++generation.current;
@@ -188,6 +190,7 @@ export function OutingTeam({ sessionId, tick }: { sessionId: string; tick: numbe
   async function join(): Promise<void> {
     try {
       await change(() => apiFetch<Participant>(`/sessions/${sessionId}/join`, { method: "POST" }));
+      giveBack(joinedLine);
     } catch {
       /* change() has already put the reason on screen. */
       giveBack();
@@ -200,7 +203,9 @@ export function OutingTeam({ sessionId, tick }: { sessionId: string; tick: numbe
       className="space-y-3 rounded-xl border border-border bg-surface p-4"
     >
       {joined ? (
-        <p className="text-body font-medium">You&apos;ve joined this session</p>
+        <p ref={joinedLine} tabIndex={-1} className="scroll-clear-nav text-body font-medium">
+          You&apos;ve joined this session
+        </p>
       ) : (
         <div>
           <button

@@ -303,13 +303,16 @@ export function RecordVisitForm({
   /* The save whose Undo is on its way: a second tap on it sends nothing,
      but the next save's Undo is not held up by it. */
   const undoing = useRef<string | null>(null);
-  /* Save is disabled while it saves, which drops focus to the page. A
-     refusal gives it back (#214); the Not saved pop-up opens after, and
+  /* Save is disabled while it saves, which drops focus to the page. Every
+     outcome gives it back (#214, #233); the Not saved pop-up opens after, and
      still sends it to the field (D-119-15). */
   const { notePress, giveBack: saveGiveBack } = usePressFocus();
   /* Undo is disabled while it reopens. One that got no answer stays for a
-     second try and has focus back; one refused goes, and its button too. */
+     second try and has focus back; one refused goes, and its button too, and
+     so does one that worked: focus goes to the words that say what happened,
+     as no other control takes its place (D-233-6). */
   const undoFocus = usePressFocus();
+  const markedWords = useRef<HTMLSpanElement>(null);
   const savedId = saved?.visitId ?? null;
   const live = useLive();
   /* The newest handler, so the read below is not started again when it changes. */
@@ -566,6 +569,7 @@ export function RecordVisitForm({
         });
         setSaving(false);
         sending.current = false;
+        saveGiveBack();
         return;
       } catch {
         // Falls through to the direct save.
@@ -609,10 +613,10 @@ export function RecordVisitForm({
         setFailure(notSavedLine(refused));
         setNotSaved(refused);
       }
-      saveGiveBack();
     } finally {
       setSaving(false);
       sending.current = false;
+      saveGiveBack();
     }
   }
 
@@ -640,7 +644,7 @@ export function RecordVisitForm({
        goes back in the same transition, as Undo is enabled again. */
     startTransition(() => {
       setSaved(onThisSave(outcome));
-      if (newest && outcome.kind === "failed") undoFocus.giveBack();
+      if (newest) undoFocus.giveBack(markedWords);
     });
     void followUp?.recheck?.();
     onRecorded();
@@ -768,7 +772,9 @@ export function RecordVisitForm({
           {markedLine === null ? null : (
             <div className="flex target-compact basis-full items-center">
               <p className="min-w-0 break-words">
-                <WholeWords text={markedLine.text} />
+                <span ref={markedWords} tabIndex={-1}>
+                  <WholeWords text={markedLine.text} />
+                </span>
                 {undoIds === null ? null : (
                   <>
                     {" "}

@@ -1,11 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { EraseSheet, type EraseMode } from "@/components/privacy/erase-sheet";
 import { SheetPresence } from "@/components/ui/sheet";
 import type { Household } from "@/generated/types.gen";
 import { apiFetch } from "@/lib/api-client";
 import { failureLine } from "@/lib/failure-line";
+import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import { useRole } from "@/lib/hooks/use-role";
 
 const NO_ANSWER = "Could not save that. Check your connection and try again.";
@@ -37,6 +38,14 @@ export function PrivacyActions({
   const [notice, setNotice] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /* A member's mark has no successor: the button goes as the notice comes
+     (an admin's turns into Allow, which waits for the re-read), so the
+     notice, which takes focus, is not behind a re-read (D-233-6, D-233-9). */
+  const [marked, setMarked] = useState(false);
+  /* Both buttons are one slot. Either outcome gives focus back to it, or to
+     the notice where it has gone. */
+  const { notePress, giveBack } = usePressFocus();
+  const noticeLine = useRef<HTMLParagraphElement>(null);
 
   /* The notice outlives the data it reports erased. */
   if (!holdsData && notice === null) return null;
@@ -45,17 +54,20 @@ export function PrivacyActions({
   const withdrawn = household.contactWithdrawnAt != null;
 
   async function withdrawal(method: "POST" | "DELETE", done: string): Promise<void> {
+    notePress();
     setBusy(true);
     setFailure(null);
     setNotice(null);
     try {
       await apiFetch(`/households/${household.id}/contact-withdrawal`, { method });
       setNotice(done);
+      if (method === "POST" && !isAdmin) setMarked(true);
       onChanged();
     } catch (error) {
       setFailure(failureLine(error, NO_ANSWER));
     } finally {
       setBusy(false);
+      giveBack(noticeLine);
     }
   }
 
@@ -64,7 +76,7 @@ export function PrivacyActions({
   return (
     <div className="mt-4 space-y-2">
       {notice === null ? null : (
-        <p role="status" className="notice-success">
+        <p ref={noticeLine} tabIndex={-1} role="status" className="notice-success">
           {notice}
         </p>
       )}
@@ -73,24 +85,18 @@ export function PrivacyActions({
           {failure}
         </p>
       )}
-      {holdsData && household.contact !== null && !withdrawn ? (
+      {holdsData && (withdrawn ? isAdmin : household.contact !== null && !marked) ? (
         <button
           type="button"
           disabled={busy}
-          onClick={() => void withdrawal("POST", "Marked. The team will not call or message them.")}
+          onClick={() =>
+            void (withdrawn
+              ? withdrawal("DELETE", "They can be called or messaged again.")
+              : withdrawal("POST", "Marked. The team will not call or message them."))
+          }
           className={button}
         >
-          Withdrew agreement to calls or messages
-        </button>
-      ) : null}
-      {holdsData && withdrawn && isAdmin ? (
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => void withdrawal("DELETE", "They can be called or messaged again.")}
-          className={button}
-        >
-          Allow calls or messages again
+          {withdrawn ? "Allow calls or messages again" : "Withdrew agreement to calls or messages"}
         </button>
       ) : null}
       {!holdsData ? null : eraseHere ? (

@@ -46,6 +46,9 @@ export function BlockAttachSheet({
   /* Add to the registry and Attach are both disabled while either is out.
      A refusal gives focus back to the one pressed, inside the sheet. */
   const { notePress, giveBack } = usePressFocus();
+  /* Add to the registry leaves with its form on success; focus goes to the
+     control that opened the form (D-233-5). */
+  const notListed = useRef<HTMLButtonElement>(null);
   /* On a press's failure alone: opening, or a search, never moves the
      sheet (D-225-5). */
   const said = useFailureInView<HTMLParagraphElement>(failure);
@@ -93,6 +96,7 @@ export function BlockAttachSheet({
       setName("");
       setStreet("");
       setCreating(false);
+      giveBack(notListed);
     } catch (error) {
       setFailure({ at: "actions", message: failureLine(error, "Could not add that block.") });
       giveBack();
@@ -218,6 +222,7 @@ export function BlockAttachSheet({
         </div>
       ) : (
         <button
+          ref={notListed}
           type="button"
           onClick={() => {
             setCreating(true);

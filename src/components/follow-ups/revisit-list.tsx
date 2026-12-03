@@ -207,10 +207,10 @@ function RevisitRow({
       }
     } catch (error) {
       setFailure(describeFollowUpFailure(error, done ? "save" : "reopen"));
-      giveBack();
     } finally {
       sending.current = false;
       setBusy(false);
+      giveBack();
       onChanged();
     }
   }
