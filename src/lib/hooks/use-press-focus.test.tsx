@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import { nextFrame } from "../../../test/next-frame";
+import { focusDropped, pressByKey } from "../../../test/focus-dropped";
 
 type Answer = (accepted: boolean) => void;
 
@@ -115,12 +116,18 @@ afterEach(() => {
   focused.mockRestore();
 });
 
+/* Focus still on Go waits for it to drop; anywhere else, a frame. */
+async function frameOrDrop() {
+  if (document.activeElement === go()) await focusDropped();
+  else await nextFrame();
+}
+
 /* Pressed and disabled past a frame; then refused, and drawn: Go is enabled
    again as the refusal is said, which a second refusal does not change. */
 async function refusedAfterADrop(press: () => Promise<void> | void, answer: Answer) {
   await press();
   expect(go()).toBeDisabled();
-  await nextFrame();
+  await frameOrDrop();
   return async () => {
     answer(false);
     await waitFor(() => {
@@ -134,7 +141,7 @@ async function refusedAfterADrop(press: () => Promise<void> | void, answer: Answ
 async function acceptedAfterADrop(press: () => Promise<void> | void, answer: Answer) {
   await press();
   expect(go()).toBeDisabled();
-  await nextFrame();
+  await frameOrDrop();
   return async () => {
     answer(true);
     await screen.findByText("Done.");
@@ -580,7 +587,7 @@ describe("usePressFocus", () => {
       const user = userEvent.setup();
       render(<Attempt attempt={attempt} />);
 
-      const refuse = await refusedAfterADrop(() => user.click(go()), answer);
+      const refuse = await refusedAfterADrop(() => pressByKey(user, go()), answer);
       fireEvent.click(screen.getByRole("button", { name: "Forget" }));
       focused.mockClear();
       await refuse();
@@ -611,7 +618,7 @@ describe("usePressFocus", () => {
       render(<Attempt attempt={attempt} stillDisabled noSentence />);
 
       await user.click(go());
-      await nextFrame();
+      await focusDropped();
       focused.mockClear();
       await act(async () => {
         answer(true);
@@ -665,7 +672,7 @@ describe("usePressFocus", () => {
       render(<Attempt attempt={attempt} leaves noSentence />);
 
       await user.click(go());
-      await nextFrame();
+      await focusDropped();
       focused.mockClear();
       answer(true);
       await waitFor(() => {

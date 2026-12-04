@@ -4,7 +4,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { WaitingScreen, type WaitingAccount } from "@/components/account/waiting-screen";
 import type * as ApiClientModule from "@/lib/api-client";
 import { focusDropped, pressByKey } from "../../../test/focus-dropped";
-import { nextFrame } from "../../../test/next-frame";
 
 const { apiFetch, update, signOut, signOutAndForget, reloadPage } = vi.hoisted(() => ({
   apiFetch: vi.fn(),
@@ -106,7 +105,7 @@ describe("WaitingScreen, waiting for approval (#249)", () => {
     const save = screen.getByRole("button", { name: "Save name" });
     await user.click(save);
     expect(screen.getByRole("button", { name: "Saving…" })).toBeDisabled();
-    await nextFrame();
+    await focusDropped();
 
     refuse(new TypeError("Failed to fetch"));
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not save your name.");

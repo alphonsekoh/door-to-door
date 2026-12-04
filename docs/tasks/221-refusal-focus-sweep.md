@@ -72,7 +72,7 @@ and 862ec8a.
   refusal ends there through D-90-9.
 - **D-221-12 · The tests poll for the drop, with `focusDropped()`
   (`test/focus-dropped.ts`).** It waits with `waitFor` until `<body>` has focus, where
-  #214's tests wait one `nextFrame()`; those are unchanged. Refines D-208-6 and D-214-7.
+  #214's tests waited one `nextFrame()`; _refined by D-215-1:_ those poll too. Refines D-208-6 and D-214-7.
   _Why:_ how soon focus drops varies (D-214-1, R-213). `waitFor` waits for state and
   retries nothing (D-192-1), and fails if the drop never comes.
 - **D-221-13 · Each test presses the page's button by key, with `pressByKey()`

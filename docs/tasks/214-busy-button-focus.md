@@ -68,7 +68,7 @@ in 9828c3c, 210bf9b and 99c37d0.
   engines, so one assertion with no branch; the drop can take more than three frames, so
   it polls (D-88-4, D-192-1). _Research:_ R-213, R-216, R-177.
 - **D-214-7 · No other E2E; each place gets D-208-6 component tests, and `nextFrame()`
-  moves to `test/next-frame.ts`.** Beyond the plan the builder added the record form's
+  moves to `test/next-frame.ts`.** _Refined by D-215-1:_ the drop-waits use `focusDropped()`. Beyond the plan the builder added the record form's
   direct `POST` and session-unknown refusals, Reopen, Reactivate, End's and Deactivate's
   confirms, and that focus is back before each scroll on Sessions and Team. The three
   confirm-path tests (Sign out anyway, End, Deactivate) check only where focus ends:
@@ -93,7 +93,8 @@ in 9828c3c, 210bf9b and 99c37d0.
 - **D-214-10 · The stalled-outing record form test fakes only `setTimeout` and
   `clearTimeout` (9828c3c).** _Why:_ faking every timer started jsdom's frame and focus
   fixup interval under the fake clock; after it, no later test in the file drew a frame
-  or dropped focus, and the first #214 test after it hung. _Research:_ R-214.
+  or dropped focus, and the first #214 test after it hung. _Research:_ R-214. _Extended by
+  D-215-5, D-215-6:_ the other files' fake clocks are narrowed too.
 
 ## How existing decisions are handled
 

@@ -223,7 +223,7 @@ describe("ApprovalRequests, waiting for approval (#249)", () => {
       await user.click(approve);
       expect(approve).toBeDisabled();
       expect(screen.getByRole("button", { name: "Approve Pat (pat@gmail.com)" })).toBeDisabled();
-      await nextFrame();
+      await focusDropped();
 
       refuse(new TypeError("Failed to fetch"));
       const alert = await within(row("No name given")).findByRole("alert");

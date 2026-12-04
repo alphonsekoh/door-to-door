@@ -2629,12 +2629,18 @@ config`, parse only; #124 docs step, confirming the planner's check)
   drawn and no disabled control loses focus, so `nextFrame()` (D-208-6) waits forever and
   a focus test asserts nothing real. Faking only `setTimeout` and `clearTimeout` leaves
   the interval real.
+- **Also (#215):** `shouldAdvanceTime`, and faking `setInterval` explicitly, stop frames the
+  same way. Narrowing `toFake` cannot help where the code under test needs `setInterval`
+  (`session-detail`'s poll). Advancing the clock a frame (20ms) before `vi.useRealTimers()`
+  lets jsdom's interval run and clear itself, so later tests get frames. Measured: a
+  probe (wait a frame, disable a focused button, wait a frame) times out without the
+  advance and passes with it.
 - **Source:** jsdom 31.0.0 `lib/jsdom/browser/Window.js:620-645`
   (`scheduleRenderingUpdate`, `stopRenderingUpdatesIfIdle`); Vitest 5.1.0's default
   `toFake` (`dist/chunks/index.CZzC1gGg.js:6648-6650`). Measured by the #214 builder
   (9828c3c): a focus test after `record-visit-form.test.tsx`'s stalled-outing test hung
   on its frame.
-- **Used by:** D-214-10
+- **Used by:** D-214-10, D-215-5, D-215-6
 
 ### R-215 · A sheet's focus scroll moved its form by the bar's height when the bar's button took focus, even with `preventScroll` (measured)
 

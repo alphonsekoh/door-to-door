@@ -18,7 +18,6 @@ import { OUTING_ASK_TIMEOUT_MS, type OutingAnswer } from "@/lib/sync/outing";
 import type { QueuedVisit } from "@/lib/sync/types";
 import { focusDropped, pressByKey } from "../../../test/focus-dropped";
 import { landWhileTyping } from "../../../test/land-while-typing";
-import { nextFrame } from "../../../test/next-frame";
 
 const { apiFetch } = vi.hoisted(() => ({ apiFetch: vi.fn() }));
 vi.mock("@/lib/api-client", async () => {
@@ -1792,8 +1791,7 @@ describe("validation and failure", () => {
     const save = screen.getByRole("button", { name: "Save and next" });
     await user.click(save);
     await screen.findByRole("button", { name: "Saving…" });
-    await nextFrame();
-    expect(document.body).toHaveFocus();
+    await focusDropped();
 
     refuse(new TypeError("Failed to fetch"));
     const alert = await screen.findByRole("alert");
@@ -2482,8 +2480,7 @@ describe("saving into the offline queue", () => {
     const save = screen.getByRole("button", { name: "Save and next" });
     await user.click(save);
     await screen.findByRole("button", { name: "Saving…" });
-    await nextFrame();
-    expect(document.body).toHaveFocus();
+    await focusDropped();
 
     answer({ kind: "unknown" });
     expect(await screen.findByRole("alert")).toHaveTextContent(
