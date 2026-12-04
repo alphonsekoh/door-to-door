@@ -659,4 +659,18 @@ describe("a read that fails after the session was shown (#301)", () => {
     expect(screen.queryByRole("status")).toBeNull();
     expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled();
   });
+
+  it("does not let a slow Refresh's older answer replace what a newer poll showed", async () => {
+    const answers = await refreshAndPollOut();
+    await act(async () => {
+      answers[1]?.ok(session([block("123"), block("127")]));
+      await Promise.resolve();
+    });
+    await act(async () => {
+      answers[0]?.ok(session([block("999")]));
+      await Promise.resolve();
+    });
+    expect(screen.getByText("Blk 127")).toBeInTheDocument();
+    expect(screen.queryByText("Blk 999")).toBeNull();
+  });
 });
