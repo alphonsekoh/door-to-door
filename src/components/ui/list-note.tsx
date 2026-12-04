@@ -1,7 +1,7 @@
 "use client";
 
-import { type RefObject, useLayoutEffect, useRef, useState } from "react";
-import { usePressFocus } from "@/lib/hooks/use-press-focus";
+import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { usePressFocus, watchScrolling } from "@/lib/hooks/use-press-focus";
 import type { HeldNote } from "@/lib/lists/held";
 import { stillAt } from "@/lib/still-at";
 
@@ -12,6 +12,11 @@ const TRY_AGAIN = "min-h-11 text-body font-medium btn-text";
  * region. A failed pick is today's alert, in the place of the rows: they
  * answer another question. A failed reload is a line above the rows, which
  * stay. Neither takes focus or scrolls: the member is not at it.
+ *
+ * A failed pick is brought into view, its Try again at the nearest edge: the
+ * member changed a control that may sit mid-screen, so the alert can fall under
+ * the nav or a banner. Not if they have scrolled since they last pressed
+ * anything, as a late answer must not pull them back.
  *
  * Try again reads again and gives focus back, to itself on a failure and to
  * "Loaded." when the line is replaced by it (D-301-5). It stays outside the
@@ -28,6 +33,29 @@ export function ListNote({
   const { notePress, giveBack } = usePressFocus();
   const [retrying, setRetrying] = useState(false);
   const loaded = useRef<HTMLParagraphElement>(null);
+  const tryAgainButton = useRef<HTMLButtonElement>(null);
+  const scrolled = useRef(false);
+  useEffect(() => {
+    const unwatch = watchScrolling(() => {
+      scrolled.current = true;
+    });
+    const pressed = () => {
+      scrolled.current = false;
+    };
+    document.addEventListener("click", pressed, true);
+    document.addEventListener("change", pressed, true);
+    return () => {
+      unwatch();
+      document.removeEventListener("click", pressed, true);
+      document.removeEventListener("change", pressed, true);
+    };
+  }, []);
+  const pickFailure = note?.kind === "failed" && note.read === "pick" ? note.n : null;
+  useLayoutEffect(() => {
+    if (pickFailure !== null && !scrolled.current) {
+      tryAgainButton.current?.scrollIntoView({ block: "nearest", behavior: "instant" });
+    }
+  }, [pickFailure]);
 
   async function retry(read: () => Promise<void>): Promise<void> {
     notePress();
@@ -44,11 +72,12 @@ export function ListNote({
     onRetry === undefined ? null : (
       <button
         type="button"
+        ref={tryAgainButton}
         disabled={retrying}
         onClick={() => void retry(onRetry)}
         className={
           note?.kind === "failed" && note.read === "pick"
-            ? "mt-3 min-h-11 btn-primary rounded-lg px-4 text-body font-medium"
+            ? "mt-3 min-h-11 btn-primary scroll-clear-nav rounded-lg px-4 text-body font-medium"
             : TRY_AGAIN
         }
       >
@@ -64,7 +93,7 @@ export function ListNote({
         ref={loaded}
         tabIndex={-1}
         role="status"
-        className="scroll-clear-nav text-caption text-foreground-muted"
+        className="scroll-clear-nav px-3 py-2 text-caption text-foreground-muted"
       >
         Loaded.
       </p>
@@ -74,7 +103,9 @@ export function ListNote({
   if (note.read === "pick") {
     return (
       <div role="alert" className="rounded-xl border border-border bg-surface-muted p-4">
-        <p className="text-body">{note.message}</p>
+        <p key={note.n} className="text-body">
+          {note.message}
+        </p>
         {tryAgain}
       </div>
     );
@@ -88,6 +119,27 @@ export function ListNote({
       {tryAgain}
     </div>
   );
+}
+
+/*
+ * The same line at the top of an open panel's body (D-301-4): the panel covers
+ * the list's own, or the page is locked with it out of reach. Only what a
+ * change made there can bring: a failed reload and its Loaded. A pick or a
+ * page is the list's.
+ */
+export function PanelNote({
+  note,
+  onRetry,
+}: {
+  note: HeldNote | null;
+  onRetry: () => Promise<void>;
+}) {
+  const here = note?.kind === "loaded" || (note?.kind === "failed" && note.read === "reload");
+  return here ? (
+    <div className="mb-3">
+      <ListNote note={note} onRetry={onRetry} />
+    </div>
+  ) : null;
 }
 
 /*
@@ -116,7 +168,7 @@ export function PageFailure({
       key={n}
       ref={line}
       role="status"
-      className="scroll-clear-nav text-caption text-foreground-muted"
+      className="scroll-clear-nav px-3 py-2 text-caption text-foreground-muted"
     >
       Could not load more.
     </p>

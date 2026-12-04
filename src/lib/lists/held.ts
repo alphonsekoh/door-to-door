@@ -17,20 +17,18 @@ export type Held<T> =
   | { status: "error"; message: string }
   | { status: "ready"; data: T; note: HeldNote | null };
 
-/* A read answered. */
 export function answered<T>(held: Held<T>, data: T, read: Read): Held<T> {
   const before = held.status === "ready" ? held.note : null;
   const n = (before?.n ?? 0) + 1;
   if (read === "retry") return { status: "ready", data, note: { kind: "loaded", n } };
-  /* A poll or a page does not undo what the member was told: "Loaded." stays,
-     and a reload's failure outlives a page that came. */
+  /* Only a poll or a page leaves "Loaded." standing (D-301-5), and a reload's
+     failure outlives a page that came. */
   const kept =
-    before?.kind === "loaded" ||
+    (before?.kind === "loaded" && (read === "poll" || read === "more")) ||
     (read === "more" && before?.kind === "failed" && before.read === "reload");
   return { status: "ready", data, note: kept ? before : null };
 }
 
-/* A read failed with `message`. */
 export function failed<T>(held: Held<T>, read: Read, message: string): Held<T> {
   if (held.status !== "ready") return { status: "error", message };
   if (read === "poll") return held;

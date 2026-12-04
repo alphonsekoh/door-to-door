@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { FollowUpSheet, type FollowUpSheetMode } from "@/components/follow-ups/follow-up-sheet";
 import { HouseholdHistorySheet } from "@/components/households/household-history-sheet";
 import { LeftLine, withLeftLine } from "@/components/ui/left-line";
-import { ListNote, PageFailure } from "@/components/ui/list-note";
+import { ListNote, PanelNote, PageFailure } from "@/components/ui/list-note";
 import { InterestChip } from "@/components/ui/interest-chip";
 import { LIST_HEAD_CELL, SortHeader } from "@/components/ui/sort-header";
 import type {
@@ -562,6 +562,7 @@ export function AttentionList() {
           <HouseholdHistorySheet
             householdId={viewing.household.id}
             door={`Blk ${viewing.block.name} · ${viewing.household.unitNumber}`}
+            above={<PanelNote note={note} onRetry={() => load(filters, 0, "retry")} />}
             returnFocus={returnTo}
             onClose={() => {
               setViewing(null);

@@ -28,7 +28,11 @@ export type LeftRows = {
    * drawn: forget it, with the wait it set up.
    */
   landed: (list: string, ids: readonly string[]) => void;
-  /* The list's re-read failed: no sentence is coming, so end the wait. */
+  /*
+   * The list's re-read failed: no sentence is coming, so end the wait. If the
+   * press is then given back, the sentence a later read draws is drawn with no
+   * scroll: the press is spent, and the member has long since moved on.
+   */
   failed: () => void;
   /*
    * Called as sentence number `n` is drawn, with the element that holds it:
@@ -81,7 +85,7 @@ function scrolledBy(scroller: HTMLElement | null): number {
  * what the row took. It comes back as the sentence is drawn.
  */
 export function useLeftRow(): LeftRows {
-  const { notePress: notePressed, moved, stop, giveBack } = usePressFocus();
+  const { notePress: notePressed, moved, stop, giveBack: giveBackPress } = usePressFocus();
   const [left, setLeft] = useState<LeftRow | null>(null);
   /* What `left` is now, for a re-read that lands between renders. */
   const current = useRef<LeftRow | null>(null);
@@ -96,6 +100,9 @@ export function useLeftRow(): LeftRows {
   const noted = useRef(false);
   /* Where the pressed row sat as it left, read once by the sentence that replaces it. */
   const measured = useRef<Measured | null>(null);
+  /* The re-read failed, and the press was then given back: it has nothing left to scroll for. */
+  const failedRead = useRef(false);
+  const gaveBack = useRef(false);
   /* What had its scroll anchoring turned off for the wait. */
   const unanchored = useRef<HTMLElement | null>(null);
 
@@ -105,7 +112,17 @@ export function useLeftRow(): LeftRows {
   }, []);
   useEffect(() => anchorAgain, [anchorAgain]);
 
+  const giveBack = useCallback<typeof giveBackPress>(
+    (...args) => {
+      gaveBack.current = true;
+      giveBackPress(...args);
+    },
+    [giveBackPress],
+  );
+
   const notePress = useCallback(() => {
+    failedRead.current = false;
+    gaveBack.current = false;
     notePressed();
     anchorAgain();
     pressed.current = true;
@@ -116,6 +133,8 @@ export function useLeftRow(): LeftRows {
     (row: { list: string; id: string; at: number }, words: string, tone?: "info") => {
       const wasPressed = pressed.current;
       pressed.current = false;
+      failedRead.current = false;
+      gaveBack.current = false;
       const element = wasPressed ? leftRowElement(row.list, row.id) : null;
       if (element === null) {
         measured.current = null;
@@ -163,6 +182,7 @@ export function useLeftRow(): LeftRows {
     [clear, stop],
   );
   const failed = useCallback(() => {
+    failedRead.current = true;
     anchorAgain();
     stop();
     measured.current = null;
@@ -198,9 +218,12 @@ export function useLeftRow(): LeftRows {
         }
       }
       anchorAgain();
-      giveBack(line, { scroll: !scrolledOn });
+      const spent = failedRead.current && gaveBack.current;
+      failedRead.current = false;
+      gaveBack.current = false;
+      giveBackPress(line, { scroll: !scrolledOn && !spent });
     },
-    [giveBack, anchorAgain, moved],
+    [giveBackPress, anchorAgain, moved],
   );
 
   return { notePress, giveBack, line, leave, placed, clear, landed, failed, arrived };

@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { createRef } from "react";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ListNote, PageFailure } from "@/components/ui/list-note";
+import { ListNote, PageFailure, PanelNote } from "@/components/ui/list-note";
 import type { HeldNote } from "@/lib/lists/held";
 import { focusDropped, pressByKey } from "../../../test/focus-dropped";
 import { nextFrame } from "../../../test/next-frame";
@@ -78,6 +78,76 @@ describe("ListNote", () => {
     });
   });
 
+  it("announces a failed Try again under a pick again, keeping Try again where it is", () => {
+    const { rerender } = render(<ListNote note={pick(1)} onRetry={() => Promise.resolve()} />);
+    const message = screen.getByText("No.");
+    const button = screen.getByRole("button", { name: "Try again" });
+    rerender(<ListNote note={pick(1)} onRetry={() => Promise.resolve()} />);
+    expect(screen.getByText("No.")).toBe(message);
+    rerender(<ListNote note={pick(2)} onRetry={() => Promise.resolve()} />);
+    expect(screen.getByText("No.")).not.toBe(message);
+    expect(screen.getByRole("button", { name: "Try again" })).toBe(button);
+  });
+
+  describe("a failed pick", () => {
+    function scrollSpy() {
+      return vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => undefined);
+    }
+
+    it("brings its Try again into view at the nearest edge, as the alert is drawn", () => {
+      const scroll = scrollSpy();
+      const { rerender } = render(<ListNote note={null} onRetry={() => Promise.resolve()} />);
+      expect(scroll).not.toHaveBeenCalled();
+      rerender(<ListNote note={pick()} onRetry={() => Promise.resolve()} />);
+      expect(scroll).toHaveBeenCalledTimes(1);
+      expect(scroll.mock.contexts[0]).toBe(screen.getByRole("button", { name: "Try again" }));
+      expect(scroll).toHaveBeenCalledWith({ block: "nearest", behavior: "instant" });
+      expect(screen.getByRole("button", { name: "Try again" })).toHaveClass("scroll-clear-nav");
+    });
+
+    it("scrolls again for a second failure, and not for a rerender with the same one", () => {
+      const scroll = scrollSpy();
+      const { rerender } = render(<ListNote note={pick(1)} onRetry={() => Promise.resolve()} />);
+      rerender(<ListNote note={pick(1)} onRetry={() => Promise.resolve()} />);
+      expect(scroll).toHaveBeenCalledTimes(1);
+      rerender(<ListNote note={pick(2)} onRetry={() => Promise.resolve()} />);
+      expect(scroll).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([
+      ["a wheel", () => fireEvent.wheel(document.body)],
+      ["a scroll key", () => fireEvent.keyDown(document.body, { key: "PageDown" })],
+      ["a touch moving", () => fireEvent.touchMove(document.body)],
+    ])("does not scroll once the member has scrolled since pressing: %s", (_name, scrolls) => {
+      const scroll = scrollSpy();
+      const { rerender } = render(<ListNote note={null} onRetry={() => Promise.resolve()} />);
+      fireEvent.change(document.body);
+      scrolls();
+      rerender(<ListNote note={pick()} onRetry={() => Promise.resolve()} />);
+      expect(scroll).not.toHaveBeenCalled();
+    });
+
+    it("scrolls when the member scrolled before their latest change or press", () => {
+      const scroll = scrollSpy();
+      const { rerender } = render(<ListNote note={null} onRetry={() => Promise.resolve()} />);
+      fireEvent.wheel(document.body);
+      fireEvent.click(document.body);
+      rerender(<ListNote note={pick()} onRetry={() => Promise.resolve()} />);
+      expect(scroll).toHaveBeenCalledTimes(1);
+      rerender(<ListNote note={null} onRetry={() => Promise.resolve()} />);
+      fireEvent.wheel(document.body);
+      fireEvent.change(document.body);
+      rerender(<ListNote note={pick(2)} onRetry={() => Promise.resolve()} />);
+      expect(scroll).toHaveBeenCalledTimes(2);
+    });
+
+    it("scrolls nothing for a failed reload", () => {
+      const scroll = scrollSpy();
+      render(<ListNote note={reload()} onRetry={() => Promise.resolve()} />);
+      expect(scroll).not.toHaveBeenCalled();
+    });
+  });
+
   it("gives focus to Loaded. when the read answered", async () => {
     const user = userEvent.setup();
     const view = render(<ListNote note={reload()} onRetry={() => Promise.resolve()} />);
@@ -94,11 +164,37 @@ describe("ListNote", () => {
   });
 });
 
+describe("PanelNote", () => {
+  it("says a failed reload and Loaded. at the top of a panel, and nothing else", () => {
+    const { container, rerender } = render(<PanelNote note={null} onRetry={vi.fn()} />);
+    expect(container).toBeEmptyDOMElement();
+    rerender(<PanelNote note={pick()} onRetry={vi.fn()} />);
+    expect(container).toBeEmptyDOMElement();
+    rerender(<PanelNote note={more()} onRetry={vi.fn()} />);
+    expect(container).toBeEmptyDOMElement();
+    rerender(<PanelNote note={reload()} onRetry={vi.fn()} />);
+    expect(screen.getByRole("status")).toHaveTextContent("What is shown may be out of date.");
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    rerender(<PanelNote note={{ kind: "loaded", n: 2 }} onRetry={vi.fn()} />);
+    expect(screen.getByRole("status")).toHaveTextContent("Loaded.");
+  });
+
+  it("reads again with the same read as the list's Try again", async () => {
+    const onRetry = vi.fn(() => Promise.resolve());
+    render(<PanelNote note={reload()} onRetry={onRetry} />);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await nextFrame();
+    });
+  });
+});
+
 describe("PageFailure", () => {
   function setup(note: HeldNote | null, attached = true) {
     const control = createRef<HTMLButtonElement>();
     const scroll = vi.fn();
-    Element.prototype.scrollIntoView = scroll;
+    vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(scroll);
     // jsdom lays nothing out: the button is on screen.
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(
       new DOMRect(0, 100, 100, 40),

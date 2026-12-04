@@ -6,7 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { HouseholdHistorySheet } from "@/components/households/household-history-sheet";
 import { AmendVisitSheet } from "@/components/visits/amend-visit-sheet";
-import { ListNote, PageFailure } from "@/components/ui/list-note";
+import { ListNote, PanelNote, PageFailure } from "@/components/ui/list-note";
 import { InterestChip } from "@/components/ui/interest-chip";
 import { VisitByline } from "@/components/visits/visit-byline";
 import type {
@@ -666,6 +666,7 @@ export function ConsolidatedHistory() {
           <HouseholdHistorySheet
             householdId={viewing.householdId}
             door={viewing.door}
+            above={<PanelNote note={note} onRetry={() => load(filters, 0, "retry")} />}
             returnFocus={returnTo}
             onClose={() => {
               setViewing(null);

@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useRef } from "react";
+import { type ReactNode, useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import { AdminRecords } from "@/components/admin/admin-records";
 import type { HistoryEntry, InterestLevel } from "@/generated/types.gen";
@@ -42,18 +42,21 @@ vi.mock("@/components/households/household-history-sheet", () => ({
     returnFocus,
     onClose,
     onChanged,
+    above,
   }: {
     householdId: string;
     door: string;
     returnFocus?: { current: HTMLElement | null };
     onClose: () => void;
     onChanged: () => void;
+    above?: ReactNode;
   }) => {
     /* As the real panel gives focus back: to what opened it, or to the element
        named when that has gone. */
     const opener = useRef(document.activeElement);
     return (
       <div role="dialog" aria-label={`History of ${door}`} data-household={householdId}>
+        {above}
         <button type="button" onClick={onChanged}>
           Change something
         </button>
@@ -1417,9 +1420,15 @@ describe("a read that fails after the records were shown (#301)", () => {
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(field).toHaveValue("call back after six");
     expect(field).toHaveFocus();
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "Could not load the records. What is shown may be out of date.",
-    );
+    /* Behind the panel, and again at the top of its body, where it can be seen. */
+    const lines = screen.getAllByRole("status");
+    expect(lines).toHaveLength(2);
+    for (const line of lines) {
+      expect(line).toHaveTextContent(
+        "Could not load the records. What is shown may be out of date.",
+      );
+    }
+    expect(within(screen.getByRole("dialog")).getByRole("status")).toBe(lines[1]);
     expect(screen.getByText("#05-123")).toBeInTheDocument();
   });
 
@@ -1454,7 +1463,7 @@ describe("a read that fails after the records were shown (#301)", () => {
     }
   });
 
-  it("goes quiet again when a poll then answers", async () => {
+  it("shows the line in the panel and behind it, and both go when a poll then answers", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
     try {
       serve([entry("#05-123")]);
@@ -1462,20 +1471,24 @@ describe("a read that fails after the records were shown (#301)", () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(0);
       });
-      fireEvent.click(
-        screen.getByRole("button", { name: "Amend the record at Blk 123 · #05-123" }),
-      );
-      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      fireEvent.click(screen.getByRole("button", { name: door }));
+      const panel = screen.getByRole("dialog");
       apiFetch.mockRejectedValueOnce(new TypeError("Failed to fetch"));
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(30_000);
+        fireEvent.click(screen.getByRole("button", { name: "Change something" }));
+        await vi.advanceTimersByTimeAsync(0);
       });
-      expect(screen.queryByRole("status")).toBeNull();
+      expect(within(panel).getByRole("status")).toHaveTextContent(
+        "What is shown may be out of date.",
+      );
+      expect(screen.getAllByRole("status")).toHaveLength(2);
+
       serve([entry("#05-123"), entry("#05-124")]);
       await act(async () => {
         await vi.advanceTimersByTimeAsync(30_000);
       });
       expect(screen.getByText("#05-124")).toBeInTheDocument();
+      expect(screen.queryByRole("status")).toBeNull();
     } finally {
       vi.useRealTimers();
     }

@@ -14,6 +14,11 @@ describe("answered", () => {
       expect(
         answered(ready({ kind: "failed", read: "reload", message: "x", n: 1 }), "new", read),
       ).toEqual({ status: "ready", data: "new", note: null });
+      expect(answered(ready({ kind: "loaded", n: 2 }), "new", read)).toEqual({
+        status: "ready",
+        data: "new",
+        note: null,
+      });
     }
   });
 

@@ -1064,4 +1064,59 @@ describe("a read that fails after the households were shown (#301)", () => {
       screen.getByText("Removed from this session. It is still on the follow-up list."),
     ).toBeInTheDocument();
   });
+
+  it("gives the sentence focus when a later poll draws it after a failed re-read, by key", async () => {
+    const user = userEvent.setup();
+    let removed = false;
+    let failRead = false;
+    let remove: () => void = () => undefined;
+    server({
+      picks: () =>
+        failRead
+          ? Promise.reject(new TypeError("offline"))
+          : Promise.resolve({
+              data: removed ? PICKS.filter((one) => one.household.id !== "h2") : PICKS,
+            }),
+      remove: () =>
+        new Promise((resolve) => {
+          remove = () => {
+            removed = true;
+            resolve(undefined);
+          };
+        }),
+    });
+    const { rerender } = mount();
+    const opener = await screen.findByRole("button", {
+      name: "Remove Blk 123 · #h2 from this session",
+    });
+    await pressByKey(user, opener);
+    await user.click(
+      within(screen.getByRole("alertdialog")).getByRole("button", { name: "Remove from session" }),
+    );
+    await focusDropped();
+    failRead = true;
+    await act(async () => {
+      remove();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await screen.findByText(/What is shown may be out of date/);
+    await waitFor(() => {
+      expect(opener).toHaveFocus();
+    });
+
+    failRead = false;
+    rerender(
+      <SessionHouseholds
+        session={session()}
+        blocks={[]}
+        tick={1}
+        onChanged={vi.fn()}
+        onCounted={vi.fn()}
+      />,
+    );
+    const sentence = await screen.findByText(
+      "Removed from this session. It is still on the follow-up list.",
+    );
+    expect(sentence).toHaveFocus();
+  });
 });

@@ -80,7 +80,7 @@ export function SessionHouseholds({
   const sessionId = session.id;
   const ended = session.status === "ended";
 
-  const { failed, giveBack: giveBackLeft } = left;
+  const { failed } = left;
   const load = useCallback(
     async (read: Read) => {
       const mine = ++generation.current;
@@ -93,12 +93,10 @@ export function SessionHouseholds({
         if (mine === generation.current) {
           failed();
           setState((previous) => failedRead(previous, read, FAILED));
-          // The row's Remove, dropped to the page while it read.
-          if (read === "reload") giveBackLeft();
         }
       }
     },
-    [sessionId, onCounted, failed, giveBackLeft],
+    [sessionId, onCounted, failed],
   );
 
   useEffect(() => {

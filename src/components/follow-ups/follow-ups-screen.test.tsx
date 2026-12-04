@@ -998,6 +998,45 @@ describe("a read that fails after the list was shown (#301)", () => {
     expect(screen.getByRole("button", { name: "Mark done" })).toHaveFocus();
   });
 
+  it("draws the sentence a Try again by tap brings without scrolling to it", async () => {
+    const scroll = vi
+      .spyOn(Element.prototype, "scrollIntoView")
+      .mockImplementation(() => undefined);
+    let release: (value: unknown) => void = () => undefined;
+    let phase: "before" | "failing" | "after" = "before";
+    apiFetch.mockImplementation((_path: string, init?: { method?: string }) => {
+      if (init?.method !== undefined) {
+        return new Promise((resolve) => {
+          release = (value) => {
+            phase = "failing";
+            resolve(value);
+          };
+        });
+      }
+      if (phase === "failing") return Promise.reject(new TypeError("offline"));
+      return Promise.resolve(page(phase === "after" ? [note("2")] : [note("1"), note("2")]));
+    });
+    render(<FollowUpsScreen />);
+    const markDone = (await screen.findAllByRole("button", { name: "Mark done" })).at(0);
+    if (markDone === undefined) throw new Error("no Mark done");
+    // A tap on an iPhone focuses nothing.
+    fireEvent.click(markDone);
+    await act(async () => {
+      release({});
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await screen.findByText(/What is shown may be out of date/);
+
+    phase = "after";
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Loaded.")).toBeInTheDocument();
+    expect(screen.getByText("Marked done.")).toBeInTheDocument();
+    expect(document.body).toHaveFocus();
+    expect(screen.queryByText("Note 1")).toBeNull();
+    // Only "Loaded." is brought into view, where Try again was: never the sentence far below it.
+    expect(scroll.mock.contexts).not.toContain(screen.getByText("Marked done."));
+  });
+
   it("keeps the tabs and says the failure in the list's place when a view reached by Back fails", async () => {
     const user = userEvent.setup();
     apiFetch.mockResolvedValue(page([note("1")]));

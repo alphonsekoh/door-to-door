@@ -601,4 +601,62 @@ describe("a read that fails after the session was shown (#301)", () => {
     expect(await screen.findByText("Blk 127")).toBeInTheDocument();
     expect(screen.queryByRole("status")).toBeNull();
   });
+
+  /* A Refresh, then a poll, both out at once (Refresh is disabled, so a poll never starts first); the test answers each by hand. */
+  async function refreshAndPollOut() {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+    apiFetch.mockResolvedValueOnce(session([block("123")]));
+    render(<ActiveSessionScreen />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    const answers: {
+      ok: (value: unknown) => void;
+      fail: (reason: unknown) => void;
+    }[] = [];
+    apiFetch.mockImplementation(
+      () =>
+        new Promise((ok, fail) => {
+          answers.push({ ok, fail });
+        }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+    expect(answers).toHaveLength(2);
+    return answers;
+  }
+
+  it("shows no line when a poll answers before a slow Refresh that then fails", async () => {
+    const answers = await refreshAndPollOut();
+    await act(async () => {
+      answers[1]?.ok(session([block("123"), block("127")]));
+      await Promise.resolve();
+    });
+    expect(screen.getByText("Blk 127")).toBeInTheDocument();
+    await act(async () => {
+      answers[0]?.fail(new TypeError("Failed to fetch"));
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.getByText("Blk 127")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled();
+  });
+
+  it("says nothing of a slow Refresh that fails after a newer poll, and re-enables Refresh when the newest read ends", async () => {
+    const answers = await refreshAndPollOut();
+    await act(async () => {
+      answers[0]?.fail(new TypeError("Failed to fetch"));
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.getByRole("button", { name: "Refreshing…" })).toBeDisabled();
+    await act(async () => {
+      answers[1]?.fail(new TypeError("Failed to fetch"));
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled();
+  });
 });

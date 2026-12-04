@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { BlockCard } from "@/components/blocks/block-card";
 import { RevisitList } from "@/components/follow-ups/revisit-list";
 import { KindBadge } from "@/components/sessions/kind-badge";
@@ -34,19 +34,25 @@ export function ActiveSessionScreen() {
   const { noteOuting } = useLocalCopyWriter();
   /* Refresh is disabled while it reads. Any read that lands re-enables it
      and gives focus back using the press Refresh noted; with none noted
-     (a poll alone) the give-back moves nothing. A failure takes the button
-     away. */
+     (a poll alone) the give-back moves nothing. A failed Refresh keeps the
+     button, its line says so (D-301-6). */
   const { notePress, giveBack } = usePressFocus();
+  /* A slow read must not land over a newer one: a failed Refresh would show its
+     line under fresh data, or an older poll would clear it. */
+  const generation = useRef(0);
 
   const load = useCallback(
     async (read: Extract<Read, "first" | "poll" | "reload">) => {
+      const mine = ++generation.current;
       if (read !== "first") setRefreshing(true);
       try {
         const data = await apiFetch<ActiveSession>("/sessions/active");
+        if (mine !== generation.current) return;
         setState((previous) => answered(previous, data, read));
         setTick((current) => current + 1);
         knownSessionKind.note(data.session.kind);
       } catch (error) {
+        if (mine !== generation.current) return;
         if (error instanceof ApiRequestError && error.status === 404) {
           setState((previous) => answered(previous, null, read));
           knownSessionKind.note(null);
@@ -56,8 +62,10 @@ export function ActiveSessionScreen() {
           );
         }
       } finally {
-        setRefreshing(false);
-        giveBack();
+        if (mine === generation.current) {
+          setRefreshing(false);
+          giveBack();
+        }
       }
     },
     [giveBack],

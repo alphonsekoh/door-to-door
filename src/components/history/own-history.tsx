@@ -3,7 +3,7 @@
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { OutstandingFollowUps } from "@/components/follow-ups/outstanding-follow-ups";
-import { ListNote, PageFailure } from "@/components/ui/list-note";
+import { PageFailure } from "@/components/ui/list-note";
 import { PageHeader } from "@/components/ui/page-header";
 import { ScopeToggle } from "@/components/ui/scope-toggle";
 import { SessionHistoryCard } from "@/components/history/session-history-card";
@@ -157,7 +157,6 @@ function OwnOutings() {
 
   return (
     <div className="space-y-4">
-      <ListNote note={state.note} onRetry={() => load(0, "retry")} />
       {sessions.length === 0 ? (
         <div className="rounded-xl border border-dashed border-border bg-surface-muted p-5">
           <p className="text-body font-medium">Nothing recorded yet.</p>

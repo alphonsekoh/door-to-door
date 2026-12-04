@@ -6,7 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { AmendVisitSheet } from "@/components/visits/amend-visit-sheet";
 import { UndoMarkedButton } from "@/components/follow-ups/undo-marked-button";
 import { HouseholdHistorySheet } from "@/components/households/household-history-sheet";
-import { ListNote } from "@/components/ui/list-note";
+import { ListNote, PanelNote } from "@/components/ui/list-note";
 import { InterestChip } from "@/components/ui/interest-chip";
 import { LIST_HEAD_CELL, SortHeader } from "@/components/ui/sort-header";
 import { RecordOnBehalfForm } from "@/components/visits/record-on-behalf-form";
@@ -583,6 +583,7 @@ export function AdminRecords() {
           <HouseholdHistorySheet
             householdId={viewing.household.id}
             door={`Blk ${viewing.block.name} · ${viewing.household.unitNumber}`}
+            above={<PanelNote note={note} onRetry={() => load(filters, "retry")} />}
             returnFocus={returnTo}
             onClose={() => {
               setViewing(null);

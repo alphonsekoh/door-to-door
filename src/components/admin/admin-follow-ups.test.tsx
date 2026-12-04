@@ -919,6 +919,45 @@ describe("a read that fails after the list was shown (#301)", () => {
     expect(screen.getByText("Loaded.")).toHaveFocus();
   });
 
+  it("re-reads the tabs' counts as well as the list when Try again is pressed", async () => {
+    search.value = "tab=list";
+    const user = userEvent.setup();
+    let release: (value: unknown) => void = () => undefined;
+    let changed = false;
+    apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
+      if (init?.method !== undefined) {
+        return new Promise((resolve) => {
+          release = (value) => {
+            changed = true;
+            resolve(value);
+          };
+        });
+      }
+      if (path.startsWith("/sessions?")) return Promise.resolve({ data: [] });
+      if (changed && !path.endsWith("limit=1")) return Promise.reject(new TypeError("offline"));
+      return Promise.resolve(path.endsWith("limit=1") ? page([], 4) : page([listed("1")]));
+    });
+    render(<AdminFollowUps />);
+    await user.click(await screen.findByRole("button", { name: "Mark done" }));
+    await act(async () => {
+      release({});
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await screen.findByText(/What is shown may be out of date/);
+    expect(screen.getByRole("button", { name: "To review, 4" })).toBeInTheDocument();
+
+    const counted = () =>
+      apiFetch.mock.calls.filter(([path]) => String(path).endsWith("limit=1")).length;
+    const before = counted();
+    changed = false;
+    apiFetch.mockImplementation((path: string) =>
+      Promise.resolve(path.endsWith("limit=1") ? page([], 9) : page([listed("1")])),
+    );
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("button", { name: "To review, 9" })).toBeInTheDocument();
+    expect(counted()).toBeGreaterThan(before);
+  });
+
   it("keeps the tabs and says the failure in the list's place when a tab reached by Back fails", async () => {
     serve({ review: [note("1")] });
     const { rerender } = render(<AdminFollowUps />);

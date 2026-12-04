@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useRef } from "react";
+import { type ReactNode, useRef } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ConsolidatedHistory } from "@/components/history/consolidated-history";
 import type { HistoryEntry, InterestLevel } from "@/generated/types.gen";
@@ -25,18 +25,21 @@ vi.mock("@/components/households/household-history-sheet", () => ({
     returnFocus,
     onClose,
     onChanged,
+    above,
   }: {
     householdId: string;
     door: string;
     returnFocus?: { current: HTMLElement | null };
     onClose: () => void;
     onChanged: () => void;
+    above?: ReactNode;
   }) => {
     /* As the real panel gives focus back: to what opened it, or to the element
        named when that has gone. */
     const opener = useRef(document.activeElement);
     return (
       <div role="dialog" aria-label={`History of ${door}`} data-household={householdId}>
+        {above}
         <button type="button" onClick={onChanged}>
           Change something
         </button>
@@ -1432,10 +1435,32 @@ describe("a read that fails after the records were shown (#301)", () => {
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(field).toHaveValue("call back after six");
     expect(field).toHaveFocus();
-    expect(screen.getByRole("status")).toHaveTextContent(
+    /* Behind the panel, and at the top of its body, where it can be seen. */
+    expect(screen.getAllByRole("status")).toHaveLength(2);
+    expect(within(screen.getByRole("dialog")).getByRole("status")).toHaveTextContent(
       "Could not load the records. What is shown may be out of date.",
     );
     expect(screen.getByText(door("Blk 123, #05-123"))).toBeInTheDocument();
+  });
+
+  it("offers Try again inside the panel, which reads the list and gives focus to Loaded. there", async () => {
+    const user = await shown();
+    await user.click(screen.getByRole("button", { name: /History for/ }));
+    let reads = holdHistory(byOffset);
+    await user.click(screen.getByRole("button", { name: "Change something" }));
+    await act(async () => {
+      (await reads.waiting("0")).reject(new TypeError("Failed to fetch"));
+      await Promise.resolve();
+    });
+    const panel = screen.getByRole("dialog");
+
+    reads = holdHistory(byOffset);
+    await pressByKey(user, within(panel).getByRole("button", { name: "Try again" }));
+    await focusDropped();
+    await reads.answer("0", list([entry("h1"), entry("h2", { unitNumber: "#05-124" })]));
+    expect(within(panel).getByText("Loaded.")).toHaveFocus();
+    expect(screen.getByText(door("Blk 123, #05-124"))).toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toBe(panel);
   });
 
   it("offers Try again from the first page, with focus back on a failure and on Loaded. after", async () => {
