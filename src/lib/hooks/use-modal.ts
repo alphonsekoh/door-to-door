@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 
 /*
  * What makes a sheet or dialog a modal rather than a box drawn over the page:
@@ -184,7 +184,7 @@ export function useModal<Panel extends HTMLElement = HTMLDivElement>(
   const panel = useRef<Panel>(null);
   /* Callers pass a fresh closure every render; the modal opens once. */
   const close = useRef(onClose);
-  useEffect(() => {
+  useLayoutEffect(() => {
     close.current = onClose;
   });
 

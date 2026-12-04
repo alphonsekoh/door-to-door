@@ -666,6 +666,40 @@ describe("the reconnect row", () => {
     await save("#05-03");
     expect(await screen.findByRole("button", { name: "Continue" })).toBeInTheDocument();
   });
+
+  it("drops Continue for a signal lost as the send that showed it is drawn", async () => {
+    mount({
+      send: (items) =>
+        Promise.resolve({
+          kind: "ok",
+          results: items.map((item) => ({ id: item.id, status: "applied" as const })),
+        }),
+    });
+    await openBlock("123");
+    let fired = false;
+    /* Fires in the microtask after the commit that draws Continue, before its passive effects. */
+    const observer = new MutationObserver(() => {
+      if (!fired && screen.queryByRole("button", { name: "Continue" }) !== null) {
+        fired = true;
+        window.dispatchEvent(new Event("offline"));
+      }
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    onTestFinished(() => {
+      observer.disconnect();
+    });
+    const u = user();
+    await u.type(screen.getByLabelText("Unit number"), "#05-02");
+    await u.click(screen.getByRole("radio", { name: "High" }));
+    await u.click(screen.getByRole("button", { name: "Save and next" }));
+    await waitFor(() => {
+      expect(fired).toBe(true);
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "Continue" })).not.toBeInTheDocument();
+    });
+    expect(reconnectRow()).toHaveTextContent("Offline. Records save on this phone.");
+  });
 });
 
 const followUp: ActiveSession = { ...active, session: { ...active.session, kind: "follow_up" } };
