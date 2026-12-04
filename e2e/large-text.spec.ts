@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { Locator, Page } from "@playwright/test";
 import type { VisitSyncRequest, VisitSyncResponse } from "../src/generated/types.gen";
 import { uuidv7 } from "../src/lib/uuid";
@@ -700,7 +701,7 @@ test("a member's page fits at the largest text, whatever the length of their ema
 }) => {
   const added = await adminApi.post("/api/users", {
     data: {
-      email: `nurul.aisyah.binte.rahman.${String(Date.now())}@example.com.sg`,
+      email: `nurul.aisyah.binte.rahman.${randomUUID()}@example.com.sg`,
       name: "Nurul Aisyah",
       password: SEED_PASSWORD,
     },

@@ -87,7 +87,9 @@ function useReachable(probe: () => Promise<SignedIn>, syncedVersion: number): bo
   /* Sends up to this version were before the signal was last lost. */
   const [lostAtVersion, setLostAtVersion] = useState(0);
   const version = useRef(syncedVersion);
-  useEffect(() => {
+  /* In a passive effect, an `offline` event between the commit and the effect
+     would read the version before the send that showed Continue. */
+  useLayoutEffect(() => {
     version.current = syncedVersion;
   }, [syncedVersion]);
 
