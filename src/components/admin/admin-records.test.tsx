@@ -57,6 +57,7 @@ vi.mock("@/components/households/household-history-sheet", () => ({
         <button type="button" onClick={onChanged}>
           Change something
         </button>
+        <input aria-label="Typed in the panel" />
         <button
           type="button"
           onClick={() => {
@@ -1387,5 +1388,155 @@ describe("the table (#283)", () => {
 
     await user.click(screen.getByRole("button", { name: "Amend the record at Blk 123 · #04-1" }));
     expect(screen.getByRole("button", { name: "Save changes" })).toBeInTheDocument();
+  });
+});
+
+describe("a read that fails after the records were shown (#301)", () => {
+  const door = "History for Blk 123 · #05-123";
+
+  it("keeps the panel, what is typed in it and its focus when the re-read fails, with the line behind it", async () => {
+    const user = userEvent.setup();
+    serve([entry("#05-123")]);
+    render(<AdminRecords />);
+    await screen.findByText("#05-123");
+    await user.click(screen.getByRole("button", { name: door }));
+
+    const reads = holdRecords();
+    await user.click(screen.getByRole("button", { name: "Change something" }));
+    const field = screen.getByLabelText("Typed in the panel");
+    await user.type(field, "call back after six");
+    expect(field).toHaveFocus();
+
+    const request = await reads.waiting("any");
+    await act(async () => {
+      request.reject(new TypeError("Failed to fetch"));
+      await Promise.resolve();
+    });
+    await nextFrame();
+
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(field).toHaveValue("call back after six");
+    expect(field).toHaveFocus();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Could not load the records. What is shown may be out of date.",
+    );
+    expect(screen.getByText("#05-123")).toBeInTheDocument();
+  });
+
+  it("says nothing when a poll fails, and keeps the form being typed and its focus", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+    try {
+      serve([entry("#05-123")]);
+      render(<AdminRecords />);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Record for a member" }));
+      const unit = screen.getByLabelText("Unit number");
+      fireEvent.change(unit, { target: { value: "#09-01" } });
+      unit.focus();
+      const rows = screen.getAllByRole("row");
+
+      apiFetch.mockRejectedValue(new TypeError("Failed to fetch"));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+
+      expect(apiFetch).toHaveBeenLastCalledWith(expect.stringContaining("/sessions/active"));
+      expect(screen.queryByRole("status")).toBeNull();
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(screen.getByLabelText("Unit number")).toBe(unit);
+      expect(unit).toHaveValue("#09-01");
+      expect(unit).toHaveFocus();
+      expect(screen.getAllByRole("row")).toEqual(rows);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("goes quiet again when a poll then answers", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+    try {
+      serve([entry("#05-123")]);
+      render(<AdminRecords />);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      fireEvent.click(
+        screen.getByRole("button", { name: "Amend the record at Blk 123 · #05-123" }),
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      apiFetch.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      expect(screen.queryByRole("status")).toBeNull();
+      serve([entry("#05-123"), entry("#05-124")]);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      expect(screen.getByText("#05-124")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("offers Try again after a failed re-read, gives focus back on a failure and to Loaded. on success", async () => {
+    const user = userEvent.setup();
+    serve([entry("#05-123")]);
+    render(<AdminRecords />);
+    await screen.findByText("#05-123");
+    await user.click(screen.getByRole("button", { name: door }));
+
+    let reads = holdRecords();
+    await user.click(screen.getByRole("button", { name: "Change something" }));
+    await act(async () => {
+      (await reads.waiting("any")).reject(new TypeError("Failed to fetch"));
+      await Promise.resolve();
+    });
+    await user.click(screen.getByRole("button", { name: "Close the panel" }));
+    await screen.findByText(/What is shown may be out of date/);
+
+    reads = holdRecords();
+    await pressByKey(user, screen.getByRole("button", { name: "Try again" }));
+    await focusDropped();
+    await act(async () => {
+      (await reads.waiting("any")).reject(new TypeError("Failed to fetch"));
+      await Promise.resolve();
+    });
+    expect(screen.getByRole("button", { name: "Try again" })).toHaveFocus();
+
+    reads = holdRecords();
+    await pressByKey(user, screen.getByRole("button", { name: "Try again" }));
+    await focusDropped();
+    await reads.answer("any", page([entry("#05-123"), entry("#05-124")]));
+    expect(screen.getByText("Loaded.")).toHaveFocus();
+    expect(screen.getByText("#05-124")).toBeInTheDocument();
+  });
+
+  it("keeps the filters and says the failure in the table's place when a pick fails", async () => {
+    const user = userEvent.setup();
+    serve([entry("#05-123")]);
+    render(<AdminRecords />);
+    await screen.findByText("#05-123");
+
+    const reads = holdRecords();
+    fireEvent.change(screen.getByLabelText("Filter by interest level"), {
+      target: { value: "high" },
+    });
+    await act(async () => {
+      (await reads.waiting("high")).reject(new TypeError("Failed to fetch"));
+      await Promise.resolve();
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load the records.");
+    expect(screen.getByLabelText("Filter by interest level")).toHaveValue("high");
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+
+    const again = holdRecords();
+    await pressByKey(user, screen.getByRole("button", { name: "Try again" }));
+    await focusDropped();
+    await again.answer("high", page([entry("#05-130", { interestLevel: "high" })]));
+    expect(screen.getByText("Loaded.")).toHaveFocus();
+    expect(screen.getByText("#05-130")).toBeInTheDocument();
   });
 });
