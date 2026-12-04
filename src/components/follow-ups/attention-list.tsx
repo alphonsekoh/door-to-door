@@ -469,6 +469,8 @@ export function AttentionList() {
                         <button
                           type="button"
                           onClick={() => {
+                            // A Show more still out would otherwise win focus over the sentence.
+                            forgetMore();
                             leftRows.notePress();
                             leftRows.clear();
                             setAdding({ mode: addMode(row), id: row.household.id, at: index });
@@ -545,8 +547,6 @@ export function AttentionList() {
               setAdding(null);
             }}
             onSaved={(message) => {
-              // A Show more pressed before would otherwise win focus over the sentence.
-              forgetMore();
               leftRows.leave({ list: "attention", id: adding.id, at: adding.at }, message);
               setAdding(null);
               // Listed now, so it leaves this list.

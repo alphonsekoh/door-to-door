@@ -372,9 +372,8 @@ describe("useLeftRow keeping the screen still", () => {
     expect(scrollBy).not.toHaveBeenCalled();
   });
 
-  it("gives the member no scroll back when they scrolled on during the re-read, and no pull to the sentence", async () => {
+  it("holds the page by where the row sat in the document, not the viewport, as the member scrolls", async () => {
     const scrollBy = boxes({ row: [-300, -100], line: [-300, -250] });
-    const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView");
     const held = setup({ slow: true });
     scrolledTo(0);
     fireEvent.click(screen.getByRole("button", { name: "Done b" }));
@@ -382,9 +381,52 @@ describe("useLeftRow keeping the screen still", () => {
       held.answer();
       await Promise.resolve();
     });
-    // Read on past the sentence while the re-read was out.
+    // Scrolled down 50 while the re-read was out: every box is 50 higher.
+    scrolledTo(50);
+    boxes({ row: [-350, -150], line: [-350, -300] });
+    act(() => {
+      held.reread();
+    });
+    await screen.findByRole("status");
+    // The viewport boxes differ by -200; the document's by -150.
+    expect(scrollBy).toHaveBeenLastCalledWith({ top: -150, behavior: "instant" });
+  });
+
+  it("gives what the member read on to its place, and no pull to the sentence, when they scrolled on past the row", async () => {
+    const scrollBy = boxes({ row: [-300, -100], line: [-300, -250] });
+    const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView");
+    const held = setup({ slow: true });
+    scrolledTo(500);
+    fireEvent.click(screen.getByRole("button", { name: "Done b" }));
+    await act(async () => {
+      held.answer();
+      await Promise.resolve();
+    });
+    // Read on 400 while the re-read was out; the row is still above the view.
     scrolledTo(900);
-    boxes({ row: [-1200, -1000], line: [-1200, -1150] });
+    boxes({ row: [-700, -500], line: [-800, -750] });
+    act(() => {
+      held.reread();
+    });
+    await screen.findByRole("status");
+    // The sentence's foot (-750 + 900) at the row's old foot (-100 + 500).
+    expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: -250, behavior: "instant" });
+    expect(scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it("scrolls nothing when the member scrolled up past the row, which is now below the view", async () => {
+    const scrollBy = boxes({ row: [-300, -100], line: [-300, -250] });
+    const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView");
+    const held = setup({ slow: true });
+    scrolledTo(500);
+    fireEvent.click(screen.getByRole("button", { name: "Done b" }));
+    await act(async () => {
+      held.answer();
+      await Promise.resolve();
+    });
+    // The row sat at 200 in the document; the view is now 0 to 800 or so.
+    scrolledTo(0);
+    boxes({ row: [200, 400], line: [200, 250] });
     act(() => {
       held.reread();
     });
@@ -393,7 +435,7 @@ describe("useLeftRow keeping the screen still", () => {
     expect(scrollIntoView).not.toHaveBeenCalled();
   });
 
-  it("gives a panel's reader no scroll back when its body moved during the re-read", async () => {
+  it("gives a panel's reader the scroll back, but no pull to the sentence, when its body moved during the re-read", async () => {
     boxes({ row: [-300, -100], line: [-300, -250] });
     const body = vi.fn();
     Element.prototype.scrollBy = body;
@@ -410,7 +452,7 @@ describe("useLeftRow keeping the screen still", () => {
       held.reread();
     });
     await screen.findByRole("status");
-    expect(body).not.toHaveBeenCalled();
+    expect(body).toHaveBeenCalledExactlyOnceWith({ top: -30, behavior: "instant" });
   });
 
   it("still scrolls the sentence into view for a tap when nothing moved, after giving the scroll back", async () => {

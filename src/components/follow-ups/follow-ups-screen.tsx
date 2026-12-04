@@ -167,8 +167,6 @@ export function FollowUpsScreen() {
     notes.map((note) => note.id),
   );
   const leaves = (note: FollowUp, at: number) => (words: string, tone?: "info") => {
-    /* A Show more still out would give focus back as it lands, over the sentence. */
-    forget();
     rows.leave({ list, id: note.id, at }, words, tone);
   };
 
@@ -249,6 +247,8 @@ export function FollowUpsScreen() {
                     onChanged={reload}
                     onDone={leaves(note, index)}
                     onPress={() => {
+                      /* A Show more still out would give focus back as it lands, over the sentence. */
+                      forget();
                       rows.notePress();
                       rows.clear();
                     }}

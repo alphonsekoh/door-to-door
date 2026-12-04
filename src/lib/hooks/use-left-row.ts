@@ -40,9 +40,8 @@ export type LeftRows = {
 
 /* Where the row sat in its scroller, which stays put as the member scrolls. */
 type Measured = {
-  /* From the top of what the member sees of the scroller, when the row left. */
-  viewTop: number;
-  /* In the scroller's own coordinates: a scroll since changes nothing here. */
+  /* Both in the scroller's own coordinates: a scroll since changes nothing here. */
+  top: number;
   bottom: number;
   scroller: HTMLElement | null;
 };
@@ -50,6 +49,11 @@ type Measured = {
 /* A panel's body scrolls from lg; anywhere else the page does. */
 function scrollerOf(row: Element): HTMLElement | null {
   return row.closest<HTMLElement>("[data-sheet-body]");
+}
+
+/* How far the scroller has scrolled: what a content coordinate loses to reach the view. */
+function scrollOf(scroller: HTMLElement | null): number {
+  return scroller === null ? window.scrollY : scroller.scrollTop;
 }
 
 /* What adds a box's viewport position up to its position in the scroller. */
@@ -120,7 +124,7 @@ export function useLeftRow(): LeftRows {
         const scroller = scrollerOf(element);
         const box = element.getBoundingClientRect();
         measured.current = {
-          viewTop: scroller === null ? box.top : box.top - scroller.getBoundingClientRect().top,
+          top: box.top + scrolledBy(scroller),
           bottom: box.bottom + scrolledBy(scroller),
           scroller,
         };
@@ -172,14 +176,15 @@ export function useLeftRow(): LeftRows {
       const before = measured.current;
       measured.current = null;
       const sentence = line.current;
-      /* The member read on during the wait: nothing is theirs to give back. */
+      /* The member read on during the wait: the sentence is not theirs to be taken to. */
       const scrolledOn = moved();
-      if (held !== null && sentence !== null && before !== null && !noted.current && !scrolledOn) {
+      if (held !== null && sentence !== null && before !== null && !noted.current) {
         const { scroller } = before;
         // Under a banner or the sync row, a row is as hidden as above the screen.
         const clearance =
           scroller === null ? parseFloat(getComputedStyle(sentence).scrollMarginTop) || 0 : 0;
-        if (before.viewTop < clearance) {
+        // Against the scroll now, not at the press: the member may have read on past the row.
+        if (before.top - scrollOf(scroller) < clearance) {
           // Keep what followed the row where it was: the sentence's foot at its old foot.
           const shift = held.getBoundingClientRect().bottom + scrolledBy(scroller) - before.bottom;
           if (Math.abs(shift) > 0.5) {

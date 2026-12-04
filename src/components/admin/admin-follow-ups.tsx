@@ -197,14 +197,12 @@ export function AdminFollowUps() {
     tab === "list" ? groups.map((group) => group.householdId) : notes.map((note) => note.id),
   );
   const press = () => {
+    /* A Show more still out would give focus back as it lands, over the sentence. */
+    forget();
     rows.notePress();
     rows.clear();
   };
-  /* A Show more still out would give focus back as it lands, over the sentence. */
-  const leave: typeof rows.leave = (row, words, tone) => {
-    forget();
-    rows.leave(row, words, tone);
-  };
+  const leave = rows.leave;
   const leaves = (note: FollowUp, at: number) => (words: string, tone?: "info") => {
     leave({ list: tab, id: note.id, at }, words, tone);
   };

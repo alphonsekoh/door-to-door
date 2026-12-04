@@ -2,6 +2,30 @@
 
 import { type RefObject, useCallback, useLayoutEffect, useRef, useState } from "react";
 
+/* Where the page and every panel's body were scrolled, to tell whether the member has moved on. */
+type Scrolled = { page: number; bodies: [HTMLElement, number][] };
+
+function scrolledNow(): Scrolled {
+  return {
+    page: window.scrollY,
+    bodies: Array.from(document.querySelectorAll<HTMLElement>("[data-sheet-body]"), (body) => [
+      body,
+      body.scrollTop,
+    ]),
+  };
+}
+
+const STILL = 2;
+
+function movedSince(at: Scrolled | null): boolean {
+  if (at === null) return false;
+  return (
+    Math.abs(window.scrollY - at.page) > STILL ||
+    // A sheet closed since reads 0, which is not the member scrolling.
+    at.bodies.some(([body, top]) => body.isConnected && Math.abs(body.scrollTop - top) > STILL)
+  );
+}
+
 /*
  * A button disabled while its request is out loses focus: the browser moves
  * it to the page, and leaves it there whatever the answer (R-200, R-213). A
@@ -37,29 +61,6 @@ import { type RefObject, useCallback, useLayoutEffect, useRef, useState } from "
  * Without a scroll for a kept button, ahead of the refusal's own scroll into
  * view (D-208-4): call this above the layout effect that does it.
  */
-/* Where the page and every panel's body were scrolled, to tell whether the member has moved on. */
-type Scrolled = { page: number; bodies: [HTMLElement, number][] };
-
-function scrolledNow(): Scrolled {
-  return {
-    page: window.scrollY,
-    bodies: Array.from(document.querySelectorAll<HTMLElement>("[data-sheet-body]"), (body) => [
-      body,
-      body.scrollTop,
-    ]),
-  };
-}
-
-const STILL = 2;
-
-function movedSince(at: Scrolled | null): boolean {
-  if (at === null) return false;
-  return (
-    Math.abs(window.scrollY - at.page) > STILL ||
-    at.bodies.some(([body, top]) => Math.abs(body.scrollTop - top) > STILL)
-  );
-}
-
 export function usePressFocus(): {
   notePress: () => void;
   /* Whether the page or a panel has scrolled since the press (or the last `rebase`). */

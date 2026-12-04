@@ -417,6 +417,27 @@ describe("usePressFocus", () => {
       }
     });
 
+    it("still scrolls for such a press when a panel that was open at it has closed since", async () => {
+      const scrolled = vi
+        .spyOn(Element.prototype, "scrollIntoView")
+        .mockImplementation(() => undefined);
+      const body = document.createElement("div");
+      body.setAttribute("data-sheet-body", "");
+      document.body.append(body);
+      body.scrollTop = 40;
+      const { attempt, answer } = held();
+      render(<Attempt attempt={attempt} leaves />);
+      const accept = await acceptedAfterADrop(() => {
+        fireEvent.click(go());
+      }, answer);
+      // A removed panel reads 0, which is not the member scrolling.
+      body.scrollTop = 0;
+      body.remove();
+      await accept();
+      expect(scrolled).toHaveBeenCalledTimes(1);
+      scrolled.mockRestore();
+    });
+
     it("still scrolls for such a press when the page moved by no more than a pixel or two", async () => {
       const scrolled = vi
         .spyOn(Element.prototype, "scrollIntoView")
