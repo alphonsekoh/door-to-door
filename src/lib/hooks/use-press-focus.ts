@@ -4,16 +4,17 @@ import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useSta
 
 const SCROLL_KEYS = new Set(["PageUp", "PageDown", "Home", "End", " ", "ArrowUp", "ArrowDown"]);
 
-/* Where a key edits or acts rather than scrolls: a field, or the control a space presses. */
+/* Where a key edits or acts rather than scrolls: a field, or the button a space presses (on a link it scrolls). */
 function keyedInControl(target: EventTarget | null, key: string): boolean {
   if (!(target instanceof HTMLElement)) return false;
   if (target.isContentEditable) return true;
   if (target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return true;
   if (target instanceof HTMLInputElement) return true;
-  return (
-    key === " " && (target instanceof HTMLButtonElement || target instanceof HTMLAnchorElement)
-  );
+  return key === " " && target instanceof HTMLButtonElement;
 }
+
+/* A finger on a tap moves a pixel or two; a scroll moves further. */
+const TOUCH_SLOP = 10;
 
 /*
  * Whether the member has scrolled since `start`: a wheel, a touch moving, a
@@ -28,13 +29,31 @@ function watchScrolling(onScroll: () => void): () => void {
   const bar = (event: PointerEvent) => {
     if (event.target === document.documentElement) onScroll();
   };
+  /* No start when the touch began before the press: that one counts. */
+  let start: { x: number; y: number } | null = null;
+  const touchStart = (event: TouchEvent) => {
+    const touch = event.touches[0];
+    start = touch ? { x: touch.clientX, y: touch.clientY } : null;
+  };
+  const touchMove = (event: TouchEvent) => {
+    const touch = event.touches[0];
+    if (
+      !start ||
+      !touch ||
+      Math.hypot(touch.clientX - start.x, touch.clientY - start.y) > TOUCH_SLOP
+    ) {
+      onScroll();
+    }
+  };
   document.addEventListener("wheel", onScroll, options);
-  document.addEventListener("touchmove", onScroll, options);
+  document.addEventListener("touchstart", touchStart, options);
+  document.addEventListener("touchmove", touchMove, options);
   document.addEventListener("keydown", key, options);
   document.addEventListener("pointerdown", bar, options);
   return () => {
     document.removeEventListener("wheel", onScroll, options);
-    document.removeEventListener("touchmove", onScroll, options);
+    document.removeEventListener("touchstart", touchStart, options);
+    document.removeEventListener("touchmove", touchMove, options);
     document.removeEventListener("keydown", key, options);
     document.removeEventListener("pointerdown", bar, options);
   };

@@ -404,7 +404,28 @@ describe("usePressFocus", () => {
 
       it.each([
         ["a wheel", () => fireEvent.wheel(document.body)],
-        ["a touch moving", () => fireEvent.touchMove(document.body)],
+        ["a touch moving, with no start noted", () => fireEvent.touchMove(document.body)],
+        [
+          "a touch moving over 10px from where it started",
+          () => {
+            fireEvent.touchStart(document.body, { touches: [{ clientX: 100, clientY: 100 }] });
+            fireEvent.touchMove(document.body, { touches: [{ clientX: 100, clientY: 111 }] });
+          },
+        ],
+        [
+          "a touch moving that has no point, after one that started",
+          () => {
+            fireEvent.touchStart(document.body, { touches: [{ clientX: 100, clientY: 100 }] });
+            fireEvent.touchMove(document.body);
+          },
+        ],
+        [
+          "a touch moving after a start that had no point",
+          () => {
+            fireEvent.touchStart(document.body);
+            fireEvent.touchMove(document.body, { touches: [{ clientX: 100, clientY: 100 }] });
+          },
+        ],
         ["Page Down", () => fireEvent.keyDown(document.body, { key: "PageDown" })],
         ["Page Up", () => fireEvent.keyDown(document.body, { key: "PageUp" })],
         [
@@ -452,7 +473,6 @@ describe("usePressFocus", () => {
             fireEvent.keyDown(select, { key: "ArrowDown" });
             fireEvent.keyDown(editable, { key: "ArrowDown" });
             fireEvent.keyDown(button, { key: " " });
-            fireEvent.keyDown(link, { key: " " });
             fireEvent.keyDown(document.body, { key: "a" });
             fireEvent.pointerDown(document.body);
           });
@@ -463,6 +483,25 @@ describe("usePressFocus", () => {
           select.remove();
           editable.remove();
           button.remove();
+          link.remove();
+        }
+      });
+
+      it("does not count a tap's jitter of 10px or less from where the touch started", async () => {
+        const calls = await scrolledDuring(() => {
+          fireEvent.touchStart(document.body, { touches: [{ clientX: 100, clientY: 100 }] });
+          fireEvent.touchMove(document.body, { touches: [{ clientX: 106, clientY: 108 }] });
+          fireEvent.touchMove(document.body, { touches: [{ clientX: 100, clientY: 110 }] });
+        });
+        expect(calls).toBe(1);
+      });
+
+      it("counts Space on a link, which scrolls the page and does not follow it", async () => {
+        const link = document.createElement("a");
+        document.body.append(link);
+        try {
+          expect(await scrolledDuring(() => fireEvent.keyDown(link, { key: " " }))).toBe(0);
+        } finally {
           link.remove();
         }
       });
@@ -483,11 +522,11 @@ describe("usePressFocus", () => {
       });
 
       describe("listening only while a press is out", () => {
-        const kinds = ["wheel", "touchmove", "keydown", "pointerdown"];
+        const kinds = ["wheel", "touchstart", "touchmove", "keydown", "pointerdown"];
         const listened = (spy: MockInstance) =>
           spy.mock.calls.filter(([type]) => kinds.includes(String(type)));
 
-        it("adds the four listeners at the press, passive and capturing, and removes them on the outcome", async () => {
+        it("adds the five listeners at the press, passive and capturing, and removes them on the outcome", async () => {
           const add = vi.spyOn(document, "addEventListener");
           const remove = vi.spyOn(document, "removeEventListener");
           try {
@@ -496,7 +535,7 @@ describe("usePressFocus", () => {
             const accept = await acceptedAfterADrop(() => {
               fireEvent.click(go());
             }, answer);
-            expect(listened(add)).toHaveLength(4);
+            expect(listened(add)).toHaveLength(5);
             expect(
               listened(add).every(
                 ([, , o]) => JSON.stringify(o) === '{"passive":true,"capture":true}',
@@ -505,7 +544,7 @@ describe("usePressFocus", () => {
             expect(listened(remove)).toHaveLength(0);
             await accept();
             // Still mounted: it was the outcome that ended the watch.
-            expect(listened(remove)).toHaveLength(4);
+            expect(listened(remove)).toHaveLength(5);
           } finally {
             add.mockRestore();
             remove.mockRestore();
@@ -519,7 +558,7 @@ describe("usePressFocus", () => {
             const { unmount } = render(<Attempt attempt={first.attempt} />);
             fireEvent.click(go());
             fireEvent.click(screen.getByRole("button", { name: "Forget" }));
-            expect(listened(remove)).toHaveLength(4);
+            expect(listened(remove)).toHaveLength(5);
             remove.mockClear();
             first.answer(false);
             await screen.findByRole("alert");
@@ -527,7 +566,7 @@ describe("usePressFocus", () => {
             expect(listened(remove)).toHaveLength(0);
             fireEvent.click(go());
             unmount();
-            expect(listened(remove)).toHaveLength(4);
+            expect(listened(remove)).toHaveLength(5);
             first.answer(false);
           } finally {
             remove.mockRestore();

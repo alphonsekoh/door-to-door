@@ -62,7 +62,10 @@ describe("LeftLine", () => {
     // Padded as the table's cells are, bordered as its cards are, and clear of the sticky head.
     expect(screen.getByRole("cell")).toHaveClass("list-table:px-3", "list-table:py-2");
     expect(screen.getByRole("row")).toHaveClass("border-b");
-    expect(screen.getByRole("status")).toHaveClass("scroll-clear-list-head");
+    expect(screen.getByRole("status")).toHaveClass(
+      "scroll-clear-list-head",
+      "scroll-clear-nav-bottom",
+    );
     expect(screen.getByRole("row")).toContainElement(screen.getByRole("status"));
   });
 });

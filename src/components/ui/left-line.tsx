@@ -47,7 +47,7 @@ export function LeftLine({
       ref={place}
       tabIndex={-1}
       role="status"
-      className={`${as === "tr" ? "scroll-clear-list-head" : clear === "nav" ? "scroll-clear-nav" : "scroll-clear-chrome"} ${(left.tone ?? tone) === "info" ? "notice-info" : "notice-success"}`}
+      className={`${as === "tr" ? "scroll-clear-list-head scroll-clear-nav-bottom" : clear === "nav" ? "scroll-clear-nav" : "scroll-clear-chrome"} ${(left.tone ?? tone) === "info" ? "notice-info" : "notice-success"}`}
     >
       {left.words}
     </p>
