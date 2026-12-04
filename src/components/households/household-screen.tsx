@@ -39,6 +39,7 @@ export function HouseholdScreen({ householdId }: { householdId: string }) {
   const [state, setState] = useState<State>({ status: "loading" });
   const [adding, setAdding] = useState(false);
   const [sent, setSent] = useState<string | null>(null);
+  const sentLine = useRef<HTMLParagraphElement>(null);
   const { userId, isAdmin } = useRole();
   const active = useActiveSession();
   /* Two quick changes re-read twice; only the newest answer may land. */
@@ -132,6 +133,10 @@ export function HouseholdScreen({ householdId }: { householdId: string }) {
                note on the list, and its author is not told it was declined. */
             <PromoteButton
               suggestion={action.suggestion}
+              onOpen={() => {
+                setSent(null);
+              }}
+              returnFocus={sentLine}
               onPromoted={(message) => {
                 setSent(message);
                 reload();
@@ -164,7 +169,7 @@ export function HouseholdScreen({ householdId }: { householdId: string }) {
       </div>
 
       {sent === null ? null : (
-        <p role="status" className="notice-success">
+        <p ref={sentLine} tabIndex={-1} role="status" className="scroll-clear-nav notice-success">
           {sent}
         </p>
       )}
@@ -186,6 +191,7 @@ export function HouseholdScreen({ householdId }: { householdId: string }) {
               visitId: null,
               unitNumber: household.unitNumber,
             }}
+            returnFocus={sentLine}
             onClose={() => {
               setAdding(false);
             }}

@@ -59,7 +59,8 @@ shared primitive fixes every one of them.
   top. _Refined by D-111-14:_ focus returns as the exit starts. _Partly superseded by
   D-119-15 (owner, 2026-11-03):_ a modal given `returnFocus` (only Not saved is) sends
   focus to that field instead, and brings it into view under its label (D-119-22). Every
-  other modal keeps this.
+  other modal keeps this. _Extended by D-300-6:_ so does a modal whose opener leaves the
+  list, which names the sentence that replaced it.
 - **D-90-10 · `RecordOnBehalfForm` gains `role="dialog" aria-modal="true"`.** _Why:_ it was
   the one sheet without them, so it was not announced as a dialog. _Refined by D-111-13:_
   the roles now come from `Sheet`, and the `<form>` sits inside the panel.

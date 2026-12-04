@@ -55,7 +55,8 @@ IS NULL`, so a subject can be logged again after a withdrawal. _Refines D-279-2.
   open requests only. A new `src/lib/privacy/closed-line.ts` writes the "Erased …" and
   "Withdrawn … by … · reason" lines. After a withdrawal "Withdrawn. Nothing was erased."
   shows as a status; it clears on every other action and announces again on a second
-  withdrawal. _(owner)_
+  withdrawal. _(owner)_ _Refined by D-300-2:_ the notice moves into the withdrawn row's
+  place, with the info tone; Withdraw… and Erase… clear it, and the 409s are said there.
 - **D-282-10 · The withdraw sheet is a `Sheet`, not a `ConfirmDialog`,** because it holds a
   choice: two radio cards, no default, one docked button waiting on a pick. A failure stays
   in the sheet; a `409` also re-reads the list.

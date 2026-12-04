@@ -15,16 +15,21 @@ import {
   type AdminTeamAction,
 } from "@/lib/teams/team-ui";
 import { useOnline } from "@/lib/hooks/use-online";
-import { usePressFocus } from "@/lib/hooks/use-press-focus";
+import { useLeftRow } from "@/lib/hooks/use-left-row";
+import { leftRowAttr } from "@/lib/lists/left-row";
 import { useRole } from "@/lib/hooks/use-role";
 import { loadAllUsers } from "@/lib/session/users";
+import { LeftLine, withLeftLine } from "@/components/ui/left-line";
 import { ConfirmDialog, SheetPresence } from "@/components/ui/sheet";
 
 type Loaded = { teams: Team[]; users: User[] };
 
 type Sheet = { mode: "create" } | { mode: "rename" | "add"; team: Team } | null;
 
-type Confirm = { kind: "remove"; team: Team; member: UserSummary } | { kind: "delete"; team: Team };
+/* `at` is where the row was, for the sentence that replaces it. */
+type Confirm =
+  | { kind: "remove"; team: Team; member: UserSummary; at: number }
+  | { kind: "delete"; team: Team; at: number };
 
 const BUTTON =
   "min-h-11 rounded-lg border border-border px-3 text-body font-medium disabled:opacity-60";
@@ -66,8 +71,10 @@ export function AdminTeams({
   /* Remove and Delete team, noted on the card, never on their confirm: a
      refusal ends on them, where D-90-9 returns focus too. A sheet's refusal
      keeps the sheet open, and the sheet gives focus back itself. */
-  const { notePress, giveBack } = usePressFocus();
+  const left = useLeftRow();
+  const { notePress, giveBack } = left;
 
+  const { failed } = left;
   const load = useCallback(async () => {
     const mine = ++generation.current;
     try {
@@ -82,6 +89,7 @@ export function AdminTeams({
       setAuthFailed(false);
     } catch (error) {
       if (mine !== generation.current) return;
+      failed();
       const failure = describeTeamFailure(error, "read");
       setUnreachable(failure.network);
       setAuthFailed(failure.auth);
@@ -89,7 +97,7 @@ export function AdminTeams({
         failure.auth || failure.network ? failure.message : "Could not load the teams.",
       );
     }
-  }, [sessionId]);
+  }, [sessionId, failed]);
 
   useEffect(() => {
     const timer = setTimeout(() => void load(), 0);
@@ -154,6 +162,16 @@ export function AdminTeams({
               method: "DELETE",
             }),
       );
+      /* Its row has gone by now, so its sentence is drawn as the confirm
+         closes, and the confirm names it as where focus goes (D-300-6). */
+      if (open.kind === "delete") {
+        left.leave({ list: "teams", id: open.team.id, at: open.at }, "Team deleted.");
+      } else {
+        left.leave(
+          { list: `members:${open.team.id}`, id: open.member.id, at: open.at },
+          "Removed from the team.",
+        );
+      }
     } catch {
       /* change() has already put the reason on screen. */
       giveBack();
@@ -180,6 +198,10 @@ export function AdminTeams({
   const canChange = online && !unreachable && !authFailed;
   const disabled = busy || !canChange;
   const candidates = adminCandidates(users, teams);
+  const goneTeam = left.placed(
+    "teams",
+    teams.map((team) => team.id),
+  );
 
   return (
     <section aria-label="Teams" className="space-y-3">
@@ -190,6 +212,7 @@ export function AdminTeams({
             type="button"
             disabled={disabled}
             onClick={() => {
+              left.clear();
               setActionFailure(null);
               setSheet({ mode: "create" });
             }}
@@ -207,88 +230,124 @@ export function AdminTeams({
       ) : null}
 
       {teams.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-border bg-surface-muted p-5 text-body text-foreground-muted">
-          No teams in this session.
-        </p>
+        <>
+          {goneTeam === null ? null : <LeftLine rows={left} left={goneTeam.left} as="div" />}
+          <p className="rounded-xl border border-dashed border-border bg-surface-muted p-5 text-body text-foreground-muted">
+            No teams in this session.
+          </p>
+        </>
       ) : (
         <ul className="space-y-2">
-          {teams.map((team) => (
-            <li
-              key={team.id}
-              aria-label={team.name}
-              className="space-y-2 rounded-xl border border-border bg-surface px-4 py-3"
-            >
-              <p className="text-body font-semibold break-words">{team.name}</p>
-              {team.members.length === 0 ? (
-                <p className="text-caption text-foreground-muted">Nobody is on this team now.</p>
-              ) : (
-                <ul className="space-y-1">
-                  {team.members.map((member) => (
-                    // At large text Remove drops under the name rather than
-                    // set it a word a line.
-                    <li
-                      key={member.id}
-                      className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1"
+          {withLeftLine(
+            teams,
+            goneTeam,
+            (team) => team.id,
+            (team, teamIndex) => {
+              const goneMember = left.placed(
+                `members:${team.id}`,
+                team.members.map((member) => member.id),
+              );
+              return (
+                <li
+                  {...leftRowAttr("teams", team.id)}
+                  aria-label={team.name}
+                  className="space-y-2 rounded-xl border border-border bg-surface px-4 py-3"
+                >
+                  <p className="text-body font-semibold break-words">{team.name}</p>
+                  {team.members.length === 0 ? (
+                    <>
+                      {goneMember === null ? null : (
+                        <LeftLine rows={left} left={goneMember.left} as="div" />
+                      )}
+                      <p className="text-caption text-foreground-muted">
+                        Nobody is on this team now.
+                      </p>
+                    </>
+                  ) : (
+                    <ul className="space-y-1">
+                      {withLeftLine(
+                        team.members,
+                        goneMember,
+                        (member) => member.id,
+                        (member, index) => (
+                          // At large text Remove drops under the name rather than
+                          // set it a word a line.
+                          <li
+                            {...leftRowAttr(`members:${team.id}`, member.id)}
+                            className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1"
+                          >
+                            <span className="min-w-0 flex-[1_1_12ch] text-body break-words">
+                              {displayName(member.name)}
+                              {member.id === userId ? " (you)" : ""}
+                            </span>
+                            <button
+                              type="button"
+                              disabled={disabled}
+                              aria-label={`Remove ${displayName(member.name)} from ${team.name}`}
+                              onClick={() => {
+                                notePress();
+                                left.clear();
+                                setActionFailure(null);
+                                setConfirm({ kind: "remove", team, member, at: index });
+                              }}
+                              className={`ml-auto shrink-0 ${BUTTON}`}
+                            >
+                              Remove
+                            </button>
+                          </li>
+                        ),
+                        (sentence) => (
+                          <LeftLine rows={left} left={sentence} />
+                        ),
+                      )}
+                    </ul>
+                  )}
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={disabled}
+                      onClick={() => {
+                        left.clear();
+                        setActionFailure(null);
+                        setSheet({ mode: "rename", team });
+                      }}
+                      className={BUTTON}
                     >
-                      <span className="min-w-0 flex-[1_1_12ch] text-body break-words">
-                        {displayName(member.name)}
-                        {member.id === userId ? " (you)" : ""}
-                      </span>
-                      <button
-                        type="button"
-                        disabled={disabled}
-                        aria-label={`Remove ${displayName(member.name)} from ${team.name}`}
-                        onClick={() => {
-                          notePress();
-                          setActionFailure(null);
-                          setConfirm({ kind: "remove", team, member });
-                        }}
-                        className={`ml-auto shrink-0 ${BUTTON}`}
-                      >
-                        Remove
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  disabled={disabled}
-                  onClick={() => {
-                    setActionFailure(null);
-                    setSheet({ mode: "rename", team });
-                  }}
-                  className={BUTTON}
-                >
-                  Rename
-                </button>
-                <button
-                  type="button"
-                  disabled={disabled}
-                  onClick={() => {
-                    setActionFailure(null);
-                    setSheet({ mode: "add", team });
-                  }}
-                  className={BUTTON}
-                >
-                  Add member
-                </button>
-                <button
-                  type="button"
-                  disabled={disabled}
-                  onClick={() => {
-                    notePress();
-                    setActionFailure(null);
-                    setConfirm({ kind: "delete", team });
-                  }}
-                  className={BUTTON}
-                >
-                  Delete team
-                </button>
-              </div>
-            </li>
-          ))}
+                      Rename
+                    </button>
+                    <button
+                      type="button"
+                      disabled={disabled}
+                      onClick={() => {
+                        left.clear();
+                        setActionFailure(null);
+                        setSheet({ mode: "add", team });
+                      }}
+                      className={BUTTON}
+                    >
+                      Add member
+                    </button>
+                    <button
+                      type="button"
+                      disabled={disabled}
+                      onClick={() => {
+                        notePress();
+                        left.clear();
+                        setActionFailure(null);
+                        setConfirm({ kind: "delete", team, at: teamIndex });
+                      }}
+                      className={BUTTON}
+                    >
+                      Delete team
+                    </button>
+                  </div>
+                </li>
+              );
+            },
+            (sentence) => (
+              <LeftLine rows={left} left={sentence} />
+            ),
+          )}
         </ul>
       )}
 
@@ -335,6 +394,7 @@ export function AdminTeams({
             detail="Only a team with no records can be deleted. If this team recorded anything, remove its members instead."
             confirmLabel="Delete team"
             busy={busy}
+            returnFocus={left.line}
             onConfirm={() => void confirmed(confirm)}
             onCancel={() => {
               setConfirm(null);
@@ -346,6 +406,7 @@ export function AdminTeams({
             detail="Their records keep this team, and the team keeps access to them. They lose access to their teammates' records."
             confirmLabel="Remove from team"
             busy={busy}
+            returnFocus={left.line}
             onConfirm={() => void confirmed(confirm)}
             onCancel={() => {
               setConfirm(null);

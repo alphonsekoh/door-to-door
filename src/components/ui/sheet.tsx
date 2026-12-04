@@ -414,6 +414,7 @@ export function ConfirmDialog({
   cancelLabel = "Keep as it is",
   busy,
   tone = "destructive",
+  returnFocus,
   onConfirm,
   onCancel,
 }: {
@@ -423,6 +424,8 @@ export function ConfirmDialog({
   cancelLabel?: string;
   busy: boolean;
   tone?: "destructive" | "default";
+  /* Where focus goes on close when what opened this has left (D-300-6). */
+  returnFocus?: RefObject<HTMLElement | null> | undefined;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -437,6 +440,7 @@ export function ConfirmDialog({
       backdropLabel="Cancel"
       onClose={onCancel}
       initialFocus={keep}
+      returnFocus={returnFocus}
       draggable={false}
       bodyClassName="pt-4"
     >

@@ -258,6 +258,15 @@
   );
 }
 
+/* scroll-clear-nav's bottom alone, to go beside a utility that sets the top
+   (scroll-clear-list-head): a row's sentence is a card on a phone, with
+   nothing else to keep it clear of the nav. */
+@utility scroll-clear-nav-bottom {
+  scroll-margin-bottom: calc(
+    var(--nav-height) + env(safe-area-inset-bottom) + var(--banner-bottom, 0px)
+  );
+}
+
 /* A sheet's scrolling body: what takes focus is brought 16px clear of the
    SheetActions docked at its foot, as tall as the bar is drawn
    (--sheet-actions, measured in sheet.tsx). That is 80px at the base size

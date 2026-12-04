@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ContactLine } from "@/components/privacy/contact-line";
@@ -264,6 +264,50 @@ describe("erasing the unit, as an admin", () => {
     await user.click(screen.getByRole("button", { name: "Erase" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Already carried out.");
     expect(onChanged).not.toHaveBeenCalled();
+  });
+});
+
+describe("where focus goes when the erased unit's button has gone (#300)", () => {
+  it("lands on the notice as the sheet closes, after a tap that focused nothing", async () => {
+    admin();
+    show();
+    fireEvent.click(screen.getByRole("button", { name: "Erase this unit's data…" }));
+    fireEvent.click(screen.getByRole("button", { name: "Erase" }));
+
+    const notice = await screen.findByRole("status");
+    expect(notice).toHaveTextContent("Erased.");
+    await waitFor(() => {
+      expect(notice).toHaveFocus();
+    });
+  });
+
+  it("clears an earlier notice as Erase opens, so Cancel returns to the button", async () => {
+    admin();
+    show();
+    const user = userEvent.setup();
+    await user.click(
+      screen.getByRole("button", { name: "Withdrew agreement to calls or messages" }),
+    );
+    expect(await screen.findByRole("status")).toHaveTextContent("Marked.");
+
+    const erase = screen.getByRole("button", { name: "Erase this unit's data…" });
+    await pressByKey(user, erase);
+    expect(screen.queryByRole("status")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => {
+      expect(erase).toHaveFocus();
+    });
+  });
+
+  it("passing a request on still returns to its button", async () => {
+    show();
+    const user = userEvent.setup();
+    const button = screen.getByRole("button", { name: "They asked us to delete their data" });
+    await pressByKey(user, button);
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => {
+      expect(button).toHaveFocus();
+    });
   });
 });
 

@@ -95,6 +95,9 @@ export function ConsolidatedHistory() {
   const [notice, setNotice] = useState<string | null>(null);
   const exportFocus = usePressFocus();
   const { notePress: notePressMore, giveBack: giveBackMore } = usePressFocus();
+  /* Replaces Show more on the last page, and takes its focus with no scroll:
+     the records just read sit above it (D-300-8). */
+  const endLine = useRef<HTMLParagraphElement>(null);
   /* Each pick loads at once, so on a slow line an older answer can land last
      (D-28-7). A first page supersedes every load before it; a further page
      belongs to the list it extends. */
@@ -126,7 +129,7 @@ export function ConsolidatedHistory() {
       } finally {
         if (mine === generation.current) {
           setBusy(false);
-          giveBackMore();
+          giveBackMore(endLine, { scroll: false });
         }
       }
     },
@@ -618,6 +621,15 @@ export function ConsolidatedHistory() {
 
           {/* From the rows loaded, not a count of taps: a reload after an
           amendment or Try again starts the list again from its first page. */}
+          {entries.length >= total && entries.length > PAGE_SIZE ? (
+            <p
+              ref={endLine}
+              tabIndex={-1}
+              className="scroll-clear-nav text-body text-foreground-muted"
+            >
+              All {total} are shown.
+            </p>
+          ) : null}
           {entries.length < total ? (
             <button
               type="button"

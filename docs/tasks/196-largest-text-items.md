@@ -246,7 +246,7 @@ none` where the offer sits beside the words.
   history is read, with no tap, and each state reads whole. _Since D-196-29_ it is
   inserted already saying "Checking this unit's history…", which some screen readers do
   not announce; the summary or failure that replaces it is a change, and is heard (Known
-  limits).
+  limits). _Applied by D-300-9:_ a sentence inserted with its text has the same limit.
 
 ### `WholeWords` and the checks
 

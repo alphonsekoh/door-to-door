@@ -6,10 +6,13 @@ import { DeclinedNotice } from "@/components/follow-ups/declined-notice";
 import { FollowUpItem } from "@/components/follow-ups/follow-up-item";
 import { FollowUpSheet } from "@/components/follow-ups/follow-up-sheet";
 import { HintCard } from "@/components/ui/hint-card";
+import { LeftLine, withLeftLine } from "@/components/ui/left-line";
 import type { FollowUp, FollowUpList } from "@/generated/types.gen";
 import { apiFetch } from "@/lib/api-client";
 import { useActiveSession } from "@/lib/hooks/use-active-session";
 import { useAddressFilters } from "@/lib/hooks/use-address-filters";
+import { useLeftRow } from "@/lib/hooks/use-left-row";
+import { leftRowAttr } from "@/lib/lists/left-row";
 import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import { useRole } from "@/lib/hooks/use-role";
 import { SheetPresence } from "@/components/ui/sheet";
@@ -92,12 +95,18 @@ export function FollowUpsScreen() {
   const [now] = useState(() => new Date());
   const [state, setState] = useState<State>({ status: "loading" });
   const [loadingMore, setLoadingMore] = useState(false);
-  /* Show more is disabled while it reads, and gets focus back as it is enabled. */
-  const { notePress, giveBack } = usePressFocus();
+  /* Show more is disabled while it reads, and gets focus back as it is enabled;
+     on the last page it is replaced by an end line, which takes focus but
+     does not scroll, as the rows just read sit above it (D-300-8). */
+  const { notePress, forget, giveBack } = usePressFocus();
+  const endLine = useRef<HTMLParagraphElement>(null);
+  /* A note that leaves after a change made from it is replaced by a sentence. */
+  const rows = useLeftRow();
   const [editing, setEditing] = useState<FollowUp | null>(null);
   /* Switching views quickly must not let an older answer land last. */
   const generation = useRef(0);
 
+  const { landed, failed } = rows;
   const load = useCallback(
     async (offset: number) => {
       /* Before the wait for the viewer, or the view left behind answers into
@@ -118,19 +127,32 @@ export function FollowUpsScreen() {
               : [...current.notes, ...page.data],
           total: page.pagination.total,
         }));
+        landed(
+          `follow-ups:${view}`,
+          page.data.map((note) => note.id),
+        );
       } catch {
-        if (mine === generation.current) setState({ status: "error" });
+        if (mine === generation.current) {
+          failed();
+          setState({ status: "error" });
+        }
       }
     },
-    [query],
+    [query, view, landed, failed],
   );
 
+  /* A view reached through the address, Back or Forward as well as a tap,
+     leaves no sentence behind to show again when it is returned to. */
+  const { clear } = rows;
   useEffect(() => {
-    const timer = setTimeout(() => void load(0), 0);
+    const timer = setTimeout(() => {
+      clear();
+      void load(0);
+    }, 0);
     return () => {
       clearTimeout(timer);
     };
-  }, [load]);
+  }, [load, clear]);
 
   /* Re-read from the top after a change: a resolved note leaves this list. */
   const reload = () => {
@@ -138,6 +160,15 @@ export function FollowUpsScreen() {
   };
 
   const empty = EMPTY[view];
+  const list = `follow-ups:${view}`;
+  const notes = state.status === "ready" ? state.notes : [];
+  const gone = rows.placed(
+    list,
+    notes.map((note) => note.id),
+  );
+  const leaves = (note: FollowUp, at: number) => (words: string, tone?: "info") => {
+    rows.leave({ list, id: note.id, at }, words, tone);
+  };
 
   return (
     <div className="space-y-4">
@@ -157,6 +188,7 @@ export function FollowUpsScreen() {
                 /* The address changes after the tap; an answer landing
                    between them is for the view being left. */
                 generation.current += 1;
+                rows.clear();
                 setState({ status: "loading" });
                 chooseView(viewSearch(option.value));
               }}
@@ -189,28 +221,56 @@ export function FollowUpsScreen() {
           </button>
         </div>
       ) : state.notes.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-border bg-surface-muted p-5">
-          <p className="text-body font-medium">{empty.title}</p>
-          {empty.detail === null ? null : (
-            <p className="mt-1 text-body text-foreground-muted">{empty.detail}</p>
-          )}
-        </div>
+        <>
+          {gone === null ? null : <LeftLine rows={rows} left={gone.left} as="div" />}
+          <div className="rounded-xl border border-dashed border-border bg-surface-muted p-5">
+            <p className="text-body font-medium">{empty.title}</p>
+            {empty.detail === null ? null : (
+              <p className="mt-1 text-body text-foreground-muted">{empty.detail}</p>
+            )}
+          </div>
+        </>
       ) : (
         <>
           <ul className="space-y-2">
-            {state.notes.map((note) => (
-              <li key={note.id}>
-                <FollowUpItem
-                  note={note}
-                  now={now}
-                  active={active}
-                  showUnit
-                  onChanged={reload}
-                  onEdit={setEditing}
-                />
-              </li>
-            ))}
+            {withLeftLine(
+              state.notes,
+              gone,
+              (note) => note.id,
+              (note, index) => (
+                <li {...leftRowAttr(list, note.id)}>
+                  <FollowUpItem
+                    note={note}
+                    now={now}
+                    active={active}
+                    showUnit
+                    onChanged={reload}
+                    onDone={leaves(note, index)}
+                    onPress={() => {
+                      /* A Show more still out would give focus back as it lands, over the sentence. */
+                      forget();
+                      rows.notePress();
+                      rows.clear();
+                    }}
+                    onPromoted={leaves(note, index)}
+                    onEdit={setEditing}
+                  />
+                </li>
+              ),
+              (sentence) => (
+                <LeftLine rows={rows} left={sentence} />
+              ),
+            )}
           </ul>
+          {state.notes.length >= state.total && state.notes.length > PAGE_SIZE ? (
+            <p
+              ref={endLine}
+              tabIndex={-1}
+              className="scroll-clear-nav text-body text-foreground-muted"
+            >
+              All {state.total} are shown.
+            </p>
+          ) : null}
           {state.notes.length < state.total ? (
             <button
               type="button"
@@ -220,7 +280,7 @@ export function FollowUpsScreen() {
                 setLoadingMore(true);
                 void load(state.notes.length).finally(() => {
                   setLoadingMore(false);
-                  giveBack();
+                  giveBack(endLine, { scroll: false });
                 });
               }}
               className="min-h-11 w-full btn-secondary rounded-xl text-body font-medium"

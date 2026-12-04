@@ -1,0 +1,96 @@
+"use client";
+
+import { Fragment, type ReactNode, useCallback, useLayoutEffect, useRef } from "react";
+import type { LeftRows, Placed } from "@/lib/hooks/use-left-row";
+import type { LeftRow } from "@/lib/lists/left-row";
+
+/* A key no row id can be: the sentence keeps its node as rows shift around it. */
+const LEFT_LINE_KEY = "left-line";
+
+/*
+ * The sentence that replaces a row which left its list (D-300-2). Only a
+ * line, never a control, so Enter on it does nothing. Polite, and a new node
+ * each time it changes (`key`), so it is read out again.
+ *
+ * It is drawn once the row has gone, so focus moves as it is drawn
+ * (`arrived`), whichever came first, the sheet's close or the re-read. As a
+ * `tr` it is one cell across the table's columns, padded as the table's are
+ * and clearing the sticky head.
+ */
+export function LeftLine({
+  rows,
+  left,
+  as = "li",
+  colSpan = 1,
+  tone = "success",
+  clear = "nav",
+}: {
+  rows: LeftRows;
+  left: LeftRow;
+  as?: "li" | "tr" | "div";
+  colSpan?: number;
+  tone?: "success" | "info";
+  clear?: "nav" | "chrome";
+}) {
+  const { arrived, line: place } = rows;
+  const held = useRef<HTMLElement | null>(null);
+  const hold = useCallback((element: HTMLElement | null) => {
+    held.current = element;
+  }, []);
+  useLayoutEffect(() => {
+    arrived(left.n, held.current);
+  }, [arrived, left.n]);
+
+  const line = (
+    <p
+      key={left.n}
+      ref={place}
+      tabIndex={-1}
+      role="status"
+      className={`${as === "tr" ? "scroll-clear-list-head scroll-clear-nav-bottom" : clear === "nav" ? "scroll-clear-nav" : "scroll-clear-chrome"} ${(left.tone ?? tone) === "info" ? "notice-info" : "notice-success"}`}
+    >
+      {left.words}
+    </p>
+  );
+  if (as === "tr") {
+    return (
+      /* Drawn as the list's own rows are: a block under the cards a phone
+         has, and a row of one spanning cell where the list is a table. */
+      <tr
+        ref={hold}
+        role="row"
+        className="block border-b border-border last:border-b-0 list-table:table-row"
+      >
+        <td
+          role="cell"
+          colSpan={colSpan}
+          className="block px-4 py-3 list-table:table-cell list-table:px-3 list-table:py-2"
+        >
+          {line}
+        </td>
+      </tr>
+    );
+  }
+  return as === "li" ? <li ref={hold}>{line}</li> : <div ref={hold}>{line}</div>;
+}
+
+/*
+ * The rows, with the sentence drawn before the one at its place, or after the
+ * last. One flat keyed list, the sentence under a key of its own: rows added
+ * above or below it shift its index, and a sentence nested in the row that
+ * happens to be there would be remounted, losing focus and being read out
+ * again.
+ */
+export function withLeftLine<T>(
+  items: readonly T[],
+  gone: Placed | null,
+  key: (item: T) => string,
+  row: (item: T, index: number) => ReactNode,
+  line: (left: LeftRow) => ReactNode,
+): ReactNode {
+  const nodes = items.map((item, index) => <Fragment key={key(item)}>{row(item, index)}</Fragment>);
+  if (gone !== null) {
+    nodes.splice(gone.at, 0, <Fragment key={LEFT_LINE_KEY}>{line(gone.left)}</Fragment>);
+  }
+  return nodes;
+}

@@ -6,11 +6,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { FollowUpItem } from "@/components/follow-ups/follow-up-item";
 import { FollowUpSheet } from "@/components/follow-ups/follow-up-sheet";
 import { HintCard } from "@/components/ui/hint-card";
+import { LeftLine, withLeftLine } from "@/components/ui/left-line";
 import { FollowUpDoor } from "@/components/ui/unit-number";
 import type { FollowUp, FollowUpList } from "@/generated/types.gen";
 import { apiFetch } from "@/lib/api-client";
 import { groupListedByHousehold, loadAllListed } from "@/lib/follow-ups/listed";
 import { removedByline } from "@/lib/history/follow-ups";
+import { useLeftRow } from "@/lib/hooks/use-left-row";
+import { leftRowAttr } from "@/lib/lists/left-row";
 import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import { useAddressFilters } from "@/lib/hooks/use-address-filters";
 import { formatDay } from "@/lib/history/dates";
@@ -76,11 +79,15 @@ export function AdminFollowUps() {
   const [state, setState] = useState<State>({ status: "loading" });
   const [counts, setCounts] = useState<Counts>({ review: null, list: null });
   const [loadingMore, setLoadingMore] = useState(false);
-  /* Show more is disabled while it reads, and gets focus back as it is enabled. */
-  const { notePress, giveBack } = usePressFocus();
+  /* Show more is disabled while it reads, and gets focus back as it is
+     enabled; on the last page an end line takes its place and focus, with no
+     scroll (D-300-8). */
+  const { notePress, forget, giveBack } = usePressFocus();
+  const endLine = useRef<HTMLParagraphElement>(null);
+  /* A note that leaves after a change made from it is replaced by what was
+     done, kept until the next change or tab (D-300-2). */
+  const rows = useLeftRow();
   const [editing, setEditing] = useState<FollowUp | null>(null);
-  /* What a promotion said, kept until the next tab or change. */
-  const [notice, setNotice] = useState<string | null>(null);
   /* Switching tabs quickly must not let an older answer land last. */
   const generation = useRef(0);
   /* Nor an older count: two quick changes on To review each read the whole list. */
@@ -111,6 +118,7 @@ export function AdminFollowUps() {
     }
   }, [tab]);
 
+  const { landed, failed } = rows;
   const load = useCallback(
     async (offset: number) => {
       const mine = ++generation.current;
@@ -119,7 +127,18 @@ export function AdminFollowUps() {
           const notes = await loadAllListed();
           if (mine !== generation.current) return;
           setState({ status: "ready", notes, total: notes.length });
-          setCounts((current) => ({ ...current, list: groupListedByHousehold(notes).length }));
+          const groups = groupListedByHousehold(notes);
+          setCounts((current) => ({ ...current, list: groups.length }));
+          landed(
+            "list",
+            groups.map((group) => group.householdId),
+          );
+          for (const group of groups) {
+            landed(
+              `list:${group.householdId}`,
+              group.notes.map((note) => note.id),
+            );
+          }
           return;
         }
         const page = await apiFetch<FollowUpList>(
@@ -134,22 +153,32 @@ export function AdminFollowUps() {
               : [...current.notes, ...page.data],
           total: page.pagination.total,
         }));
+        landed(
+          tab,
+          page.data.map((note) => note.id),
+        );
       } catch {
-        if (mine === generation.current) setState({ status: "error" });
+        if (mine === generation.current) {
+          failed();
+          setState({ status: "error" });
+        }
       }
     },
-    [tab],
+    [tab, landed, failed],
   );
 
+  /* A tab reached through Back or Forward leaves no sentence to show again. */
+  const { clear } = rows;
   useEffect(() => {
     const timer = setTimeout(() => {
+      clear();
       void load(0);
       void count();
     }, 0);
     return () => {
       clearTimeout(timer);
     };
-  }, [load, count]);
+  }, [load, count, clear]);
 
   /* A promotion or removal moves a note between tabs, so both re-read. */
   const reload = () => {
@@ -161,6 +190,22 @@ export function AdminFollowUps() {
     value === "dismissed" ? null : counts[value];
 
   const empty = EMPTY[tab];
+  const notes = state.status === "ready" ? state.notes : [];
+  const groups = tab === "list" ? groupListedByHousehold(notes) : [];
+  const gone = rows.placed(
+    tab,
+    tab === "list" ? groups.map((group) => group.householdId) : notes.map((note) => note.id),
+  );
+  const press = () => {
+    /* A Show more still out would give focus back as it lands, over the sentence. */
+    forget();
+    rows.notePress();
+    rows.clear();
+  };
+  const leave = rows.leave;
+  const leaves = (note: FollowUp, at: number) => (words: string, tone?: "info") => {
+    leave({ list: tab, id: note.id, at }, words, tone);
+  };
 
   return (
     <div className="space-y-4">
@@ -181,7 +226,7 @@ export function AdminFollowUps() {
               onClick={() => {
                 if (on) return;
                 setState({ status: "loading" });
-                setNotice(null);
+                rows.clear();
                 chooseTab(`tab=${value}`);
               }}
               className={`flex min-h-14 flex-[1_1_9ch] press flex-col items-center justify-center rounded-lg border px-2 py-1 text-body leading-tight font-medium ${
@@ -197,12 +242,6 @@ export function AdminFollowUps() {
         })}
       </div>
 
-      {notice === null ? null : (
-        <p role="status" className="notice-success">
-          {notice}
-        </p>
-      )}
-
       {state.status === "loading" ? (
         <p className="text-body text-foreground-muted">Loading…</p>
       ) : state.status === "error" ? (
@@ -217,64 +256,118 @@ export function AdminFollowUps() {
           </button>
         </div>
       ) : state.notes.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-border bg-surface-muted p-5">
-          <p className="text-body font-medium">{empty.title}</p>
-          {empty.detail === null ? null : (
-            <p className="mt-1 text-body text-foreground-muted">{empty.detail}</p>
-          )}
-        </div>
+        <>
+          {gone === null ? null : <LeftLine rows={rows} left={gone.left} as="div" />}
+          <div className="rounded-xl border border-dashed border-border bg-surface-muted p-5">
+            <p className="text-body font-medium">{empty.title}</p>
+            {empty.detail === null ? null : (
+              <p className="mt-1 text-body text-foreground-muted">{empty.detail}</p>
+            )}
+          </div>
+        </>
       ) : tab === "list" ? (
         <ul className="space-y-4">
-          {groupListedByHousehold(state.notes).map((household) => (
-            <li key={household.householdId}>
-              <Link
-                href={`/households/${household.householdId}`}
-                className="inline-flex min-h-11 items-center text-body font-semibold btn-text tabular-nums"
-              >
-                <FollowUpDoor note={household} />
-              </Link>
-              <div className="space-y-2">
-                {household.notes.map((note) => (
-                  <FollowUpItem
-                    key={note.id}
-                    note={note}
-                    now={now}
-                    active={null}
-                    onChanged={() => {
-                      setNotice(null);
-                      reload();
-                    }}
-                    onEdit={setEditing}
-                  />
-                ))}
-              </div>
-            </li>
-          ))}
+          {withLeftLine(
+            groups,
+            gone,
+            (household) => household.householdId,
+            (household, at) => {
+              const inGroup = rows.placed(
+                `list:${household.householdId}`,
+                household.notes.map((note) => note.id),
+              );
+              return (
+                <li {...leftRowAttr("list", household.householdId)}>
+                  <Link
+                    href={`/households/${household.householdId}`}
+                    className="inline-flex min-h-11 items-center text-body font-semibold btn-text tabular-nums"
+                  >
+                    <FollowUpDoor note={household} />
+                  </Link>
+                  <div className="space-y-2">
+                    {withLeftLine(
+                      household.notes,
+                      inGroup,
+                      (note) => note.id,
+                      (note, index) => (
+                        /* The note's own box, not the household's: its sentence
+                           replaces this and the household stays. */
+                        <div {...leftRowAttr(`list:${household.householdId}`, note.id)}>
+                          <FollowUpItem
+                            note={note}
+                            now={now}
+                            active={null}
+                            onChanged={reload}
+                            onDone={(words, tone) => {
+                              /* Among its household's notes while that keeps one, else among the households. */
+                              if (household.notes.length > 1) {
+                                leave(
+                                  { list: `list:${household.householdId}`, id: note.id, at: index },
+                                  words,
+                                  tone,
+                                );
+                              } else {
+                                leave({ list: "list", id: household.householdId, at }, words, tone);
+                              }
+                            }}
+                            onPress={press}
+                            onEdit={setEditing}
+                          />
+                        </div>
+                      ),
+                      (sentence) => (
+                        <LeftLine rows={rows} left={sentence} as="div" />
+                      ),
+                    )}
+                  </div>
+                </li>
+              );
+            },
+            (sentence) => (
+              <LeftLine rows={rows} left={sentence} />
+            ),
+          )}
         </ul>
       ) : (
         <>
           <ul className="space-y-2">
-            {state.notes.map((note) => (
-              <li key={note.id}>
-                {tab === "dismissed" ? (
-                  <RemovedNote note={note} />
-                ) : (
-                  <FollowUpItem
-                    note={note}
-                    now={now}
-                    active={null}
-                    showUnit
-                    onChanged={() => {
-                      setNotice(null);
-                      reload();
-                    }}
-                    onEdit={setEditing}
-                    onPromoted={setNotice}
-                  />
-                )}
-              </li>
-            ))}
+            {withLeftLine(
+              state.notes,
+              gone,
+              (note) => note.id,
+              (note, index) => (
+                <li {...leftRowAttr(tab, note.id)}>
+                  {tab === "dismissed" ? (
+                    <RemovedNote note={note} />
+                  ) : (
+                    <FollowUpItem
+                      note={note}
+                      now={now}
+                      active={null}
+                      showUnit
+                      onChanged={reload}
+                      onDone={leaves(note, index)}
+                      onPress={press}
+                      onEdit={setEditing}
+                      onPromoted={leaves(note, index)}
+                    />
+                  )}
+                </li>
+              ),
+              (sentence) => (
+                <LeftLine rows={rows} left={sentence} />
+              ),
+            )}
           </ul>
+          {state.notes.length >= state.total && state.notes.length > PAGE_SIZE ? (
+            <p
+              ref={endLine}
+              tabIndex={-1}
+              className="scroll-clear-nav text-body text-foreground-muted"
+            >
+              All {state.total} are shown.
+            </p>
+          ) : null}
           {state.notes.length < state.total ? (
             <button
               type="button"
@@ -284,7 +377,7 @@ export function AdminFollowUps() {
                 setLoadingMore(true);
                 void load(state.notes.length).finally(() => {
                   setLoadingMore(false);
-                  giveBack();
+                  giveBack(endLine, { scroll: false });
                 });
               }}
               className="min-h-11 w-full btn-secondary rounded-xl text-body font-medium"

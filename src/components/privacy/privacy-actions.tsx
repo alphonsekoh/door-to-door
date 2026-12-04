@@ -103,6 +103,9 @@ export function PrivacyActions({
         <button
           type="button"
           onClick={() => {
+            /* Its notice is what takes focus when the button goes (D-300-6);
+               one from before must not be named for a Cancel. */
+            setNotice(null);
             setSheet("erase");
           }}
           className="min-h-11 w-full btn-danger-outline rounded-lg px-3 text-body font-medium"
@@ -130,6 +133,7 @@ export function PrivacyActions({
               label: household.name ?? household.unitNumber,
             }}
             mode={sheet}
+            returnFocus={sheet === "erase" ? noticeLine : undefined}
             onClose={() => {
               setSheet(null);
             }}

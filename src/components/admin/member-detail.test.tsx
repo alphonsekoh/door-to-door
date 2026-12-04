@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MemberDetail } from "@/components/admin/member-detail";
@@ -7,6 +7,7 @@ import { ApiRequestError } from "@/lib/api-client";
 import type * as ApiClientModule from "@/lib/api-client";
 import { formatDayTime } from "@/lib/history/dates";
 import { focusDropped, pressByKey } from "../../../test/focus-dropped";
+import { at } from "../../../test/at";
 
 const { apiFetch, useRole } = vi.hoisted(() => ({ apiFetch: vi.fn(), useRole: vi.fn() }));
 vi.mock("@/lib/hooks/use-role", () => ({ useRole }));
@@ -703,5 +704,225 @@ describe("MemberDetail (#125)", () => {
       expect(screen.queryByRole("dialog")).toBeNull();
       expect(screen.getByRole("heading", { level: 1, name: "Alice" })).toBeInTheDocument();
     });
+  });
+});
+
+/* What takes the place of what left the page after a change made from it
+   takes focus (#300). */
+describe("where focus goes when a sign-in, or the button for all of them, has gone (#300)", () => {
+  const three = [
+    signIn("s1", "Chrome on Android"),
+    signIn("s2", "Safari on iPhone"),
+    signIn("s3", "Firefox on Linux"),
+  ];
+
+  /* The delete is answered by hand; the list is then read again, also by hand. */
+  function setup(signIns: SignIn[], after: SignIn[], user: User = alice, failWith?: Error) {
+    const reread = held();
+    const answer = { go: (): void => undefined };
+    serveReads(user, [Promise.resolve(signIns), reread.promise], () =>
+      failWith === undefined
+        ? new Promise((resolve) => {
+            answer.go = () => {
+              resolve(undefined);
+            };
+          })
+        : Promise.reject(failWith),
+    );
+    return {
+      answer,
+      reread: () => {
+        reread.settle(after);
+      },
+    };
+  }
+
+  function between(line: HTMLElement, before: string, after: string | null) {
+    const item = line.closest("li");
+    expect(item?.previousElementSibling).toHaveTextContent(before);
+    if (after === null) expect(item?.nextElementSibling).toBeNull();
+    else expect(item?.nextElementSibling).toHaveTextContent(after);
+  }
+
+  it("Sign out ends on Signed out. in the sign-in's place", async () => {
+    const user = userEvent.setup();
+    const { answer, reread } = setup(three, [at(three, 0), at(three, 2)]);
+    render(<MemberDetail userId="u1" />);
+    await screen.findByText("Chrome on Android");
+    const button = within(card("Safari on iPhone")).getByRole("button", { name: /^Sign out / });
+    await pressByKey(user, button);
+    await focusDropped();
+
+    answer.go();
+    await waitFor(() => {
+      expect(apiFetch.mock.calls.length).toBeGreaterThan(3);
+    });
+    reread();
+    const line = await screen.findByText("Signed out.");
+    expect(line).toHaveFocus();
+    expect(line).toHaveAttribute("role", "status");
+    between(line, "Chrome on Android", "Firefox on Linux");
+
+    await user.keyboard("{Enter}");
+    expect(deletes()).toHaveLength(1);
+    await user.tab();
+    expect(
+      within(card("Firefox on Linux")).getByRole("button", { name: /^Sign out / }),
+    ).toHaveFocus();
+  });
+
+  it("is drawn above 'Not signed in anywhere.' when the last one goes", async () => {
+    const user = userEvent.setup();
+    const { answer, reread } = setup([at(three, 0)], []);
+    render(<MemberDetail userId="u1" />);
+    await screen.findByText("Chrome on Android");
+    await pressByKey(user, screen.getByRole("button", { name: /^Sign out Chrome/ }));
+    await focusDropped();
+    answer.go();
+    await waitFor(() => {
+      expect(apiFetch.mock.calls.length).toBeGreaterThan(3);
+    });
+    reread();
+
+    const line = await screen.findByText("Signed out.");
+    expect(line).toHaveFocus();
+    expect(line.parentElement?.nextElementSibling).toHaveTextContent("Not signed in anywhere.");
+  });
+
+  it("says Signed out. too for one already ended elsewhere, and puts nothing in a failure's place", async () => {
+    const user = userEvent.setup();
+    const { reread } = setup(
+      three,
+      [at(three, 0), at(three, 2)],
+      alice,
+      new ApiRequestError(404, { error: { code: "not_found", message: "Gone." } }),
+    );
+    render(<MemberDetail userId="u1" />);
+    await screen.findByText("Chrome on Android");
+    await pressByKey(
+      user,
+      within(card("Safari on iPhone")).getByRole("button", { name: /^Sign out / }),
+    );
+    await waitFor(() => {
+      expect(apiFetch.mock.calls.length).toBeGreaterThan(3);
+    });
+    reread();
+    expect(await screen.findByText("Signed out.")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("moves nothing after a tap, and draws the sentence in place", async () => {
+    const { answer, reread } = setup(three, [at(three, 0), at(three, 2)]);
+    render(<MemberDetail userId="u1" />);
+    await screen.findByText("Chrome on Android");
+    fireEvent.click(within(card("Safari on iPhone")).getByRole("button", { name: /^Sign out / }));
+    answer.go();
+    await waitFor(() => {
+      expect(apiFetch.mock.calls.length).toBeGreaterThan(3);
+    });
+    reread();
+    const line = await screen.findByText("Signed out.");
+    between(line, "Chrome on Android", "Firefox on Linux");
+    expect(line).not.toHaveFocus();
+  });
+
+  it("Sign out everywhere ends on the sentence that replaced the button", async () => {
+    const user = userEvent.setup();
+    const { answer, reread } = setup(three, []);
+    render(<MemberDetail userId="u1" />);
+    await screen.findByText("Chrome on Android");
+    await pressByKey(user, screen.getByRole("button", { name: "Sign out everywhere" }));
+    await user.click(
+      within(screen.getByRole("alertdialog")).getByRole("button", { name: "Sign out everywhere" }),
+    );
+    answer.go();
+    await waitFor(() => {
+      expect(apiFetch.mock.calls.length).toBeGreaterThan(3);
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
+    await focusDropped();
+    reread();
+
+    const line = await screen.findByText("Signed out everywhere.");
+    await waitFor(() => {
+      expect(line).toHaveFocus();
+    });
+    expect(line).toHaveAttribute("tabindex", "-1");
+    expect(screen.queryByRole("button", { name: "Sign out everywhere" })).toBeNull();
+  });
+
+  it("brings the sentence for Sign out everywhere into view after a tap, which gave the button no focus", async () => {
+    const scrolled = vi
+      .spyOn(Element.prototype, "scrollIntoView")
+      .mockImplementation(() => undefined);
+    const user = userEvent.setup();
+    const { answer, reread } = setup(three, []);
+    render(<MemberDetail userId="u1" />);
+    await screen.findByText("Chrome on Android");
+    fireEvent.click(screen.getByRole("button", { name: "Sign out everywhere" }));
+    await user.click(
+      within(screen.getByRole("alertdialog")).getByRole("button", { name: "Sign out everywhere" }),
+    );
+    answer.go();
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
+    await focusDropped();
+    scrolled.mockClear();
+    reread();
+
+    const line = await screen.findByText("Signed out everywhere.");
+    await waitFor(() => {
+      expect(scrolled).toHaveBeenCalledWith({ block: "nearest", behavior: "instant" });
+    });
+    expect(scrolled.mock.contexts).toContain(line);
+    // A tap focused nothing, and none is taken.
+    expect(line).not.toHaveFocus();
+    scrolled.mockRestore();
+  });
+
+  it("says Signed out of the other devices. on your own page", async () => {
+    useRole.mockReturnValue({ userId: "u1", isAdmin: true });
+    const user = userEvent.setup();
+    const here = signIn("s0", "Safari on iPhone", true);
+    const { answer, reread } = setup([here, at(three, 0)], [here], {
+      ...alice,
+      role: "admin",
+    });
+    render(<MemberDetail userId="u1" />);
+    await screen.findByText("Chrome on Android");
+    await pressByKey(user, screen.getByRole("button", { name: "Sign out other devices" }));
+    await user.click(
+      within(screen.getByRole("alertdialog")).getByRole("button", {
+        name: "Sign out other devices",
+      }),
+    );
+    answer.go();
+    await waitFor(() => {
+      expect(apiFetch.mock.calls.length).toBeGreaterThan(3);
+    });
+    reread();
+    const line = await screen.findByText("Signed out of the other devices.");
+    await waitFor(() => {
+      expect(line).toHaveFocus();
+    });
+  });
+
+  it("Erase this account… ends on Erased., after a tap that focused nothing", async () => {
+    serve(alice, []);
+    render(<MemberDetail userId="u1" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Erase this account…" }));
+    apiFetch.mockImplementation((path: string) =>
+      Promise.resolve(path === "/erasure-requests" ? { id: "r1" } : {}),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Erase" }));
+
+    const line = await screen.findByText("Erased. What they recorded stays, under no name.");
+    await waitFor(() => {
+      expect(line).toHaveFocus();
+    });
+    expect(line).toHaveAttribute("role", "status");
   });
 });

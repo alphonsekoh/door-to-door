@@ -555,6 +555,35 @@ describe("ConsolidatedHistory", () => {
     expect(screen.getByRole("button", { name: "Show more (200 of 201)" })).toBeEnabled();
   });
 
+  /* On the last page the button is replaced by a line, which takes focus and
+     does not scroll: the records just read sit above it (#300, D-300-8). */
+  it("ends on 'All 101 are shown.' where Show more was, with no scroll", async () => {
+    const user = userEvent.setup();
+    const held = holdHistory((path) => new URLSearchParams(path.split("?")[1]).get("offset"));
+    const numbered = (from: number, to: number) =>
+      Array.from({ length: to - from + 1 }, (_, i) =>
+        entry(`h${String(from + i)}`, { unitNumber: `#01-${String(from + i)}` }),
+      );
+    render(<ConsolidatedHistory />);
+    await held.answer("0", list(numbered(1, 100), 101));
+    await screen.findByText(door("Blk 123, #01-100"));
+    const scrolled = vi
+      .spyOn(Element.prototype, "scrollIntoView")
+      .mockImplementation(() => undefined);
+
+    await pressByKey(user, screen.getByRole("button", { name: "Show more (100 of 101)" }));
+    await focusDropped();
+    await held.answer("100", list([entry("h2", { unitNumber: "#05-124" })], 101));
+
+    const end = await screen.findByText("All 101 are shown.");
+    await waitFor(() => {
+      expect(end).toHaveFocus();
+    });
+    expect(screen.queryByRole("button", { name: /Show more/ })).not.toBeInTheDocument();
+    expect(scrolled).not.toHaveBeenCalled();
+    scrolled.mockRestore();
+  });
+
   it("reads Loading… while its own page loads, so a second tap cannot ask for it again", async () => {
     const user = userEvent.setup();
     const held = holdHistory((path) => new URLSearchParams(path.split("?")[1]).get("offset"));

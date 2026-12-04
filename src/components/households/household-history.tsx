@@ -3,6 +3,7 @@
 import {
   type Ref,
   startTransition,
+  useEffect,
   useImperativeHandle,
   useLayoutEffect,
   useRef,
@@ -31,16 +32,20 @@ import {
   type EarlierVisits,
   addEarlier,
   historyPath,
+  HISTORY_PAGE_SIZE,
   holdVisits,
   keepFirstPage,
   timelineNotes,
 } from "@/lib/households/history-pages";
 import { formatDay, formatDayTime } from "@/lib/history/dates";
+import { type LeftRow, leftRowAttr } from "@/lib/lists/left-row";
 import { religionLabel } from "@/lib/households/religion";
 import type { QueuedVisit } from "@/lib/sync/types";
+import { useLeftRow } from "@/lib/hooks/use-left-row";
 import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import { useRole } from "@/lib/hooks/use-role";
 import { stillAt } from "@/lib/still-at";
+import { LeftLine, withLeftLine } from "@/components/ui/left-line";
 import { SheetPresence } from "@/components/ui/sheet";
 import { WholeWords } from "@/components/ui/unit-number";
 
@@ -137,7 +142,14 @@ export function HouseholdHistoryPanel({
   const { userId, isAdmin } = useRole();
   const [now] = useState(() => new Date());
   const [sheet, setSheet] = useState<FollowUpSheetMode | null>(null);
+  /* What a suggestion or an addition from a visit's row said. It takes focus
+     when the anchor that opened the sheet has gone (D-300-6). */
   const [sent, setSent] = useState<string | null>(null);
+  const sentLine = useRef<HTMLParagraphElement>(null);
+  /* A note that leaves its section after a change made from it is replaced
+     there by what was done (D-300-2). */
+  const rows = useLeftRow();
+  const endLine = useRef<HTMLParagraphElement>(null);
   const [earlier, setEarlier] = useState<EarlierVisits | null>(null);
   const [loadingEarlier, setLoadingEarlier] = useState(false);
   const [earlierFailed, setEarlierFailed] = useState(false);
@@ -165,6 +177,17 @@ export function HouseholdHistoryPanel({
     setShownFirst(history);
     setEarlier((current) => keepFirstPage(current, shownFirst));
   }
+  const { landed } = rows;
+  /* The parent read again: a note whose change was refused stays, and its sentence is never drawn. */
+  useEffect(() => {
+    const ids = (notes: FollowUp[]) => notes.map((note) => note.id);
+    landed(`${household.id}:owed`, ids(followUps.filter(isOwed)));
+    landed(`${household.id}:waiting`, ids(followUps.filter(awaitsReview)));
+    landed(
+      `${household.id}:timeline`,
+      ids(followUps.filter((note) => note.status === "listed" && note.doneAt !== null)),
+    );
+  }, [followUps, household.id, landed]);
   const owed = sortOutstanding(followUps.filter(isOwed));
   const markedOnSave = atDoor
     ? owed.filter((note) => onSessionList || marksDoneOnSave(note, active)).length
@@ -208,6 +231,8 @@ export function HouseholdHistoryPanel({
      A failure keeps what is shown and never stands between the member and
      Save. */
   const showEarlier = () => {
+    /* Older visits go in above the rows, which would carry a sentence off its place. */
+    rows.clear();
     earlierFocus.notePress();
     setLoadingEarlier(true);
     setEarlierFailed(false);
@@ -216,7 +241,7 @@ export function HouseholdHistoryPanel({
         startTransition(() => {
           setEarlier((current) => addEarlier(current, page));
           setLoadingEarlier(false);
-          earlierFocus.giveBack();
+          earlierFocus.giveBack(endLine, { scroll: false });
         });
       },
       () => {
@@ -230,6 +255,7 @@ export function HouseholdHistoryPanel({
     );
   };
   const anchor = (visit: Visit) => {
+    setSent(null);
     setSheet({
       kind: "create",
       householdId: household.id,
@@ -237,18 +263,43 @@ export function HouseholdHistoryPanel({
       unitNumber: household.unitNumber,
     });
   };
-  const item = (note: FollowUp) => (
-    <FollowUpItem
-      note={note}
-      now={now}
-      active={active}
-      atDoor={atDoor}
-      onSessionList={onSessionList}
-      onChanged={onChanged}
-      onEdit={edit}
-      onPromoted={setSent}
-    />
+  /* Named by the household, so two panels on one screen share no list. */
+  const listName = (section: string) => `${household.id}:${section}`;
+  const sections = {
+    owed: owed.map((note) => note.id),
+    waiting: waiting.map((note) => note.id),
+    timeline: timeline.map((entry) => entry.item.id),
+  };
+  const gone = {
+    owed: rows.placed(listName("owed"), sections.owed),
+    waiting: rows.placed(listName("waiting"), sections.waiting),
+    timeline: rows.placed(listName("timeline"), sections.timeline),
+  };
+  const line = (left: LeftRow) => (
+    <LeftLine rows={rows} left={left} clear={atDoor ? "chrome" : "nav"} />
   );
+  const item = (note: FollowUp, list: keyof typeof sections, at: number) => {
+    const leave = (words: string, tone?: "info") => {
+      rows.leave({ list: listName(list), id: note.id, at }, words, tone);
+    };
+    return (
+      <FollowUpItem
+        note={note}
+        now={now}
+        active={active}
+        atDoor={atDoor}
+        onSessionList={onSessionList}
+        onChanged={onChanged}
+        onDone={leave}
+        onPress={() => {
+          rows.notePress();
+          rows.clear();
+        }}
+        onEdit={edit}
+        onPromoted={leave}
+      />
+    );
+  };
 
   const earlierVisits = held.more ? (
     <div className="mt-3">
@@ -272,6 +323,16 @@ export function HouseholdHistoryPanel({
         </p>
       ) : null}
     </div>
+  ) : earlier !== null && held.total > HISTORY_PAGE_SIZE ? (
+    /* Only a unit that ever had a second page: every re-read of a short
+       one holds its first page in `earlier` too. */
+    <p
+      ref={endLine}
+      tabIndex={-1}
+      className={`mt-3 text-caption text-foreground-muted ${atDoor ? "scroll-clear-chrome" : "scroll-clear-nav"}`}
+    >
+      No earlier visits.
+    </p>
   ) : null;
 
   return (
@@ -297,20 +358,31 @@ export function HouseholdHistoryPanel({
       )}
 
       {sent === null ? null : (
-        <p role="status" className="mt-3 notice-success">
+        <p
+          ref={sentLine}
+          tabIndex={-1}
+          role="status"
+          className={`mt-3 notice-success ${atDoor ? "scroll-clear-chrome" : "scroll-clear-nav"}`}
+        >
           {sent}
         </p>
       )}
 
-      {owed.length > 0 ? (
+      {owed.length > 0 || gone.owed !== null ? (
         <div className="mt-3">
           <p className="text-caption font-semibold tracking-wide uppercase">
             <WholeWords text={ON_THE_LIST} />
           </p>
           <ul aria-label={ON_THE_LIST} className="mt-1 space-y-2">
-            {owed.map((note) => (
-              <li key={note.id}>{item(note)}</li>
-            ))}
+            {withLeftLine(
+              owed,
+              gone.owed,
+              (note) => note.id,
+              (note, index) => (
+                <li {...leftRowAttr(listName("owed"), note.id)}>{item(note, "owed", index)}</li>
+              ),
+              line,
+            )}
           </ul>
           {markedOnSave === 0 ? null : (
             <p className="mt-1 text-caption text-foreground-muted">
@@ -322,13 +394,21 @@ export function HouseholdHistoryPanel({
         </div>
       ) : null}
 
-      {waiting.length > 0 ? (
+      {waiting.length > 0 || gone.waiting !== null ? (
         <div className="mt-3">
           <p className="text-caption font-semibold tracking-wide uppercase">{WAITING_FOR_REVIEW}</p>
           <ul aria-label={WAITING_FOR_REVIEW} className="mt-1 space-y-2">
-            {waiting.map((note) => (
-              <li key={note.id}>{item(note)}</li>
-            ))}
+            {withLeftLine(
+              waiting,
+              gone.waiting,
+              (note) => note.id,
+              (note, index) => (
+                <li {...leftRowAttr(listName("waiting"), note.id)}>
+                  {item(note, "waiting", index)}
+                </li>
+              ),
+              line,
+            )}
           </ul>
         </div>
       ) : null}
@@ -360,50 +440,55 @@ export function HouseholdHistoryPanel({
         </>
       )}
 
-      {thread !== undefined || timeline.length === 0 ? null : (
+      {thread !== undefined || (timeline.length === 0 && gone.timeline === null) ? null : (
         <ol aria-label="Timeline" className="mt-3 space-y-3">
-          {timeline.map((entry) =>
-            entry.kind === "visit" ? (
-              <li key={entry.item.id} className="text-caption">
-                <span className="font-medium">
-                  {INTEREST_LABEL[entry.item.interestLevel] ?? entry.item.interestLevel}
-                </span>
-                <span className="text-foreground-muted">
-                  {" · "}
-                  {formatDay(entry.item.createdAt)}
-                </span>
-                <VisitByline visit={entry.item} />
-                {entry.item.description === "" ? null : (
-                  <p className="text-body text-foreground-muted">{entry.item.description}</p>
-                )}
-                {/* A member is not offered a suggestion under someone who declined (D-289);
+          {withLeftLine(
+            timeline,
+            gone.timeline,
+            (entry) => entry.item.id,
+            (entry, index) =>
+              entry.kind === "visit" ? (
+                <li className="text-caption">
+                  <span className="font-medium">
+                    {INTEREST_LABEL[entry.item.interestLevel] ?? entry.item.interestLevel}
+                  </span>
+                  <span className="text-foreground-muted">
+                    {" · "}
+                    {formatDay(entry.item.createdAt)}
+                  </span>
+                  <VisitByline visit={entry.item} />
+                  {entry.item.description === "" ? null : (
+                    <p className="text-body text-foreground-muted">{entry.item.description}</p>
+                  )}
+                  {/* A member is not offered a suggestion under someone who declined (D-289);
                     an admin's stays, for a unit to return to on their own call. */}
-                {anchorVisits &&
-                anchorLabel !== null &&
-                (isAdmin || entry.item.interestLevel !== "declined") ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      anchor(entry.item);
-                    }}
-                    className="min-h-11 text-body font-medium btn-text"
-                  >
-                    <WholeWords text={anchorLabel} />
-                  </button>
-                ) : null}
-              </li>
-            ) : atDoor ? (
-              <li key={entry.item.id} className="truncate text-caption text-foreground-muted">
-                <span className="font-medium">Follow-up done</span>
-                {" · "}
-                {entry.item.note}
-              </li>
-            ) : (
-              <li key={entry.item.id}>
-                <p className="mb-1 text-caption font-medium text-foreground-muted">Follow-up</p>
-                {item(entry.item)}
-              </li>
-            ),
+                  {anchorVisits &&
+                  anchorLabel !== null &&
+                  (isAdmin || entry.item.interestLevel !== "declined") ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        anchor(entry.item);
+                      }}
+                      className="min-h-11 text-body font-medium btn-text"
+                    >
+                      <WholeWords text={anchorLabel} />
+                    </button>
+                  ) : null}
+                </li>
+              ) : atDoor ? (
+                <li className="truncate text-caption text-foreground-muted">
+                  <span className="font-medium">Follow-up done</span>
+                  {" · "}
+                  {entry.item.note}
+                </li>
+              ) : (
+                <li {...leftRowAttr(listName("timeline"), entry.item.id)}>
+                  <p className="mb-1 text-caption font-medium text-foreground-muted">Follow-up</p>
+                  {item(entry.item, "timeline", index)}
+                </li>
+              ),
+            line,
           )}
         </ol>
       )}
@@ -421,6 +506,7 @@ export function HouseholdHistoryPanel({
         {sheet === null ? null : (
           <FollowUpSheet
             mode={sheet}
+            returnFocus={sheet.kind === "create" ? sentLine : undefined}
             onClose={() => {
               setSheet(null);
             }}

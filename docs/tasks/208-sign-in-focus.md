@@ -46,7 +46,8 @@ the page. The form now gives it back after a refusal. Built in 70d0622 and 13600
 - **D-208-7 · Focus the member moves while the attempt is out stays where they put it
   (13600f6).** "stays where the member put it while the attempt was out" pins it. It is
   the only test that fails when the `activeElement === body` check is dropped. _Why:_ a
-  member who goes back to fix a typo keeps the keyboard. Without this test, the check
+  member who goes back to fix a typo keeps the keyboard. _Refined by D-300-18:_ after a tap, a fallback that is drawn is scrolled into
+  view unless the member has scrolled since the press. Without this test, the check
   could be dropped and all 49 tests still passed (reviewer r0).
 - ~~**D-208-8 · Scope cut: no E2E pins the refocus.** The browser check was a manual
   Playwright probe on a production build (R-200). _Why:_ `e2e/` was outside this issue's

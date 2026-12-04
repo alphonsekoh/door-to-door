@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { type RefObject, useRef, useState } from "react";
 import { AlsoAddRow, useAlsoAdd } from "@/components/follow-ups/also-add";
 import { Sheet, SheetActions } from "@/components/ui/sheet";
 import { FollowUpDoor, WholeWords } from "@/components/ui/unit-number";
@@ -36,11 +36,14 @@ export function PromoteSheet({
   suggestion,
   onClose,
   onPromoted,
+  returnFocus,
 }: {
   suggestion: FollowUp;
   onClose: () => void;
   /* Told what to say: the parent shows it once the sheet has gone. */
   onPromoted: (message: string) => void;
+  /* Where focus goes on close once the suggestion's row has left (D-300-6). */
+  returnFocus?: RefObject<HTMLElement | null> | undefined;
 }) {
   const online = useOnline();
   const { userId } = useRole();
@@ -108,6 +111,7 @@ export function PromoteSheet({
   return (
     <Sheet
       label={`${title}, ${suggestion.unitNumber}`}
+      returnFocus={returnFocus}
       title={
         <>
           <WholeWords text={title} />

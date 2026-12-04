@@ -1,6 +1,63 @@
 "use client";
 
-import { type RefObject, useCallback, useLayoutEffect, useRef, useState } from "react";
+import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+
+const SCROLL_KEYS = new Set(["PageUp", "PageDown", "Home", "End", " ", "ArrowUp", "ArrowDown"]);
+
+/* Where a key edits or acts rather than scrolls: a field, or the button a space presses (on a link it scrolls). */
+function keyedInControl(target: EventTarget | null, key: string): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  if (target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return true;
+  if (target instanceof HTMLInputElement) return true;
+  return key === " " && target instanceof HTMLButtonElement;
+}
+
+/* A finger on a tap moves a pixel or two; a scroll moves further. */
+const TOUCH_SLOP = 10;
+
+/*
+ * Whether the member has scrolled since `start`: a wheel, a touch moving, a
+ * scroll key, or a drag on the page's own scrollbar. The page's position is
+ * not a witness: WebKit moves it itself as a row is removed (#300).
+ */
+function watchScrolling(onScroll: () => void): () => void {
+  const options = { passive: true, capture: true } as const;
+  const key = (event: KeyboardEvent) => {
+    if (SCROLL_KEYS.has(event.key) && !keyedInControl(event.target, event.key)) onScroll();
+  };
+  const bar = (event: PointerEvent) => {
+    if (event.target === document.documentElement) onScroll();
+  };
+  /* No start when the touch began before the press: that one counts. */
+  let start: { x: number; y: number } | null = null;
+  const touchStart = (event: TouchEvent) => {
+    const touch = event.touches[0];
+    start = touch ? { x: touch.clientX, y: touch.clientY } : null;
+  };
+  const touchMove = (event: TouchEvent) => {
+    const touch = event.touches[0];
+    if (
+      !start ||
+      !touch ||
+      Math.hypot(touch.clientX - start.x, touch.clientY - start.y) > TOUCH_SLOP
+    ) {
+      onScroll();
+    }
+  };
+  document.addEventListener("wheel", onScroll, options);
+  document.addEventListener("touchstart", touchStart, options);
+  document.addEventListener("touchmove", touchMove, options);
+  document.addEventListener("keydown", key, options);
+  document.addEventListener("pointerdown", bar, options);
+  return () => {
+    document.removeEventListener("wheel", onScroll, options);
+    document.removeEventListener("touchstart", touchStart, options);
+    document.removeEventListener("touchmove", touchMove, options);
+    document.removeEventListener("keydown", key, options);
+    document.removeEventListener("pointerdown", bar, options);
+  };
+}
 
 /*
  * A button disabled while its request is out loses focus: the browser moves
@@ -21,40 +78,94 @@ import { type RefObject, useCallback, useLayoutEffect, useRef, useState } from "
  * the optional `fallback` takes focus instead, then is brought into view
  * with `nearest` (D-233-4): it took the place of what left.
  *
+ * `{ scroll: false }` leaves the fallback where it is: an end line replaces
+ * the button that read the rows now above it, and a scroll would carry the
+ * member past them (D-300-8).
+ *
+ * A press that noted no button (an iPhone tap focuses nothing) gets no
+ * focus, but a fallback that is drawn is still brought into view with
+ * `nearest`: where the opener was might have been under the nav or off the
+ * screen, and the sentence that replaced it would be cut off or unseen.
+ *
+ * That scroll is made only if the member has not scrolled since the press
+ * (a wheel, a touch moving, a scroll key): one who read on during a slow
+ * answer is not carried back to a sentence now above the screen (#155).
+ *
  * Without a scroll for a kept button, ahead of the refusal's own scroll into
  * view (D-208-4): call this above the layout effect that does it.
  */
 export function usePressFocus(): {
   notePress: () => void;
-  giveBack: (fallback?: RefObject<HTMLElement | null>) => void;
+  /* Whether the member has scrolled since the press. */
+  moved: () => boolean;
+  /* Stops watching for the member's scrolling: the wait is over. */
+  stop: () => void;
+  /* Forgets the press, so no later outcome gives focus back for it. */
+  forget: () => void;
+  giveBack: (fallback?: RefObject<HTMLElement | null>, options?: { scroll?: boolean }) => void;
 } {
   const pressed = useRef<HTMLButtonElement | null>(null);
   const fallbackRef = useRef<RefObject<HTMLElement | null> | null>(null);
+  const scrollRef = useRef(true);
+  const scrolled = useRef(false);
+  const unwatch = useRef<(() => void) | null>(null);
   /* A count, not a value: an outcome can repeat with nothing else changed. */
   const [outcomes, setOutcomes] = useState(0);
+
+  const stopWatching = useCallback(() => {
+    unwatch.current?.();
+    unwatch.current = null;
+  }, []);
+  useEffect(() => stopWatching, [stopWatching]);
 
   useLayoutEffect(() => {
     const button = pressed.current;
     const fallback = fallbackRef.current?.current ?? null;
+    const scroll = scrollRef.current;
+    const stayed = !scrolled.current;
+    scrolled.current = false;
+    stopWatching();
     pressed.current = null;
     fallbackRef.current = null;
-    if (button === null || document.activeElement !== document.body) return;
+    scrollRef.current = true;
+    if (document.activeElement !== document.body) return;
+    if (button === null) {
+      /* A member who scrolled on during the wait is not pulled back to it. */
+      if (scroll && stayed && fallback?.isConnected) {
+        fallback.scrollIntoView({ block: "nearest", behavior: "instant" });
+      }
+      return;
+    }
     if (button.isConnected && !button.disabled) {
       button.focus({ preventScroll: true });
     } else if (fallback?.isConnected) {
       fallback.focus({ preventScroll: true });
-      fallback.scrollIntoView({ block: "nearest" });
+      if (scroll) fallback.scrollIntoView({ block: "nearest" });
     }
-  }, [outcomes]);
+  }, [outcomes, stopWatching]);
 
   const notePress = useCallback(() => {
     const focused = document.activeElement;
     pressed.current = focused instanceof HTMLButtonElement ? focused : null;
-  }, []);
-  const giveBack = useCallback((fallback?: RefObject<HTMLElement | null>) => {
-    fallbackRef.current = fallback ?? null;
-    setOutcomes((count) => count + 1);
-  }, []);
+    scrolled.current = false;
+    stopWatching();
+    unwatch.current = watchScrolling(() => {
+      scrolled.current = true;
+    });
+  }, [stopWatching]);
+  const moved = useCallback(() => scrolled.current, []);
+  const forget = useCallback(() => {
+    pressed.current = null;
+    stopWatching();
+  }, [stopWatching]);
+  const giveBack = useCallback(
+    (fallback?: RefObject<HTMLElement | null>, { scroll = true }: { scroll?: boolean } = {}) => {
+      fallbackRef.current = fallback ?? null;
+      scrollRef.current = scroll;
+      setOutcomes((count) => count + 1);
+    },
+    [],
+  );
 
-  return { notePress, giveBack };
+  return { notePress, moved, stop: stopWatching, forget, giveBack };
 }

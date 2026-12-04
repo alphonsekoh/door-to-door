@@ -232,3 +232,74 @@ describe("HouseholdHistorySheet", () => {
     });
   });
 });
+
+/* Inside the panel, what was erased or added from it ends on its own notice
+   (#300): the sheet that took it there closes as the button it opened from
+   goes. A tap focuses nothing, so only the return can do it. */
+describe("a notice inside the panel takes focus (#300)", () => {
+  const visited: HouseholdHistory = {
+    ...history,
+    visits: [
+      {
+        id: "v1",
+        householdId: "h1",
+        sessionId: "s1",
+        member: { id: "u2", name: "Ben Lim", image: null },
+        team: null,
+        interestLevel: "high",
+        description: "Keen",
+        clientCreatedAt: AT,
+        createdAt: AT,
+        updatedAt: AT,
+      },
+    ],
+    pagination: { limit: 20, offset: 0, total: 1, hasMore: false },
+  };
+
+  it("lands on Erased. after the unit's data is erased", async () => {
+    apiFetch.mockImplementation((_path: string, init?: { method?: string }) =>
+      Promise.resolve(init?.method === undefined ? visited : { id: "r1" }),
+    );
+    render(<Opener />);
+    fireEvent.click(screen.getByRole("button", { name: "History" }));
+    const panel = await screen.findByRole("dialog", { name: "History of Blk 123 · #05-123" });
+    fireEvent.click(await within(panel).findByRole("button", { name: "Erase this unit's data…" }));
+    fireEvent.click(screen.getByRole("button", { name: "Erase" }));
+
+    const notice = await within(panel).findByText("Erased.");
+    await waitFor(() => {
+      expect(notice).toHaveFocus();
+    });
+  });
+
+  it("lands on the notice after an addition made from a visit's row", async () => {
+    let added = false;
+    apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
+      if (path.startsWith("/sessions?")) return Promise.resolve({ data: [] });
+      if (init?.method !== undefined) {
+        added = true;
+        return Promise.resolve({});
+      }
+      return Promise.resolve(added ? { ...visited, followUps: [owed] } : visited);
+    });
+    render(<Opener />);
+    fireEvent.click(screen.getByRole("button", { name: "History" }));
+    const panel = await screen.findByRole("dialog", { name: "History of Blk 123 · #05-123" });
+    fireEvent.click(await within(panel).findByRole("button", { name: "Add to follow-up list" }));
+    const sheet = within(screen.getByRole("dialog", { name: /Add to the follow-up list/ }));
+    fireEvent.change(sheet.getByLabelText("What should the next visit do?"), {
+      target: { value: "Bring the flyer" },
+    });
+    const add = sheet.getByRole("button", { name: "Add to list" });
+    await waitFor(() => {
+      expect(add).toBeEnabled();
+    });
+    fireEvent.click(add);
+
+    const notice = await within(panel).findByText("Added to the follow-up list.");
+    await waitFor(() => {
+      expect(notice).toHaveFocus();
+    });
+    expect(within(panel).queryByRole("button", { name: "Add to follow-up list" })).toBeNull();
+  });
+});

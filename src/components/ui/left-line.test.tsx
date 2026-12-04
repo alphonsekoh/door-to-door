@@ -1,0 +1,71 @@
+import { render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { LeftLine } from "@/components/ui/left-line";
+import type { LeftRows } from "@/lib/hooks/use-left-row";
+import type { LeftRow } from "@/lib/lists/left-row";
+
+const left: LeftRow = { list: "x", id: "a", at: 0, words: "Marked done.", n: 1 };
+
+function rows(arrived = vi.fn()): LeftRows {
+  return {
+    notePress: vi.fn(),
+    giveBack: vi.fn(),
+    line: { current: null },
+    leave: vi.fn(),
+    placed: vi.fn(),
+    clear: vi.fn(),
+    landed: vi.fn(),
+    failed: vi.fn(),
+    arrived,
+  };
+}
+
+describe("LeftLine", () => {
+  it("is a polite status line that can take focus but is no control", () => {
+    render(
+      <ul>
+        <LeftLine rows={rows()} left={left} />
+      </ul>,
+    );
+    const line = screen.getByRole("status");
+    expect(line.tagName).toBe("P");
+    expect(line).toHaveTextContent("Marked done.");
+    expect(line).toHaveAttribute("tabindex", "-1");
+    expect(line.closest("li")).not.toBeNull();
+    expect(line).toHaveClass("scroll-clear-nav", "notice-success");
+  });
+
+  it("asks for focus as it is first drawn, and again for a new sentence", () => {
+    const arrived = vi.fn();
+    const { rerender } = render(<LeftLine rows={rows(arrived)} left={left} as="div" />);
+    expect(arrived).toHaveBeenCalledTimes(1);
+    expect(arrived).toHaveBeenLastCalledWith(1, screen.getByRole("status").parentElement);
+    rerender(<LeftLine rows={rows(arrived)} left={{ ...left, n: 2 }} as="div" />);
+    expect(arrived).toHaveBeenCalledTimes(2);
+    expect(arrived).toHaveBeenLastCalledWith(2, screen.getByRole("status").parentElement);
+  });
+
+  it("clears the docked Save at the door, and takes the info tone", () => {
+    render(<LeftLine rows={rows()} left={left} as="div" tone="info" clear="chrome" />);
+    expect(screen.getByRole("status")).toHaveClass("scroll-clear-chrome", "notice-info");
+  });
+
+  it("is one cell across a table's columns as a tr", () => {
+    render(
+      <table>
+        <tbody>
+          <LeftLine rows={rows()} left={left} as="tr" colSpan={6} />
+        </tbody>
+      </table>,
+    );
+    expect(screen.getByRole("cell")).toHaveAttribute("colspan", "6");
+    // Padded as the table's cells are, bordered as its cards are, and clear of the sticky head.
+    expect(screen.getByRole("cell")).toHaveClass("list-table:px-3", "list-table:py-2");
+    expect(screen.getByRole("row")).toHaveClass("border-b");
+    expect(screen.getByRole("status")).toHaveClass(
+      "scroll-clear-list-head",
+      "scroll-clear-nav-bottom",
+    );
+    expect(screen.getByRole("row")).toContainElement(screen.getByRole("status"));
+  });
+});

@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { type RefObject, useRef, useState } from "react";
 import type { Participant } from "@/generated/types.gen";
 import { useFailureInView } from "@/lib/hooks/use-failure-in-view";
 import { usePressFocus } from "@/lib/hooks/use-press-focus";
@@ -33,6 +33,7 @@ export function TeamSheet({
   canChange,
   onSubmit,
   onClose,
+  returnFocus,
 }: {
   mode: TeamSheetMode;
   myName: string | null;
@@ -41,6 +42,8 @@ export function TeamSheet({
   canChange: boolean;
   onSubmit: (submit: TeamSheetSubmit) => Promise<void>;
   onClose: () => void;
+  /* Where focus goes on close once what opened it has gone (D-300-6). */
+  returnFocus?: RefObject<HTMLElement | null> | undefined;
 }) {
   const [partnerId, setPartnerId] = useState<string | null>(null);
   const [typedName, setTypedName] = useState<string | null>(null);
@@ -93,7 +96,7 @@ export function TeamSheet({
   const label = needsPartner ? "Choose a teammate" : ACTION[mode];
 
   return (
-    <Sheet label={TITLE[mode]} title={TITLE[mode]} onClose={onClose}>
+    <Sheet label={TITLE[mode]} title={TITLE[mode]} returnFocus={returnFocus} onClose={onClose}>
       {showName ? (
         <div className="mt-3">
           <div className="mb-1 flex items-baseline justify-between gap-3">

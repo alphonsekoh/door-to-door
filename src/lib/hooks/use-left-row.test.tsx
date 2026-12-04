@@ -1,0 +1,784 @@
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useState } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { LeftLine, withLeftLine } from "@/components/ui/left-line";
+import { useLeftRow } from "@/lib/hooks/use-left-row";
+import { leftRowAttr } from "@/lib/lists/left-row";
+import { focusDropped, pressByKey } from "../../../test/focus-dropped";
+
+type Answer = () => void;
+type Held = { answer: Answer; reread: Answer };
+
+/* A list of two rows. Done is disabled while its change is out, and when the
+   change is answered the row leaves, or stays with `stays`. */
+function List({
+  stays = false,
+  refuses = false,
+  unpressed = false,
+  slow = false,
+  fails = false,
+  held,
+  inSheet = false,
+  clearsAfterPress = false,
+}: {
+  stays?: boolean;
+  /* Said as a refusal with the row kept, and nothing drawn until a re-read drops it. */
+  refuses?: boolean;
+  /* Left by what the member did not press, as a poll's read does. */
+  unpressed?: boolean;
+  /* The re-read after the change is out until the test answers it. */
+  slow?: boolean;
+  /* The re-read fails: nothing is drawn, and the list says so. */
+  fails?: boolean;
+  held: Held;
+  inSheet?: boolean;
+  /* As a screen's press site does: `clear` straight after `notePress`. */
+  clearsAfterPress?: boolean;
+}) {
+  const rows = useLeftRow();
+  const [ids, setIds] = useState(["a", "b", "c"]);
+  const [busy, setBusy] = useState(false);
+  const [remounted, setRemounted] = useState(0);
+  const gone = rows.placed("list", ids);
+
+  async function done(id: string, at: number): Promise<void> {
+    if (!unpressed) rows.notePress();
+    if (clearsAfterPress) rows.clear();
+    setBusy(true);
+    await new Promise<void>((resolve) => {
+      held.answer = resolve;
+    });
+    rows.leave({ list: "list", id, at }, `Done ${id}.`);
+    if (slow) {
+      await new Promise<void>((resolve) => {
+        held.reread = resolve;
+      });
+    }
+    if (fails) {
+      rows.failed();
+    } else if (refuses) {
+      // The re-read kept the row, and the list says so.
+      rows.landed("list", ids);
+    } else if (stays) rows.arrived(1, null);
+    else setIds((current) => current.filter((other) => other !== id));
+    setBusy(false);
+  }
+
+  return (
+    <div>
+      <button type="button">Elsewhere</button>
+      <button
+        type="button"
+        onKeyDown={() => {
+          rows.notePress();
+        }}
+        onClick={() => {
+          rows.notePress();
+        }}
+      >
+        Outside
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          rows.clear();
+        }}
+      >
+        Clear
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          setIds((current) => [...current, "z"]);
+        }}
+      >
+        Append
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          setIds((current) => ["y", ...current]);
+        }}
+      >
+        Prepend
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          setIds((current) => current.filter((other) => other !== "b"));
+        }}
+      >
+        Drop b
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          setRemounted((count) => count + 1);
+        }}
+      >
+        Remount
+      </button>
+      <ul key={remounted} {...(inSheet ? { "data-sheet-body": "" } : {})}>
+        {withLeftLine(
+          ids,
+          gone,
+          (id) => id,
+          (id, at) => (
+            <li {...leftRowAttr("list", id)}>
+              {id}
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void done(id, at)}
+                aria-label={`Done ${id}`}
+              >
+                Done
+              </button>
+            </li>
+          ),
+          (left) => (
+            <LeftLine rows={rows} left={left} />
+          ),
+        )}
+      </ul>
+    </div>
+  );
+}
+
+function setup(
+  props: {
+    stays?: boolean;
+    refuses?: boolean;
+    unpressed?: boolean;
+    slow?: boolean;
+    fails?: boolean;
+    inSheet?: boolean;
+    clearsAfterPress?: boolean;
+  } = {},
+) {
+  const held = { answer: () => undefined, reread: () => undefined };
+  render(<List {...props} held={held} />);
+  return held;
+}
+
+describe("useLeftRow", () => {
+  it("takes focus, as the sentence is drawn, when the pressed control has gone", async () => {
+    const user = userEvent.setup();
+    const held = setup();
+    await pressByKey(user, screen.getByRole("button", { name: "Done a" }));
+    await focusDropped();
+
+    act(() => {
+      held.answer();
+    });
+    const line = await screen.findByRole("status");
+    expect(line).toHaveTextContent("Done a.");
+    expect(line).toHaveFocus();
+    expect(line).toHaveAttribute("tabindex", "-1");
+    // Where `a` was: before the row that followed it.
+    expect(line.closest("li")?.nextElementSibling).toHaveTextContent("b");
+    expect(line.closest("li")?.previousElementSibling).toBeNull();
+  });
+
+  it("is a new node each time, so it is read out again", async () => {
+    const user = userEvent.setup();
+    const held = setup();
+    // Both leave after the last row, so the sentence has the same place twice.
+    await pressByKey(user, screen.getByRole("button", { name: "Done c" }));
+    await focusDropped();
+    act(() => {
+      held.answer();
+    });
+    const first = await screen.findByRole("status");
+
+    await pressByKey(user, screen.getByRole("button", { name: "Done b" }));
+    await focusDropped();
+    act(() => {
+      held.answer();
+    });
+    await waitFor(() => {
+      expect(screen.getByRole("status")).toHaveTextContent("Done b.");
+    });
+    expect(screen.getByRole("status")).not.toBe(first);
+    expect(first).not.toBeInTheDocument();
+  });
+
+  it("gives focus back to the control, not the sentence, when the row stays", async () => {
+    const user = userEvent.setup();
+    const held = setup({ stays: true });
+    const button = screen.getByRole("button", { name: "Done a" });
+    await pressByKey(user, button);
+    await focusDropped();
+
+    act(() => {
+      held.answer();
+    });
+    // Its row is still drawn, so the sentence has no place yet.
+    await waitFor(() => {
+      expect(button).toHaveFocus();
+    });
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("moves nothing when focus was moved while the change was out", async () => {
+    const user = userEvent.setup();
+    const held = setup();
+    await pressByKey(user, screen.getByRole("button", { name: "Done a" }));
+    await focusDropped();
+    const elsewhere = screen.getByRole("button", { name: "Elsewhere" });
+    await user.click(elsewhere);
+
+    act(() => {
+      held.answer();
+    });
+    await screen.findByRole("status");
+    expect(elsewhere).toHaveFocus();
+  });
+
+  it("moves nothing after a press that focused no control, as an iPhone tap does", async () => {
+    const held = setup();
+    fireEvent.click(screen.getByRole("button", { name: "Done a" }));
+    expect(document.body).toHaveFocus();
+
+    act(() => {
+      held.answer();
+    });
+    const line = await screen.findByRole("status");
+    expect(line).not.toHaveFocus();
+    expect(document.body).toHaveFocus();
+  });
+
+  it("goes when cleared", async () => {
+    const held = setup();
+    fireEvent.click(screen.getByRole("button", { name: "Done a" }));
+    act(() => {
+      held.answer();
+    });
+    await screen.findByRole("status");
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+});
+
+/*
+ * Where a row leaves with nothing noted (a tap on an iPhone), the page is
+ * given back what the row took, so the next row stays under the thumb
+ * (D-300-17).
+ */
+describe("useLeftRow keeping the screen still", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    scrolledTo(0);
+    Reflect.deleteProperty(Element.prototype, "scrollBy");
+  });
+
+  /* The rows' boxes by the text they hold; the sentence's `li` holds "Done". */
+  function boxes(sizes: { row: [number, number]; line: [number, number] }) {
+    const scrollBy = vi.spyOn(window, "scrollBy").mockImplementation(() => undefined);
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: Element,
+    ) {
+      // A scroller sits at the top of the viewport.
+      const [top, bottom] = this.hasAttribute("data-sheet-body")
+        ? [0, 600]
+        : this.textContent.startsWith("Done")
+          ? sizes.line
+          : sizes.row;
+      return { top, bottom, height: bottom - top } as DOMRect;
+    });
+    return scrollBy;
+  }
+
+  /* What the browser says a sentence must clear at the top: the banner and the sync row. */
+  function clearing(top: string) {
+    const real = window.getComputedStyle.bind(window);
+    vi.spyOn(window, "getComputedStyle").mockImplementation((element, pseudo) =>
+      element.getAttribute("role") === "status"
+        ? ({ scrollMarginTop: top } as CSSStyleDeclaration)
+        : real(element, pseudo),
+    );
+  }
+
+  function scrolledTo(y: number) {
+    Object.defineProperty(window, "scrollY", { value: y, configurable: true, writable: true });
+  }
+
+  it("scrolls up by the height the row lost, less the sentence's, after a tap", async () => {
+    const scrollBy = boxes({ row: [-300, -100], line: [-300, -250] });
+    const held = setup();
+    fireEvent.click(screen.getByRole("button", { name: "Done b" }));
+    act(() => {
+      held.answer();
+    });
+    await screen.findByRole("status");
+    expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: -150, behavior: "instant" });
+  });
+
+  it("scrolls nothing after a press that noted a button, whose focus scrolls the sentence", async () => {
+    const scrollBy = boxes({ row: [-300, -100], line: [-300, -250] });
+    const user = userEvent.setup();
+    const held = setup();
+    await pressByKey(user, screen.getByRole("button", { name: "Done b" }));
+    await focusDropped();
+    act(() => {
+      held.answer();
+    });
+    await screen.findByRole("status");
+    expect(scrollBy).not.toHaveBeenCalled();
+  });
+
+  it("scrolls nothing when the row began on the screen: the sentence is in view where it was", async () => {
+    const scrollBy = boxes({ row: [100, 300], line: [100, 150] });
+    const held = setup();
+    fireEvent.click(screen.getByRole("button", { name: "Done b" }));
+    act(() => {
+      held.answer();
+    });
+    await screen.findByRole("status");
+    expect(scrollBy).not.toHaveBeenCalled();
+  });
+
+  it("scrolls nothing when the browser already held the page, as Chromium's anchoring does", async () => {
+    const scrollBy = boxes({ row: [-300, -100], line: [-300, -100] });
+    const held = setup();
+    fireEvent.click(screen.getByRole("button", { name: "Done b" }));
+    act(() => {
+      held.answer();
+    });
+    await screen.findByRole("status");
+    expect(scrollBy).not.toHaveBeenCalled();
+  });
+
+  it("still scrolls when a press outside any row follows the one in the row", async () => {
+    const scrollBy = boxes({ row: [-300, -100], line: [-300, -250] });
+    const held = setup();
+    fireEvent.keyDown(screen.getByRole("button", { name: "Outside" }));
+    fireEvent.click(screen.getByRole("button", { name: "Done b" }));
+    // A press in a sheet, outside the list, does not forget which row it was.
+    fireEvent.click(screen.getByRole("button", { name: "Outside" }));
+    act(() => {
+      held.answer();
+    });
+    await screen.findByRole("status");
+    expect(scrollBy).toHaveBeenCalledTimes(1);
+  });
+
+  it("scrolls nothing for a row that was gone by the time it left", async () => {
+    const scrollBy = boxes({ row: [-300, -100], line: [-300, -250] });
+    const held = setup();
+    fireEvent.click(screen.getByRole("button", { name: "Done b" }));
+    // Drawn gone before the answer: another admin's change, read by a poll.
+    fireEvent.click(screen.getByRole("button", { name: "Drop b" }));
+    act(() => {
+      held.answer();
+    });
+    await screen.findByRole("status");
+    expect(scrollBy).not.toHaveBeenCalled();
+  });
+
+  it("holds the page by where the row sat in the document, not the viewport, as the member scrolls", async () => {
+    const scrollBy = boxes({ row: [-300, -100], line: [-300, -250] });
+    const held = setup({ slow: true });
+    scrolledTo(0);
+    fireEvent.click(screen.getByRole("button", { name: "Done b" }));
+    await act(async () => {
+      held.answer();
+      await Promise.resolve();
+    });
+    // Scrolled down 50 while the re-read was out: every box is 50 higher.
+    scrolledTo(50);
+    fireEvent.wheel(document.body);
+    boxes({ row: [-350, -150], line: [-350, -300] });
+    act(() => {
+      held.reread();
+    });
+    await screen.findByRole("status");
+    // The viewport boxes differ by -200; the document's by -150.
+    expect(scrollBy).toHaveBeenLastCalledWith({ top: -150, behavior: "instant" });
+  });
+
+  it("gives what the member read on to its place, and no pull to the sentence, when they scrolled on past the row", async () => {
+    const scrollBy = boxes({ row: [-300, -100], line: [-300, -250] });
+    const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView");
+    const held = setup({ slow: true });
+    scrolledTo(500);
+    fireEvent.click(screen.getByRole("button", { name: "Done b" }));
+    await act(async () => {
+      held.answer();
+      await Promise.resolve();
+    });
+    // Read on 400 while the re-read was out; the row is still above the view.
+    scrolledTo(900);
+    fireEvent.wheel(document.body);
+    // The sentence sits where the row began (200 in the document), 50 tall.
+    boxes({ row: [-700, -500], line: [-700, -650] });
+    act(() => {
+      held.reread();
+    });
+    await screen.findByRole("status");
+    // The sentence's foot (-650 + 900) at the row's old foot (-100 + 500).
+    expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: -150, behavior: "instant" });
+    expect(scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it("scrolls nothing when the member scrolled up past the row, which is now below the view", async () => {
+    const scrollBy = boxes({ row: [-300, -100], line: [-300, -250] });
+    const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView");
+    const held = setup({ slow: true });
+    scrolledTo(500);
+    fireEvent.click(screen.getByRole("button", { name: "Done b" }));
+    await act(async () => {
+      held.answer();
+      await Promise.resolve();
+    });
+    // The row sat at 200 in the document; the view is now 0 to 800 or so.
+    scrolledTo(0);
+    fireEvent.touchMove(document.body);
+    boxes({ row: [200, 400], line: [200, 250] });
+    act(() => {
+      held.reread();
+    });
+    await screen.findByRole("status");
+    expect(scrollBy).not.toHaveBeenCalled();
+    expect(scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it("gives a panel's reader the scroll back, but no pull to the sentence, when its body moved during the re-read", async () => {
+    boxes({ row: [-300, -100], line: [-300, -250] });
+    const body = vi.fn();
+    Element.prototype.scrollBy = body;
+    const held = setup({ slow: true, inSheet: true });
+    fireEvent.click(screen.getByRole("button", { name: "Done b" }));
+    await act(async () => {
+      held.answer();
+      await Promise.resolve();
+    });
+    const sheetBody = document.querySelector<HTMLElement>("[data-sheet-body]");
+    if (sheetBody === null) throw new Error("no panel body");
+    sheetBody.scrollTop = 120;
+    fireEvent.wheel(sheetBody);
+    act(() => {
+      held.reread();
+    });
+    await screen.findByRole("status");
+    expect(body).toHaveBeenCalledExactlyOnceWith({ top: -30, behavior: "instant" });
+  });
+
+  it("still scrolls the sentence into view for a tap when nothing moved, after giving the scroll back", async () => {
+    boxes({ row: [-300, -100], line: [-300, -250] });
+    const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView");
+    const held = setup();
+    fireEvent.click(screen.getByRole("button", { name: "Done b" }));
+    act(() => {
+      held.answer();
+    });
+    await screen.findByRole("status");
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+  });
+
+  describe("what the member scrolled, and what the browser moved (#300)", () => {
+    afterEach(() => {
+      scrolledTo(0);
+    });
+
+    it("still scrolls the sentence into view after a tap when the browser alone moved the page", async () => {
+      boxes({ row: [-300, -100], line: [-300, -250] });
+      const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView");
+      const held = setup({ slow: true });
+      fireEvent.click(screen.getByRole("button", { name: "Done b" }));
+      await act(async () => {
+        held.answer();
+        await Promise.resolve();
+      });
+      // WebKit moves the page as the row is removed: no wheel, touch or key.
+      scrolledTo(600);
+      act(() => {
+        held.reread();
+      });
+      await screen.findByRole("status");
+      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    });
+
+    it("still scrolls the sentence into view after a key press when the browser alone moved the page", async () => {
+      boxes({ row: [-300, -100], line: [-300, -250] });
+      const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView");
+      const user = userEvent.setup();
+      const held = setup({ slow: true });
+      await pressByKey(user, screen.getByRole("button", { name: "Done b" }));
+      await act(async () => {
+        held.answer();
+        await Promise.resolve();
+      });
+      scrolledTo(600);
+      act(() => {
+        held.reread();
+      });
+      await screen.findByRole("status");
+      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    });
+
+    it("scrolls nothing into view after a key press when the member scrolled", async () => {
+      boxes({ row: [-300, -100], line: [-300, -250] });
+      const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView");
+      const user = userEvent.setup();
+      const held = setup({ slow: true });
+      await pressByKey(user, screen.getByRole("button", { name: "Done b" }));
+      await act(async () => {
+        held.answer();
+        await Promise.resolve();
+      });
+      fireEvent.keyDown(document.body, { key: "PageDown" });
+      act(() => {
+        held.reread();
+      });
+      await screen.findByRole("status");
+      expect(scrollIntoView).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["a refusal whose row stayed", { refuses: true }],
+      ["a failed re-read", { fails: true }],
+    ])("stops listening for the member on %s", async (_name, props) => {
+      boxes({ row: [-300, -100], line: [-300, -250] });
+      const remove = vi.spyOn(document, "removeEventListener");
+      const held = setup({ slow: true, ...props });
+      fireEvent.click(screen.getByRole("button", { name: "Done b" }));
+      await act(async () => {
+        held.answer();
+        await Promise.resolve();
+      });
+      expect(remove.mock.calls.filter(([type]) => type === "wheel")).toHaveLength(0);
+      await act(async () => {
+        held.reread();
+        await Promise.resolve();
+      });
+      expect(remove.mock.calls.filter(([type]) => type === "wheel")).toHaveLength(1);
+      remove.mockRestore();
+    });
+
+    it("keeps listening through the clear a press site makes right after the press", async () => {
+      boxes({ row: [-300, -100], line: [-300, -250] });
+      const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView");
+      const held = setup({ slow: true, clearsAfterPress: true });
+      fireEvent.click(screen.getByRole("button", { name: "Done b" }));
+      await act(async () => {
+        held.answer();
+        await Promise.resolve();
+      });
+      fireEvent.touchMove(document.body);
+      act(() => {
+        held.reread();
+      });
+      await screen.findByRole("status");
+      expect(scrollIntoView).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("scroll anchoring", () => {
+    const anchoring = () => document.documentElement.style.getPropertyValue("overflow-anchor");
+    /* A tap on Done b, whose change is answered and whose re-read is still out. */
+    async function tappedAndWaiting(props: { inSheet?: boolean } = {}) {
+      boxes({ row: [-300, -100], line: [-300, -250] });
+      const held = setup({ slow: true, ...props });
+      fireEvent.click(screen.getByRole("button", { name: "Done b" }));
+      await act(async () => {
+        held.answer();
+        await Promise.resolve();
+      });
+      return held;
+    }
+
+    it("is off while the re-read is out after a tap, so the browser's hold and this one do not add up", async () => {
+      const held = await tappedAndWaiting();
+      expect(anchoring()).toBe("none");
+      act(() => {
+        held.reread();
+      });
+      await screen.findByRole("status");
+      expect(anchoring()).toBe("");
+    });
+
+    it("is left on for a press that noted a button: its focus scrolls, and Chromium anchors", async () => {
+      boxes({ row: [-300, -100], line: [-300, -250] });
+      const user = userEvent.setup();
+      const held = setup({ slow: true });
+      await pressByKey(user, screen.getByRole("button", { name: "Done b" }));
+      await act(async () => {
+        held.answer();
+        await Promise.resolve();
+      });
+      expect(anchoring()).toBe("");
+    });
+
+    it("is off on a panel's body, where that is what scrolls", async () => {
+      await tappedAndWaiting({ inSheet: true });
+      expect(anchoring()).toBe("");
+      expect(document.querySelector("[data-sheet-body]")).toHaveStyle({
+        "overflow-anchor": "none",
+      });
+    });
+
+    it.each([
+      ["a new press", () => fireEvent.click(screen.getByRole("button", { name: "Outside" }))],
+      ["a clear", () => fireEvent.click(screen.getByRole("button", { name: "Clear" }))],
+      [
+        "leaving the page",
+        () => {
+          cleanup();
+        },
+      ],
+    ])("comes back at %s, whatever became of the re-read", async (_what, then) => {
+      await tappedAndWaiting();
+      expect(anchoring()).toBe("none");
+      then();
+      expect(anchoring()).toBe("");
+    });
+  });
+
+  it("scrolls a panel's body, not the page behind it, for a row in one", async () => {
+    const page = boxes({ row: [-300, -100], line: [-300, -250] });
+    const body = vi.fn();
+    Element.prototype.scrollBy = body;
+    const held = setup({ inSheet: true });
+    const sheetBody = document.querySelector("[data-sheet-body]");
+    expect(sheetBody).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Done b" }));
+    act(() => {
+      held.answer();
+    });
+    await screen.findByRole("status");
+    expect(body).toHaveBeenCalledExactlyOnceWith({ top: -150, behavior: "instant" });
+    expect(page).not.toHaveBeenCalled();
+  });
+
+  it("counts a row under the banner and the sync row as above the screen", async () => {
+    clearing("60px");
+    const scrollBy = boxes({ row: [30, 230], line: [30, 80] });
+    const held = setup();
+    fireEvent.click(screen.getByRole("button", { name: "Done b" }));
+    act(() => {
+      held.answer();
+    });
+    await screen.findByRole("status");
+    expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: -150, behavior: "instant" });
+  });
+
+  it("scrolls nothing for a row whose top is clear of the banner", async () => {
+    clearing("60px");
+    const scrollBy = boxes({ row: [70, 270], line: [70, 120] });
+    const held = setup();
+    fireEvent.click(screen.getByRole("button", { name: "Done b" }));
+    act(() => {
+      held.answer();
+    });
+    await screen.findByRole("status");
+    expect(scrollBy).not.toHaveBeenCalled();
+  });
+
+  it("scrolls nothing for a row that left with no press of the member's", async () => {
+    const scrollBy = boxes({ row: [-300, -100], line: [-300, -250] });
+    const held = setup({ unpressed: true });
+    fireEvent.click(screen.getByRole("button", { name: "Done b" }));
+    act(() => {
+      held.answer();
+    });
+    await screen.findByRole("status");
+    expect(scrollBy).not.toHaveBeenCalled();
+  });
+
+  it("forgets a refusal whose row stayed, so a later read draws no old sentence or scroll", async () => {
+    const scrollBy = boxes({ row: [-300, -100], line: [-300, -250] });
+    const held = setup({ refuses: true });
+    fireEvent.click(screen.getByRole("button", { name: "Done b" }));
+    await act(async () => {
+      held.answer();
+      await Promise.resolve();
+    });
+    // The re-read kept the row, so the list clears the refusal.
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    // Another admin's change drops it later, with no press of this member's.
+    fireEvent.click(screen.getByRole("button", { name: "Drop b" }));
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(scrollBy).not.toHaveBeenCalled();
+  });
+
+  it("forgets a refusal whose row stayed once the re-read lands, and gives anchoring back", async () => {
+    const scrollBy = boxes({ row: [-300, -100], line: [-300, -250] });
+    const held = setup({ refuses: true, slow: true });
+    fireEvent.click(screen.getByRole("button", { name: "Done b" }));
+    await act(async () => {
+      held.answer();
+      await Promise.resolve();
+    });
+    expect(document.documentElement.style.getPropertyValue("overflow-anchor")).toBe("none");
+    act(() => {
+      held.reread();
+    });
+    await waitFor(() => {
+      expect(document.documentElement.style.getPropertyValue("overflow-anchor")).toBe("");
+    });
+    // Another admin's change drops it later, with no press of this member's.
+    fireEvent.click(screen.getByRole("button", { name: "Drop b" }));
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(scrollBy).not.toHaveBeenCalled();
+  });
+
+  it("gives anchoring back, and drops the measurement, when the re-read fails", async () => {
+    const scrollBy = boxes({ row: [-300, -100], line: [-300, -250] });
+    const held = setup({ fails: true, slow: true });
+    fireEvent.click(screen.getByRole("button", { name: "Done b" }));
+    await act(async () => {
+      held.answer();
+      await Promise.resolve();
+    });
+    expect(document.documentElement.style.getPropertyValue("overflow-anchor")).toBe("none");
+    act(() => {
+      held.reread();
+    });
+    await waitFor(() => {
+      expect(document.documentElement.style.getPropertyValue("overflow-anchor")).toBe("");
+    });
+    // A later read, with no press, drops the row: no stale measurement to scroll by.
+    fireEvent.click(screen.getByRole("button", { name: "Drop b" }));
+    await screen.findByRole("status");
+    expect(scrollBy).not.toHaveBeenCalled();
+  });
+
+  it("keeps the focus of a sentence as rows are added around it", async () => {
+    const user = userEvent.setup();
+    const held = setup();
+    await pressByKey(user, screen.getByRole("button", { name: "Done b" }));
+    await focusDropped();
+    act(() => {
+      held.answer();
+    });
+    const line = await screen.findByRole("status");
+    expect(line).toHaveFocus();
+
+    fireEvent.click(screen.getByRole("button", { name: "Append" }));
+    fireEvent.click(screen.getByRole("button", { name: "Prepend" }));
+    expect(await screen.findByText("z")).toBeInTheDocument();
+    expect(screen.getByText("y")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toBe(line);
+    expect(line).toHaveFocus();
+  });
+
+  it("takes focus once for a sentence, whatever remounts it, not out of the next press", async () => {
+    const user = userEvent.setup();
+    const held = setup();
+    await pressByKey(user, screen.getByRole("button", { name: "Done b" }));
+    await focusDropped();
+    act(() => {
+      held.answer();
+    });
+    await screen.findByRole("status");
+
+    // The next press, in flight with its button disabled and focus dropped.
+    await pressByKey(user, screen.getByRole("button", { name: "Done c" }));
+    await focusDropped();
+    fireEvent.click(screen.getByRole("button", { name: "Remount" }));
+    expect(screen.getByRole("status")).not.toHaveFocus();
+    expect(document.body).toHaveFocus();
+  });
+});

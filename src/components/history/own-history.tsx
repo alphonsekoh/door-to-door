@@ -1,7 +1,7 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { OutstandingFollowUps } from "@/components/follow-ups/outstanding-follow-ups";
 import { PageHeader } from "@/components/ui/page-header";
 import { ScopeToggle } from "@/components/ui/scope-toggle";
@@ -98,6 +98,9 @@ function OwnOutings() {
   const [loadingMore, setLoadingMore] = useState(false);
   /* Show more is disabled while it reads, and gets focus back as it is enabled. */
   const { notePress, giveBack } = usePressFocus();
+  /* Replaces Show earlier sessions on the last page, and takes its focus with
+     no scroll: the sessions just read sit above it (D-300-8). */
+  const endLine = useRef<HTMLParagraphElement>(null);
 
   const load = useCallback(async (offset: number) => {
     try {
@@ -165,6 +168,15 @@ function OwnOutings() {
             ))}
           </ul>
 
+          {sessions.length >= total && sessions.length > PAGE_SIZE ? (
+            <p
+              ref={endLine}
+              tabIndex={-1}
+              className="scroll-clear-nav text-body text-foreground-muted"
+            >
+              No earlier sessions.
+            </p>
+          ) : null}
           {sessions.length < total ? (
             <button
               type="button"
@@ -174,7 +186,7 @@ function OwnOutings() {
                 setLoadingMore(true);
                 void load(sessions.length).finally(() => {
                   setLoadingMore(false);
-                  giveBack();
+                  giveBack(endLine, { scroll: false });
                 });
               }}
               className="min-h-12 w-full btn-secondary rounded-xl text-body font-medium"

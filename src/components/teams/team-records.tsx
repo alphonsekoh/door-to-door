@@ -21,6 +21,9 @@ export function TeamRecords() {
   const [loadingMore, setLoadingMore] = useState(false);
   /* Show more is disabled while it reads, and gets focus back as it is enabled. */
   const { notePress, giveBack } = usePressFocus();
+  /* Replaces Show earlier records on the last page, and takes its focus with
+     no scroll: the records just read sit above it (D-300-8). */
+  const endLine = useRef<HTMLParagraphElement>(null);
   /* A reload after an amend can cross a "Show more"; only the newest lands. */
   const generation = useRef(0);
 
@@ -94,6 +97,11 @@ export function TeamRecords() {
         <OwnRecords entries={entries} showOuting onAmended={() => void load(0)} />
       )}
 
+      {entries.length >= total && entries.length > PAGE_SIZE ? (
+        <p ref={endLine} tabIndex={-1} className="scroll-clear-nav text-body text-foreground-muted">
+          No earlier records.
+        </p>
+      ) : null}
       {entries.length < total ? (
         <button
           type="button"
@@ -103,7 +111,7 @@ export function TeamRecords() {
             setLoadingMore(true);
             void load(entries.length).finally(() => {
               setLoadingMore(false);
-              giveBack();
+              giveBack(endLine, { scroll: false });
             });
           }}
           className="min-h-12 w-full btn-secondary rounded-xl text-body font-medium"

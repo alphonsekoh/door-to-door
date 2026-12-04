@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { type RefObject, useState } from "react";
 import { PromoteSheet } from "@/components/follow-ups/promote-sheet";
 import { SheetPresence } from "@/components/ui/sheet";
 import { WholeWords } from "@/components/ui/unit-number";
@@ -18,10 +18,15 @@ import { useOnline } from "@/lib/hooks/use-online";
 export function PromoteButton({
   suggestion,
   onPromoted,
+  onOpen,
+  returnFocus,
   className,
 }: {
   suggestion: FollowUp;
   onPromoted: (message: string) => void;
+  /* As it opens, so the page can clear what it said before (D-300-6). */
+  onOpen?: () => void;
+  returnFocus?: RefObject<HTMLElement | null> | undefined;
   className: string;
 }) {
   const online = useOnline();
@@ -33,6 +38,7 @@ export function PromoteButton({
         type="button"
         disabled={!online}
         onClick={() => {
+          onOpen?.();
           setOpen(true);
         }}
         className={className}
@@ -43,6 +49,7 @@ export function PromoteButton({
         {open ? (
           <PromoteSheet
             suggestion={suggestion}
+            returnFocus={returnFocus}
             onClose={() => {
               setOpen(false);
             }}

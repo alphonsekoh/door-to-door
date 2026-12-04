@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { HouseholdPicker } from "@/components/sessions/household-picker";
+import { LeftLine, withLeftLine } from "@/components/ui/left-line";
 import { ConfirmDialog, Sheet, SheetActions, SheetPresence } from "@/components/ui/sheet";
 import { UnitNumber } from "@/components/ui/unit-number";
 import type {
@@ -26,6 +27,8 @@ import {
   removeBlocker,
   stateLabel,
 } from "@/lib/follow-ups/session-households";
+import { useLeftRow } from "@/lib/hooks/use-left-row";
+import { leftRowAttr } from "@/lib/lists/left-row";
 import { usePressFocus } from "@/lib/hooks/use-press-focus";
 
 type State =
@@ -57,7 +60,12 @@ export function SessionHouseholds({
 }) {
   const [state, setState] = useState<State>({ status: "loading" });
   const [adding, setAdding] = useState(false);
-  const [removing, setRemoving] = useState<SessionHousehold | null>(null);
+  /* With where the row was: among its block's, or among the blocks if it was
+     the block's last (D-300-4). */
+  const [removing, setRemoving] = useState<{
+    entry: SessionHousehold;
+    row: { list: string; id: string; at: number };
+  } | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -66,10 +74,12 @@ export function SessionHouseholds({
   const removingNow = useRef(false);
   /* Noted on the row's Remove, never on its confirm: a refusal ends there,
      where D-90-9 returns focus too. */
-  const { notePress, giveBack } = usePressFocus();
+  const left = useLeftRow();
+  const { notePress, giveBack } = left;
   const sessionId = session.id;
   const ended = session.status === "ended";
 
+  const { failed } = left;
   const load = useCallback(async () => {
     const mine = ++generation.current;
     try {
@@ -78,9 +88,12 @@ export function SessionHouseholds({
       setState({ status: "ready", entries: list.data });
       onCounted(list.data.filter((entry) => entry.onList).length);
     } catch {
-      if (mine === generation.current) setState({ status: "error" });
+      if (mine === generation.current) {
+        failed();
+        setState({ status: "error" });
+      }
     }
-  }, [sessionId, onCounted]);
+  }, [sessionId, onCounted, failed]);
 
   useEffect(() => {
     const timer = setTimeout(() => void load(), 0);
@@ -89,7 +102,8 @@ export function SessionHouseholds({
     };
   }, [load, tick]);
 
-  async function remove(entry: SessionHousehold): Promise<void> {
+  async function remove(open: NonNullable<typeof removing>): Promise<void> {
+    const { entry } = open;
     if (removingNow.current) return;
     removingNow.current = true;
     setBusy(true);
@@ -99,7 +113,7 @@ export function SessionHouseholds({
       await apiFetch(`/sessions/${sessionId}/households/${entry.household.id}`, {
         method: "DELETE",
       });
-      setNotice("Removed from this session. It is still on the follow-up list.");
+      left.leave(open.row, "Removed from this session. It is still on the follow-up list.");
     } catch (error) {
       setFailure(failureLine(error, "Could not remove that household."));
       giveBack();
@@ -113,6 +127,11 @@ export function SessionHouseholds({
 
   const entries = state.status === "ready" ? state.entries : [];
   const seen = state.status === "ready" ? membersSee(entries, session.status) : null;
+  const groups = groupByBlock(entries);
+  const goneBlock = left.placed(
+    "blocks",
+    groups.map((group) => group.block.id),
+  );
 
   return (
     <section aria-labelledby="session-households" className="space-y-2">
@@ -125,6 +144,7 @@ export function SessionHouseholds({
           <button
             type="button"
             onClick={() => {
+              left.clear();
               setNotice(null);
               setFailure(null);
               setAdding(true);
@@ -168,28 +188,59 @@ export function SessionHouseholds({
           </button>
         </div>
       ) : (
-        groupByBlock(entries).map((group) => (
-          <div key={group.block.id}>
-            <p className="mb-1 text-caption font-semibold whitespace-nowrap text-foreground-muted">
-              Blk {group.block.name}
-            </p>
-            <ul className="overflow-hidden rounded-xl border border-border bg-surface">
-              {group.entries.map((entry) => (
-                <HouseholdRow
-                  key={entry.household.id}
-                  entry={entry}
-                  entries={entries}
-                  session={session}
-                  blocks={blocks}
-                  onRemove={() => {
-                    notePress();
-                    setRemoving(entry);
-                  }}
-                />
-              ))}
-            </ul>
-          </div>
-        ))
+        withLeftLine(
+          groups,
+          goneBlock,
+          (group) => group.block.id,
+          (group, groupIndex) => {
+            const goneEntry = left.placed(
+              `block:${group.block.id}`,
+              group.entries.map((entry) => entry.household.id),
+            );
+            return (
+              <div {...leftRowAttr("blocks", group.block.id)}>
+                <p className="mb-1 text-caption font-semibold whitespace-nowrap text-foreground-muted">
+                  Blk {group.block.name}
+                </p>
+                <ul className="overflow-hidden rounded-xl border border-border bg-surface">
+                  {withLeftLine(
+                    group.entries,
+                    goneEntry,
+                    (entry) => entry.household.id,
+                    (entry, index) => (
+                      <HouseholdRow
+                        list={`block:${group.block.id}`}
+                        entry={entry}
+                        entries={entries}
+                        session={session}
+                        blocks={blocks}
+                        onRemove={() => {
+                          notePress();
+                          left.clear();
+                          setRemoving({
+                            entry,
+                            row:
+                              group.entries.length > 1
+                                ? {
+                                    list: `block:${group.block.id}`,
+                                    id: entry.household.id,
+                                    at: index,
+                                  }
+                                : { list: "blocks", id: group.block.id, at: groupIndex },
+                          });
+                        }}
+                      />
+                    ),
+                    (sentence) => (
+                      <LeftLine rows={left} left={sentence} />
+                    ),
+                  )}
+                </ul>
+              </div>
+            );
+          },
+          (sentence) => <LeftLine rows={left} left={sentence} as="div" />,
+        )
       )}
 
       <SheetPresence>
@@ -212,11 +263,12 @@ export function SessionHouseholds({
       <SheetPresence>
         {removing === null ? null : (
           <ConfirmDialog
-            title={`Remove ${removing.household.unitNumber} from this session?`}
+            title={`Remove ${removing.entry.household.unitNumber} from this session?`}
             detail="It stays on the follow-up list for a later session. Members will stop seeing it in this one."
             confirmLabel="Remove from session"
             cancelLabel="Keep it"
             busy={busy}
+            returnFocus={left.line}
             onConfirm={() => void remove(removing)}
             onCancel={() => {
               setRemoving(null);
@@ -229,12 +281,14 @@ export function SessionHouseholds({
 }
 
 function HouseholdRow({
+  list,
   entry,
   entries,
   session,
   blocks,
   onRemove,
 }: {
+  list: string;
   entry: SessionHousehold;
   entries: readonly SessionHousehold[];
   session: OutingSession;
@@ -248,7 +302,10 @@ function HouseholdRow({
   const door = `Blk ${entry.block.name} · ${entry.household.unitNumber}`;
 
   return (
-    <li className="border-b border-border last:border-b-0">
+    <li
+      {...leftRowAttr(list, entry.household.id)}
+      className="border-b border-border last:border-b-0"
+    >
       {/* At large text the state drops under the unit rather than squeeze it. */}
       <Link
         href={`/households/${entry.household.id}`}
