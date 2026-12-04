@@ -30,8 +30,10 @@ export type LeftRows = {
   landed: (list: string, ids: readonly string[]) => void;
   /*
    * The list's re-read failed: no sentence is coming, so end the wait. If the
-   * press is then given back, the sentence a later read draws is drawn with no
-   * scroll: the press is spent, and the member has long since moved on.
+   * press is then given back, or was a tap that focused nothing, the sentence
+   * a later read draws is drawn with no scroll: the press is spent, and the
+   * member has long since moved on. A press that kept its button still has
+   * the focus scroll of a sentence that takes its place.
    */
   failed: () => void;
   /*
@@ -218,7 +220,7 @@ export function useLeftRow(): LeftRows {
         }
       }
       anchorAgain();
-      const spent = failedRead.current && gaveBack.current;
+      const spent = failedRead.current && (gaveBack.current || !noted.current);
       failedRead.current = false;
       gaveBack.current = false;
       giveBackPress(line, { scroll: !scrolledOn && !spent });

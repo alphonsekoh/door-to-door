@@ -563,15 +563,16 @@ describe("useLeftRow keeping the screen still", () => {
     });
 
     it.each([
-      ["a tap", false],
-      ["a key", true],
+      ["a tap, the press given back", false, true],
+      ["a tap, the press kept", false, false],
+      ["a key, the press given back", true, true],
     ])(
-      "draws the sentence a later read brings with no scroll once a failed re-read gave the press back, by %s",
-      async (_name, byKey) => {
+      "draws the sentence a later read brings with no scroll once a failed re-read spent the press: %s",
+      async (_name, byKey, givesBack) => {
         boxes({ row: [-300, -100], line: [-300, -250] });
         const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView");
         const user = userEvent.setup();
-        const held = setup({ slow: true, fails: true, givesBack: true });
+        const held = setup({ slow: true, fails: true, givesBack });
         const done = screen.getByRole("button", { name: "Done b" });
         if (byKey) await pressByKey(user, done);
         else fireEvent.click(done);
@@ -589,11 +590,12 @@ describe("useLeftRow keeping the screen still", () => {
       },
     );
 
-    it("still scrolls to a sentence a later read brings when the failed re-read kept the press", async () => {
+    it("still scrolls to a sentence a later read brings when a keyed press kept its button", async () => {
       boxes({ row: [-300, -100], line: [-300, -250] });
       const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView");
+      const user = userEvent.setup();
       const held = setup({ slow: true, fails: true });
-      fireEvent.click(screen.getByRole("button", { name: "Done b" }));
+      await pressByKey(user, screen.getByRole("button", { name: "Done b" }));
       await act(async () => {
         held.answer();
         await Promise.resolve();
