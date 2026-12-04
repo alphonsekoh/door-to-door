@@ -383,75 +383,157 @@ describe("usePressFocus", () => {
       scrolled.mockRestore();
     });
 
-    it("scrolls nothing for such a press once the page or a panel has moved since it (#155)", async () => {
-      const scrolled = vi
-        .spyOn(Element.prototype, "scrollIntoView")
-        .mockImplementation(() => undefined);
-      const body = document.createElement("div");
-      body.setAttribute("data-sheet-body", "");
-      document.body.append(body);
-      try {
-        for (const moveOn of [
-          () => {
-            Object.defineProperty(window, "scrollY", { value: 300, configurable: true });
-          },
-          () => {
-            body.scrollTop = 40;
-          },
-        ]) {
-          const again = held();
-          const { unmount } = render(<Attempt attempt={again.attempt} leaves />);
-          const accept = await acceptedAfterADrop(() => {
-            fireEvent.click(go());
-          }, again.answer);
-          moveOn();
-          await accept();
-          expect(scrolled).not.toHaveBeenCalled();
-          unmount();
-          Object.defineProperty(window, "scrollY", { value: 0, configurable: true });
-          body.scrollTop = 0;
-        }
-      } finally {
-        body.remove();
+    describe("the member's scrolling, and not the page's position (#155, #300)", () => {
+      /* A press whose answer lands after `during` has run. */
+      async function scrolledDuring(during: () => void): Promise<number> {
+        const scrolled = vi
+          .spyOn(Element.prototype, "scrollIntoView")
+          .mockImplementation(() => undefined);
+        const { attempt, answer } = held();
+        const { unmount } = render(<Attempt attempt={attempt} leaves />);
+        const accept = await acceptedAfterADrop(() => {
+          fireEvent.click(go());
+        }, answer);
+        during();
+        await accept();
+        const calls = scrolled.mock.calls.length;
         scrolled.mockRestore();
+        unmount();
+        return calls;
       }
-    });
 
-    it("still scrolls for such a press when a panel that was open at it has closed since", async () => {
-      const scrolled = vi
-        .spyOn(Element.prototype, "scrollIntoView")
-        .mockImplementation(() => undefined);
-      const body = document.createElement("div");
-      body.setAttribute("data-sheet-body", "");
-      document.body.append(body);
-      body.scrollTop = 40;
-      const { attempt, answer } = held();
-      render(<Attempt attempt={attempt} leaves />);
-      const accept = await acceptedAfterADrop(() => {
-        fireEvent.click(go());
-      }, answer);
-      // A removed panel reads 0, which is not the member scrolling.
-      body.scrollTop = 0;
-      body.remove();
-      await accept();
-      expect(scrolled).toHaveBeenCalledTimes(1);
-      scrolled.mockRestore();
-    });
+      it.each([
+        ["a wheel", () => fireEvent.wheel(document.body)],
+        ["a touch moving", () => fireEvent.touchMove(document.body)],
+        ["Page Down", () => fireEvent.keyDown(document.body, { key: "PageDown" })],
+        ["Page Up", () => fireEvent.keyDown(document.body, { key: "PageUp" })],
+        [
+          "a key with no element for a target",
+          () => fireEvent.keyDown(document, { key: "PageDown" }),
+        ],
+        ["Home", () => fireEvent.keyDown(document.body, { key: "Home" })],
+        ["End", () => fireEvent.keyDown(document.body, { key: "End" })],
+        ["Space", () => fireEvent.keyDown(document.body, { key: " " })],
+        ["an arrow", () => fireEvent.keyDown(document.body, { key: "ArrowDown" })],
+        ["a drag on the page's scrollbar", () => fireEvent.pointerDown(document.documentElement)],
+      ])("scrolls nothing once the member has made %s", async (_name, move) => {
+        expect(await scrolledDuring(move)).toBe(0);
+      });
 
-    it("still scrolls for such a press when the page moved by no more than a pixel or two", async () => {
-      const scrolled = vi
-        .spyOn(Element.prototype, "scrollIntoView")
-        .mockImplementation(() => undefined);
-      const { attempt, answer } = held();
-      render(<Attempt attempt={attempt} leaves />);
-      const accept = await acceptedAfterADrop(() => {
-        fireEvent.click(go());
-      }, answer);
-      Object.defineProperty(window, "scrollY", { value: 2, configurable: true });
-      await accept();
-      expect(scrolled).toHaveBeenCalledTimes(1);
-      Object.defineProperty(window, "scrollY", { value: 0, configurable: true });
-      scrolled.mockRestore();
+      it("still scrolls when the browser moved the page or a panel and the member did not", async () => {
+        const body = document.createElement("div");
+        body.setAttribute("data-sheet-body", "");
+        document.body.append(body);
+        try {
+          const calls = await scrolledDuring(() => {
+            Object.defineProperty(window, "scrollY", { value: 600, configurable: true });
+            body.scrollTop = 40;
+          });
+          expect(calls).toBe(1);
+        } finally {
+          Object.defineProperty(window, "scrollY", { value: 0, configurable: true });
+          body.remove();
+        }
+      });
+
+      it("does not count a key that edits or presses, a pointer on something else, or any other key", async () => {
+        const input = document.createElement("input");
+        const area = document.createElement("textarea");
+        const select = document.createElement("select");
+        const editable = document.createElement("div");
+        Object.defineProperty(editable, "isContentEditable", { value: true });
+        const button = document.createElement("button");
+        const link = document.createElement("a");
+        document.body.append(input, area, select, editable, button, link);
+        try {
+          const calls = await scrolledDuring(() => {
+            fireEvent.keyDown(input, { key: "ArrowDown" });
+            fireEvent.keyDown(area, { key: "ArrowUp" });
+            fireEvent.keyDown(select, { key: "ArrowDown" });
+            fireEvent.keyDown(editable, { key: "ArrowDown" });
+            fireEvent.keyDown(button, { key: " " });
+            fireEvent.keyDown(link, { key: " " });
+            fireEvent.keyDown(document.body, { key: "a" });
+            fireEvent.pointerDown(document.body);
+          });
+          expect(calls).toBe(1);
+        } finally {
+          input.remove();
+          area.remove();
+          select.remove();
+          editable.remove();
+          button.remove();
+          link.remove();
+        }
+      });
+
+      it("counts a scroll key aimed at a button, which is not a press of it", async () => {
+        const button = document.createElement("button");
+        document.body.append(button);
+        try {
+          expect(await scrolledDuring(() => fireEvent.keyDown(button, { key: "End" }))).toBe(0);
+        } finally {
+          button.remove();
+        }
+      });
+
+      it("forgets a scroll made before the next press", async () => {
+        expect(await scrolledDuring(() => fireEvent.wheel(document.body))).toBe(0);
+        expect(await scrolledDuring(() => undefined)).toBe(1);
+      });
+
+      describe("listening only while a press is out", () => {
+        const kinds = ["wheel", "touchmove", "keydown", "pointerdown"];
+        const listened = (spy: MockInstance) =>
+          spy.mock.calls.filter(([type]) => kinds.includes(String(type)));
+
+        it("adds the four listeners at the press, passive and capturing, and removes them on the outcome", async () => {
+          const add = vi.spyOn(document, "addEventListener");
+          const remove = vi.spyOn(document, "removeEventListener");
+          try {
+            const { attempt, answer } = held();
+            render(<Attempt attempt={attempt} leaves />);
+            const accept = await acceptedAfterADrop(() => {
+              fireEvent.click(go());
+            }, answer);
+            expect(listened(add)).toHaveLength(4);
+            expect(
+              listened(add).every(
+                ([, , o]) => JSON.stringify(o) === '{"passive":true,"capture":true}',
+              ),
+            ).toBe(true);
+            expect(listened(remove)).toHaveLength(0);
+            await accept();
+            // Still mounted: it was the outcome that ended the watch.
+            expect(listened(remove)).toHaveLength(4);
+          } finally {
+            add.mockRestore();
+            remove.mockRestore();
+          }
+        });
+
+        it("removes them when the press is forgotten and on unmount", async () => {
+          const remove = vi.spyOn(document, "removeEventListener");
+          try {
+            const first = held();
+            const { unmount } = render(<Attempt attempt={first.attempt} />);
+            fireEvent.click(go());
+            fireEvent.click(screen.getByRole("button", { name: "Forget" }));
+            expect(listened(remove)).toHaveLength(4);
+            remove.mockClear();
+            first.answer(false);
+            await screen.findByRole("alert");
+            // Nothing is watched, so nothing is left to remove.
+            expect(listened(remove)).toHaveLength(0);
+            fireEvent.click(go());
+            unmount();
+            expect(listened(remove)).toHaveLength(4);
+            first.answer(false);
+          } finally {
+            remove.mockRestore();
+          }
+        });
+      });
     });
 
     it("gives nothing back for a press that was forgotten", async () => {

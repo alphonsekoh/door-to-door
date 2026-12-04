@@ -20,6 +20,7 @@ function List({
   fails = false,
   held,
   inSheet = false,
+  clearsAfterPress = false,
 }: {
   stays?: boolean;
   /* Said as a refusal with the row kept, and nothing drawn until a re-read drops it. */
@@ -32,6 +33,8 @@ function List({
   fails?: boolean;
   held: Held;
   inSheet?: boolean;
+  /* As a screen's press site does: `clear` straight after `notePress`. */
+  clearsAfterPress?: boolean;
 }) {
   const rows = useLeftRow();
   const [ids, setIds] = useState(["a", "b", "c"]);
@@ -41,6 +44,7 @@ function List({
 
   async function done(id: string, at: number): Promise<void> {
     if (!unpressed) rows.notePress();
+    if (clearsAfterPress) rows.clear();
     setBusy(true);
     await new Promise<void>((resolve) => {
       held.answer = resolve;
@@ -150,6 +154,7 @@ function setup(
     slow?: boolean;
     fails?: boolean;
     inSheet?: boolean;
+    clearsAfterPress?: boolean;
   } = {},
 ) {
   const held = { answer: () => undefined, reread: () => undefined };
@@ -383,6 +388,7 @@ describe("useLeftRow keeping the screen still", () => {
     });
     // Scrolled down 50 while the re-read was out: every box is 50 higher.
     scrolledTo(50);
+    fireEvent.wheel(document.body);
     boxes({ row: [-350, -150], line: [-350, -300] });
     act(() => {
       held.reread();
@@ -404,13 +410,15 @@ describe("useLeftRow keeping the screen still", () => {
     });
     // Read on 400 while the re-read was out; the row is still above the view.
     scrolledTo(900);
-    boxes({ row: [-700, -500], line: [-800, -750] });
+    fireEvent.wheel(document.body);
+    // The sentence sits where the row began (200 in the document), 50 tall.
+    boxes({ row: [-700, -500], line: [-700, -650] });
     act(() => {
       held.reread();
     });
     await screen.findByRole("status");
-    // The sentence's foot (-750 + 900) at the row's old foot (-100 + 500).
-    expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: -250, behavior: "instant" });
+    // The sentence's foot (-650 + 900) at the row's old foot (-100 + 500).
+    expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: -150, behavior: "instant" });
     expect(scrollIntoView).not.toHaveBeenCalled();
   });
 
@@ -426,6 +434,7 @@ describe("useLeftRow keeping the screen still", () => {
     });
     // The row sat at 200 in the document; the view is now 0 to 800 or so.
     scrolledTo(0);
+    fireEvent.touchMove(document.body);
     boxes({ row: [200, 400], line: [200, 250] });
     act(() => {
       held.reread();
@@ -448,6 +457,7 @@ describe("useLeftRow keeping the screen still", () => {
     const sheetBody = document.querySelector<HTMLElement>("[data-sheet-body]");
     if (sheetBody === null) throw new Error("no panel body");
     sheetBody.scrollTop = 120;
+    fireEvent.wheel(sheetBody);
     act(() => {
       held.reread();
     });
@@ -465,6 +475,104 @@ describe("useLeftRow keeping the screen still", () => {
     });
     await screen.findByRole("status");
     expect(scrollIntoView).toHaveBeenCalledTimes(1);
+  });
+
+  describe("what the member scrolled, and what the browser moved (#300)", () => {
+    afterEach(() => {
+      scrolledTo(0);
+    });
+
+    it("still scrolls the sentence into view after a tap when the browser alone moved the page", async () => {
+      boxes({ row: [-300, -100], line: [-300, -250] });
+      const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView");
+      const held = setup({ slow: true });
+      fireEvent.click(screen.getByRole("button", { name: "Done b" }));
+      await act(async () => {
+        held.answer();
+        await Promise.resolve();
+      });
+      // WebKit moves the page as the row is removed: no wheel, touch or key.
+      scrolledTo(600);
+      act(() => {
+        held.reread();
+      });
+      await screen.findByRole("status");
+      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    });
+
+    it("still scrolls the sentence into view after a key press when the browser alone moved the page", async () => {
+      boxes({ row: [-300, -100], line: [-300, -250] });
+      const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView");
+      const user = userEvent.setup();
+      const held = setup({ slow: true });
+      await pressByKey(user, screen.getByRole("button", { name: "Done b" }));
+      await act(async () => {
+        held.answer();
+        await Promise.resolve();
+      });
+      scrolledTo(600);
+      act(() => {
+        held.reread();
+      });
+      await screen.findByRole("status");
+      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    });
+
+    it("scrolls nothing into view after a key press when the member scrolled", async () => {
+      boxes({ row: [-300, -100], line: [-300, -250] });
+      const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView");
+      const user = userEvent.setup();
+      const held = setup({ slow: true });
+      await pressByKey(user, screen.getByRole("button", { name: "Done b" }));
+      await act(async () => {
+        held.answer();
+        await Promise.resolve();
+      });
+      fireEvent.keyDown(document.body, { key: "PageDown" });
+      act(() => {
+        held.reread();
+      });
+      await screen.findByRole("status");
+      expect(scrollIntoView).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["a refusal whose row stayed", { refuses: true }],
+      ["a failed re-read", { fails: true }],
+    ])("stops listening for the member on %s", async (_name, props) => {
+      boxes({ row: [-300, -100], line: [-300, -250] });
+      const remove = vi.spyOn(document, "removeEventListener");
+      const held = setup({ slow: true, ...props });
+      fireEvent.click(screen.getByRole("button", { name: "Done b" }));
+      await act(async () => {
+        held.answer();
+        await Promise.resolve();
+      });
+      expect(remove.mock.calls.filter(([type]) => type === "wheel")).toHaveLength(0);
+      await act(async () => {
+        held.reread();
+        await Promise.resolve();
+      });
+      expect(remove.mock.calls.filter(([type]) => type === "wheel")).toHaveLength(1);
+      remove.mockRestore();
+    });
+
+    it("keeps listening through the clear a press site makes right after the press", async () => {
+      boxes({ row: [-300, -100], line: [-300, -250] });
+      const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView");
+      const held = setup({ slow: true, clearsAfterPress: true });
+      fireEvent.click(screen.getByRole("button", { name: "Done b" }));
+      await act(async () => {
+        held.answer();
+        await Promise.resolve();
+      });
+      fireEvent.touchMove(document.body);
+      act(() => {
+        held.reread();
+      });
+      await screen.findByRole("status");
+      expect(scrollIntoView).not.toHaveBeenCalled();
+    });
   });
 
   describe("scroll anchoring", () => {

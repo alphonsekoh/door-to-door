@@ -1,29 +1,43 @@
 "use client";
 
-import { type RefObject, useCallback, useLayoutEffect, useRef, useState } from "react";
+import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-/* Where the page and every panel's body were scrolled, to tell whether the member has moved on. */
-type Scrolled = { page: number; bodies: [HTMLElement, number][] };
+const SCROLL_KEYS = new Set(["PageUp", "PageDown", "Home", "End", " ", "ArrowUp", "ArrowDown"]);
 
-function scrolledNow(): Scrolled {
-  return {
-    page: window.scrollY,
-    bodies: Array.from(document.querySelectorAll<HTMLElement>("[data-sheet-body]"), (body) => [
-      body,
-      body.scrollTop,
-    ]),
-  };
+/* Where a key edits or acts rather than scrolls: a field, or the control a space presses. */
+function keyedInControl(target: EventTarget | null, key: string): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  if (target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return true;
+  if (target instanceof HTMLInputElement) return true;
+  return (
+    key === " " && (target instanceof HTMLButtonElement || target instanceof HTMLAnchorElement)
+  );
 }
 
-const STILL = 2;
-
-function movedSince(at: Scrolled | null): boolean {
-  if (at === null) return false;
-  return (
-    Math.abs(window.scrollY - at.page) > STILL ||
-    // A sheet closed since reads 0, which is not the member scrolling.
-    at.bodies.some(([body, top]) => body.isConnected && Math.abs(body.scrollTop - top) > STILL)
-  );
+/*
+ * Whether the member has scrolled since `start`: a wheel, a touch moving, a
+ * scroll key, or a drag on the page's own scrollbar. The page's position is
+ * not a witness: WebKit moves it itself as a row is removed (#300).
+ */
+function watchScrolling(onScroll: () => void): () => void {
+  const options = { passive: true, capture: true } as const;
+  const key = (event: KeyboardEvent) => {
+    if (SCROLL_KEYS.has(event.key) && !keyedInControl(event.target, event.key)) onScroll();
+  };
+  const bar = (event: PointerEvent) => {
+    if (event.target === document.documentElement) onScroll();
+  };
+  document.addEventListener("wheel", onScroll, options);
+  document.addEventListener("touchmove", onScroll, options);
+  document.addEventListener("keydown", key, options);
+  document.addEventListener("pointerdown", bar, options);
+  return () => {
+    document.removeEventListener("wheel", onScroll, options);
+    document.removeEventListener("touchmove", onScroll, options);
+    document.removeEventListener("keydown", key, options);
+    document.removeEventListener("pointerdown", bar, options);
+  };
 }
 
 /*
@@ -54,19 +68,19 @@ function movedSince(at: Scrolled | null): boolean {
  * `nearest`: where the opener was might have been under the nav or off the
  * screen, and the sentence that replaced it would be cut off or unseen.
  *
- * That scroll is made only if neither the page nor a panel has scrolled
- * since the press: a member who read on during a slow answer is not carried
- * back to a sentence now above the screen (#155).
+ * That scroll is made only if the member has not scrolled since the press
+ * (a wheel, a touch moving, a scroll key): one who read on during a slow
+ * answer is not carried back to a sentence now above the screen (#155).
  *
  * Without a scroll for a kept button, ahead of the refusal's own scroll into
  * view (D-208-4): call this above the layout effect that does it.
  */
 export function usePressFocus(): {
   notePress: () => void;
-  /* Whether the page or a panel has scrolled since the press (or the last `rebase`). */
+  /* Whether the member has scrolled since the press. */
   moved: () => boolean;
-  /* Takes the present scroll as the one the press was made at, after a scroll of our own. */
-  rebase: () => void;
+  /* Stops watching for the member's scrolling: the wait is over. */
+  stop: () => void;
   /* Forgets the press, so no later outcome gives focus back for it. */
   forget: () => void;
   giveBack: (fallback?: RefObject<HTMLElement | null>, options?: { scroll?: boolean }) => void;
@@ -74,15 +88,24 @@ export function usePressFocus(): {
   const pressed = useRef<HTMLButtonElement | null>(null);
   const fallbackRef = useRef<RefObject<HTMLElement | null> | null>(null);
   const scrollRef = useRef(true);
-  const pressedAt = useRef<Scrolled | null>(null);
+  const scrolled = useRef(false);
+  const unwatch = useRef<(() => void) | null>(null);
   /* A count, not a value: an outcome can repeat with nothing else changed. */
   const [outcomes, setOutcomes] = useState(0);
+
+  const stopWatching = useCallback(() => {
+    unwatch.current?.();
+    unwatch.current = null;
+  }, []);
+  useEffect(() => stopWatching, [stopWatching]);
 
   useLayoutEffect(() => {
     const button = pressed.current;
     const fallback = fallbackRef.current?.current ?? null;
     const scroll = scrollRef.current;
-    const stayed = !movedSince(pressedAt.current);
+    const stayed = !scrolled.current;
+    scrolled.current = false;
+    stopWatching();
     pressed.current = null;
     fallbackRef.current = null;
     scrollRef.current = true;
@@ -100,20 +123,22 @@ export function usePressFocus(): {
       fallback.focus({ preventScroll: true });
       if (scroll) fallback.scrollIntoView({ block: "nearest" });
     }
-  }, [outcomes]);
+  }, [outcomes, stopWatching]);
 
   const notePress = useCallback(() => {
     const focused = document.activeElement;
     pressed.current = focused instanceof HTMLButtonElement ? focused : null;
-    pressedAt.current = scrolledNow();
-  }, []);
-  const moved = useCallback(() => movedSince(pressedAt.current), []);
-  const rebase = useCallback(() => {
-    pressedAt.current = scrolledNow();
-  }, []);
+    scrolled.current = false;
+    stopWatching();
+    unwatch.current = watchScrolling(() => {
+      scrolled.current = true;
+    });
+  }, [stopWatching]);
+  const moved = useCallback(() => scrolled.current, []);
   const forget = useCallback(() => {
     pressed.current = null;
-  }, []);
+    stopWatching();
+  }, [stopWatching]);
   const giveBack = useCallback(
     (fallback?: RefObject<HTMLElement | null>, { scroll = true }: { scroll?: boolean } = {}) => {
       fallbackRef.current = fallback ?? null;
@@ -123,5 +148,5 @@ export function usePressFocus(): {
     [],
   );
 
-  return { notePress, moved, rebase, forget, giveBack };
+  return { notePress, moved, stop: stopWatching, forget, giveBack };
 }

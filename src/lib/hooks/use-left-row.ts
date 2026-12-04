@@ -81,7 +81,7 @@ function scrolledBy(scroller: HTMLElement | null): number {
  * what the row took. It comes back as the sentence is drawn.
  */
 export function useLeftRow(): LeftRows {
-  const { notePress: notePressed, moved, rebase, giveBack } = usePressFocus();
+  const { notePress: notePressed, moved, stop, giveBack } = usePressFocus();
   const [left, setLeft] = useState<LeftRow | null>(null);
   /* What `left` is now, for a re-read that lands between renders. */
   const current = useRef<LeftRow | null>(null);
@@ -145,6 +145,7 @@ export function useLeftRow(): LeftRows {
     },
     [anchorAgain],
   );
+  /* Not `stop`: a press site clears right after `notePress`, which is watching. */
   const clear = useCallback(() => {
     anchorAgain();
     measured.current = null;
@@ -154,14 +155,18 @@ export function useLeftRow(): LeftRows {
   const landed = useCallback(
     (list: string, ids: readonly string[]) => {
       const sentence = current.current;
-      if (sentence?.list === list && ids.includes(sentence.id)) clear();
+      if (sentence?.list === list && ids.includes(sentence.id)) {
+        clear();
+        stop();
+      }
     },
-    [clear],
+    [clear, stop],
   );
   const failed = useCallback(() => {
     anchorAgain();
+    stop();
     measured.current = null;
-  }, [anchorAgain]);
+  }, [anchorAgain, stop]);
   const placed = useCallback(
     (list: string, ids: readonly string[]) => {
       const at = leftPlace(left, list, ids);
@@ -189,14 +194,13 @@ export function useLeftRow(): LeftRows {
           const shift = held.getBoundingClientRect().bottom + scrolledBy(scroller) - before.bottom;
           if (Math.abs(shift) > 0.5) {
             (scroller ?? window).scrollBy({ top: shift, behavior: "instant" });
-            rebase();
           }
         }
       }
       anchorAgain();
       giveBack(line, { scroll: !scrolledOn });
     },
-    [giveBack, anchorAgain, moved, rebase],
+    [giveBack, anchorAgain, moved],
   );
 
   return { notePress, giveBack, line, leave, placed, clear, landed, failed, arrived };
