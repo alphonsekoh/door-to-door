@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import { nextFrame } from "../../../test/next-frame";
+import { focusDropped } from "../../../test/focus-dropped";
 
 type Answer = (accepted: boolean) => void;
 
@@ -115,12 +116,19 @@ afterEach(() => {
   focused.mockRestore();
 });
 
+/* A press that focused Go is held until focus has left it, as a browser's does.
+   One that focused a field or a panel has no drop to wait for, only a frame. */
+async function frameOrDrop() {
+  if (document.activeElement === go()) await focusDropped();
+  else await nextFrame();
+}
+
 /* Pressed and disabled past a frame; then refused, and drawn: Go is enabled
    again as the refusal is said, which a second refusal does not change. */
 async function refusedAfterADrop(press: () => Promise<void> | void, answer: Answer) {
   await press();
   expect(go()).toBeDisabled();
-  await nextFrame();
+  await frameOrDrop();
   return async () => {
     answer(false);
     await waitFor(() => {
@@ -134,7 +142,7 @@ async function refusedAfterADrop(press: () => Promise<void> | void, answer: Answ
 async function acceptedAfterADrop(press: () => Promise<void> | void, answer: Answer) {
   await press();
   expect(go()).toBeDisabled();
-  await nextFrame();
+  await frameOrDrop();
   return async () => {
     answer(true);
     await screen.findByText("Done.");
@@ -611,7 +619,7 @@ describe("usePressFocus", () => {
       render(<Attempt attempt={attempt} stillDisabled noSentence />);
 
       await user.click(go());
-      await nextFrame();
+      await focusDropped();
       focused.mockClear();
       await act(async () => {
         answer(true);
@@ -665,7 +673,7 @@ describe("usePressFocus", () => {
       render(<Attempt attempt={attempt} leaves noSentence />);
 
       await user.click(go());
-      await nextFrame();
+      await focusDropped();
       focused.mockClear();
       answer(true);
       await waitFor(() => {

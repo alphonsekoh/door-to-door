@@ -8,7 +8,7 @@ import { SignInForm, validate } from "@/components/account/sign-in-form";
 import { buildQueuedVisit } from "@/lib/sync/enqueue";
 import { sharedQueue } from "@/lib/sync/idb-queue";
 import type { QueuedVisit } from "@/lib/sync/types";
-import { nextFrame } from "../../../test/next-frame";
+import { focusDropped } from "../../../test/focus-dropped";
 
 const { signIn, signOut, finishSignOut, goTo, get, clearCaches, clearLocalCopy } = vi.hoisted(
   () => ({
@@ -277,7 +277,7 @@ describe("SignInForm", () => {
         await submit(user);
         // Disabled while the attempt is out, Sign in loses focus to the page.
         await screen.findByRole("button", { name: "Signing in…" });
-        await nextFrame();
+        await focusDropped();
         expect(document.body).toHaveFocus();
 
         refuse(failed);
@@ -727,7 +727,7 @@ describe("SignInForm with Google (#14)", () => {
     render(<SignInForm googleDomains={DOMAINS} />);
     await user.click(google());
     await screen.findByRole("button", { name: "Opening Google…" });
-    await nextFrame();
+    await focusDropped();
     expect(signIn).toHaveBeenCalledOnce();
     expect(document.body).toHaveFocus();
 

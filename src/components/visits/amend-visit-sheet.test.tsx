@@ -5,7 +5,7 @@ import { AmendVisitSheet } from "@/components/visits/amend-visit-sheet";
 import { ApiRequestError } from "@/lib/api-client";
 import type * as ApiClientModule from "@/lib/api-client";
 import type { HouseholdSummary, InterestLevel } from "@/generated/types.gen";
-import { nextFrame } from "../../../test/next-frame";
+import { focusDropped } from "../../../test/focus-dropped";
 
 const { apiFetch } = vi.hoisted(() => ({ apiFetch: vi.fn() }));
 vi.mock("@/lib/api-client", async () => {
@@ -346,7 +346,7 @@ describe("AmendVisitSheet", () => {
     const button = screen.getByRole("button", { name: "Save changes" });
     await user.click(button);
     await screen.findByRole("button", { name: "Saving…" });
-    await nextFrame();
+    await focusDropped();
     expect(document.body).toHaveFocus();
 
     const focusAtScroll: (Element | null)[] = [];

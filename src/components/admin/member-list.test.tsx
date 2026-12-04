@@ -7,7 +7,6 @@ import { ApiRequestError } from "@/lib/api-client";
 import type * as ApiClientModule from "@/lib/api-client";
 import { formatDay } from "@/lib/history/dates";
 import { focusDropped, pressByKey } from "../../../test/focus-dropped";
-import { nextFrame } from "../../../test/next-frame";
 
 const { apiFetch } = vi.hoisted(() => ({ apiFetch: vi.fn() }));
 vi.mock("@/lib/api-client", async () => {
@@ -427,7 +426,7 @@ describe("MemberList", () => {
           const button = within(row("Ben")).getByRole("button", { name: label });
           await user.click(button);
           expect(button).toBeDisabled();
-          await nextFrame();
+          await focusDropped();
           expect(document.body).toHaveFocus();
 
           refuse(new TypeError("Failed to fetch"));
@@ -486,7 +485,7 @@ describe("MemberList", () => {
       const dialog = screen.getByRole("alertdialog");
       await user.click(within(dialog).getByRole("button", { name: "Deactivate" }));
       await within(dialog).findByRole("button", { name: "Working…" });
-      await nextFrame();
+      await focusDropped();
       expect(document.body).toHaveFocus();
 
       refuse(new TypeError("Failed to fetch"));

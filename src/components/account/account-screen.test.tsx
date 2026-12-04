@@ -7,7 +7,6 @@ import { accountStore } from "@/lib/session/account-state";
 import type * as ApiClientModule from "@/lib/api-client";
 import type * as SignOutModule from "@/lib/session/sign-out";
 import { focusDropped, pressByKey } from "../../../test/focus-dropped";
-import { nextFrame } from "../../../test/next-frame";
 
 const { apiFetch, update, signOut, hasUnsynced, signOutAndForget, role, sync } = vi.hoisted(() => ({
   apiFetch: vi.fn(),
@@ -452,7 +451,7 @@ describe("AccountScreen: signing out", () => {
       const button = screen.getByRole("button", { name: "Sign out" });
       await user.click(button);
       await screen.findByRole("button", { name: "Signing out…" });
-      await nextFrame();
+      await focusDropped();
       expect(document.body).toHaveFocus();
 
       refuse(new Error("offline"));
@@ -471,7 +470,7 @@ describe("AccountScreen: signing out", () => {
       const dialog = await screen.findByRole("alertdialog");
       await user.click(within(dialog).getByRole("button", { name: "Sign out anyway" }));
       await within(dialog).findByRole("button", { name: "Working…" });
-      await nextFrame();
+      await focusDropped();
       expect(document.body).toHaveFocus();
 
       refuse(new Error("offline"));

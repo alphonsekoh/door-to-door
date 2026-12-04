@@ -6,7 +6,6 @@ import { ApiRequestError } from "@/lib/api-client";
 import type * as ApiClientModule from "@/lib/api-client";
 import { sessionAction } from "@/lib/session/sessions";
 import { focusDropped, pressByKey } from "../../../test/focus-dropped";
-import { nextFrame } from "../../../test/next-frame";
 
 const { apiFetch } = vi.hoisted(() => ({ apiFetch: vi.fn() }));
 vi.mock("@/lib/api-client", async () => {
@@ -425,7 +424,7 @@ describe("SessionActionButton", () => {
         const button = screen.getByRole("button", { name: label });
         await user.click(button);
         await screen.findByRole("button", { name: "Working…" });
-        await nextFrame();
+        await focusDropped();
         expect(document.body).toHaveFocus();
 
         refuse(new TypeError("Failed to fetch"));
@@ -490,7 +489,7 @@ describe("SessionActionButton", () => {
       const dialog = screen.getByRole("alertdialog");
       await user.click(within(dialog).getByRole("button", { name: "End session" }));
       await within(dialog).findByRole("button", { name: "Working…" });
-      await nextFrame();
+      await focusDropped();
       expect(document.body).toHaveFocus();
 
       refuse(new TypeError("Failed to fetch"));
