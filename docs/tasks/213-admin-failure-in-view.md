@@ -33,7 +33,8 @@ wording is kept, and focus after a failed press is left to #214.
   exactly. _Why:_ said above the list, it sat 183 to 269px above the screen for a lower
   row (issue).
 - **D-213-3 · Only a failure appearing scrolls.** Nothing scrolls on load, on success, or
-  when a second try clears the alert; a second failure scrolls again. Applies D-164-2.
+  when a second try clears the alert; a second failure scrolls again. Applies D-164-2. _Refined by D-233-4 and D-300-18:_ a fallback that takes the place of a
+  pressed button is scrolled into view.
   _Why:_ on a second try the control is under the thumb that just pressed it. _Refined
   by D-226-4:_ when a `409`'s re-read turns the button into another action under its
   kept failure, the alert and the button are brought into view again. _Refined by

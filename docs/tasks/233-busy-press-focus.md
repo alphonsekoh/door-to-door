@@ -28,12 +28,14 @@ its form or is replaced. UI and tests only: no contract, schema or server change
   button.** Was `useRefusalFocus` with `refused()` (D-214-3); every caller renamed. The
   same-tick rules of D-221-5 and D-221-6 apply unchanged; never after I/O. _Why:_ a hook
   named for refusals, called on success, would mislead each caller; one call in `finally`
-  covers both outcomes.
+  covers both outcomes. _Refined by #300:_ a list notes a press made in a child row, and
+  one `useLeftRow` per list composes the hook and serves its refusals (D-300-5).
 - **D-233-4 · `giveBack(fallback?)`: where the pressed button has left, or cannot take
   focus (it is still disabled), focus goes to a named element that took its place, then
   `scrollIntoView({ block: "nearest" })`.** Only when a button was noted and focus is on
   `<body>`; a gone fallback moves nothing. Refines D-213-3 and D-164-2 for this case only:
-  a control focus moves to is brought into view. Narrows #221's known limit for Undo: an
+  a control focus moves to is brought into view. _Refined by #300:_ `{ scroll: false }`
+  for end lines (D-300-8); after a tap, a drawn fallback is scrolled too (D-300-18). Narrows #221's known limit for Undo: an
   Undo with no answer offline now ends on its words, not the page. _Why:_ focus moved
   off-screen is lost to a sighted keyboard user; a tap that focused nothing still moves
   nothing (D-208-3).
@@ -67,12 +69,13 @@ its form or is replaced. UI and tests only: no contract, schema or server change
   one. _Why:_ D-214-2 covers its refusal too; one slot keeps the element (D-226-2, R-220).
 - **D-233-10 · Vitest only, no E2E.** _Why:_ D-37-6, D-221-14; jsdom 31 draws the drop
   (R-199); the device pass covers scrolls and engines.
-- **D-233-11 · Rows and openers that leave the list go to #300 (owner, 2026-12-03).**
+- **D-233-11 · Rows and openers that leave the list go to #300 (owner, 2026-12-03).** _Closed by #300 (D-300-2, D-300-7), which also corrects the Reopen sentence below (D-300-12)._
   Mark done on a note (unit panel, Follow-ups, admin list), Approve, Decline, Unblock,
   Sign out on a sign-in, the last page of Show earlier or Show more, and confirm or sheet
   paths whose opener leaves (Leave, Pair up, Remove, Delete team, promote, Remove,
-  Dismiss, Withdraw, Erase). They are renamed only here. "Reopen on a note" is
-  unreachable: no screen draws a done note as an item. _Why:_ measured, the row leaves on
+  Dismiss, Withdraw, Erase). They are renamed only here. ~~"Reopen on a note" is
+  unreachable: no screen draws a done note as an item.~~ _Corrected by D-300-12: it is
+  reachable on the unit panel. "Decline" is Reject._ _Why:_ measured, the row leaves on
   the re-read everywhere; the next target is a design question, and several are confirm
   paths where D-90-9 decides.
 - **D-233-12 · Sentence targets carry scroll clearance.** `scroll-clear-chrome` on the
@@ -117,7 +120,8 @@ its form or is replaced. UI and tests only: no contract, schema or server change
   with `preventScroll` it can end below the screen (D-233-8).
 - A button also disabled by `!online` that loses signal mid-request stays disabled and
   nothing is given back (#221's limit), except Undo (D-233-4).
-- Rows and openers that leave (D-233-11) still drop focus to the page, until #300.
+- ~~Rows and openers that leave (D-233-11) still drop focus to the page, until #300.~~
+  Closed by #300 (D-300-2, D-300-7).
 
 ## Relies on
 

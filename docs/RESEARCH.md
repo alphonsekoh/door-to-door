@@ -3479,3 +3479,19 @@ false`) on that date.
   and iPhone 13 (WebKit), service workers blocked (#233 planner, 2026-12). Extends R-213
   from refusals to success.
 - **Used by:** D-233-1, D-233-2, D-233-4, D-233-11
+
+### R-269 · WebKit moves the page itself as a row is removed, and anchors only some of the time (measured)
+
+- **Finding:** on iPhone 13 (WebKit) the page's `scrollY` changes in the commit that
+  removes a row, with no script scroll called (`scrollBy`, `scrollTo` and `scrollIntoView`
+  were patched and logged): -602px for Mark done, -13px for Withdraw. It held the page for
+  one row among a household's notes and not for the last, so its anchoring is not a rule
+  to lean on. Chromium anchors consistently. A position comparison therefore reads the
+  browser's move as the member scrolling (7 of 109 key measurements ended with the focused
+  sentence off screen at 32px), and `overflow-anchor: none` for the wait stops the
+  browser's scroll adding to the script's. A tap that focused nothing leaves the next row
+  jumping up by the row's height less the line's (400 to 576px at 32px) unless the page
+  is held.
+- **Source:** Playwright probes on a production build, Pixel 5 and iPhone 13, 16px and
+  32px (verifier, #300 rounds 1, 2, 4 and 5; `verify-300-r4.md` has the -602px trace).
+- **Used by:** D-300-17, D-300-20, D-300-21
