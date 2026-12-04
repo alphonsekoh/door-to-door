@@ -74,6 +74,7 @@ export function ApprovalRequests({
      may still be out. */
   const reads = useRef(0);
 
+  const { landed, failed } = left;
   const load = useCallback(async () => {
     reads.current += 1;
     const read = reads.current;
@@ -83,13 +84,18 @@ export function ApprovalRequests({
       );
       if (read !== reads.current) return;
       setState({ status: "ready", users: page.data, total: page.pagination.total });
+      landed(
+        approval,
+        page.data.map((user) => user.id),
+      );
       /* The Admin tab's badge follows what Team last saw. */
       if (approval === "pending") approvalCount.set(page.pagination.total);
     } catch {
       if (read !== reads.current) return;
+      failed();
       setState({ status: "error" });
     }
-  }, [approval]);
+  }, [approval, landed, failed]);
 
   useEffect(() => {
     const timer = setTimeout(() => void load(), 0);

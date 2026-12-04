@@ -23,6 +23,14 @@ export type LeftRows = {
   /* Forgets the sentence: a refusal whose row stayed, or a new press. */
   clear: () => void;
   /*
+   * The list's re-read landed with `ids` drawn from `list`. If the row that
+   * left is still among them (a refusal that kept it), its sentence is never
+   * drawn: forget it, with the wait it set up.
+   */
+  landed: (list: string, ids: readonly string[]) => void;
+  /* The list's re-read failed: no sentence is coming, so end the wait. */
+  failed: () => void;
+  /*
    * Called as sentence number `n` is drawn, with the element that holds it:
    * focus goes to it from the page, and a tap that noted nothing is given the
    * scroll the row's going took. Once per `n`, whatever remounts it.
@@ -69,8 +77,10 @@ function scrolledBy(scroller: HTMLElement | null): number {
  * what the row took. It comes back as the sentence is drawn.
  */
 export function useLeftRow(): LeftRows {
-  const { notePress: notePressed, giveBack } = usePressFocus();
+  const { notePress: notePressed, moved, rebase, giveBack } = usePressFocus();
   const [left, setLeft] = useState<LeftRow | null>(null);
+  /* What `left` is now, for a re-read that lands between renders. */
+  const current = useRef<LeftRow | null>(null);
   const line = useRef<HTMLParagraphElement>(null);
   /* A count, so a second leave is a new node and is announced again. */
   const count = useRef(0);
@@ -121,13 +131,32 @@ export function useLeftRow(): LeftRows {
         }
       }
       count.current += 1;
-      setLeft({ ...row, words, n: count.current, ...(tone === undefined ? {} : { tone }) });
+      current.current = {
+        ...row,
+        words,
+        n: count.current,
+        ...(tone === undefined ? {} : { tone }),
+      };
+      setLeft(current.current);
     },
     [anchorAgain],
   );
   const clear = useCallback(() => {
     anchorAgain();
+    measured.current = null;
+    current.current = null;
     setLeft(null);
+  }, [anchorAgain]);
+  const landed = useCallback(
+    (list: string, ids: readonly string[]) => {
+      const sentence = current.current;
+      if (sentence?.list === list && ids.includes(sentence.id)) clear();
+    },
+    [clear],
+  );
+  const failed = useCallback(() => {
+    anchorAgain();
+    measured.current = null;
   }, [anchorAgain]);
   const placed = useCallback(
     (list: string, ids: readonly string[]) => {
@@ -143,7 +172,9 @@ export function useLeftRow(): LeftRows {
       const before = measured.current;
       measured.current = null;
       const sentence = line.current;
-      if (held !== null && sentence !== null && before !== null && !noted.current) {
+      /* The member read on during the wait: nothing is theirs to give back. */
+      const scrolledOn = moved();
+      if (held !== null && sentence !== null && before !== null && !noted.current && !scrolledOn) {
         const { scroller } = before;
         // Under a banner or the sync row, a row is as hidden as above the screen.
         const clearance =
@@ -153,14 +184,15 @@ export function useLeftRow(): LeftRows {
           const shift = held.getBoundingClientRect().bottom + scrolledBy(scroller) - before.bottom;
           if (Math.abs(shift) > 0.5) {
             (scroller ?? window).scrollBy({ top: shift, behavior: "instant" });
+            rebase();
           }
         }
       }
       anchorAgain();
-      giveBack(line);
+      giveBack(line, { scroll: !scrolledOn });
     },
-    [giveBack, anchorAgain],
+    [giveBack, anchorAgain, moved, rebase],
   );
 
-  return { notePress, giveBack, line, leave, placed, clear, arrived };
+  return { notePress, giveBack, line, leave, placed, clear, landed, failed, arrived };
 }

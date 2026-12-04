@@ -30,11 +30,42 @@ import { type RefObject, useCallback, useLayoutEffect, useRef, useState } from "
  * `nearest`: where the opener was might have been under the nav or off the
  * screen, and the sentence that replaced it would be cut off or unseen.
  *
+ * That scroll is made only if neither the page nor a panel has scrolled
+ * since the press: a member who read on during a slow answer is not carried
+ * back to a sentence now above the screen (#155).
+ *
  * Without a scroll for a kept button, ahead of the refusal's own scroll into
  * view (D-208-4): call this above the layout effect that does it.
  */
+/* Where the page and every panel's body were scrolled, to tell whether the member has moved on. */
+type Scrolled = { page: number; bodies: [HTMLElement, number][] };
+
+function scrolledNow(): Scrolled {
+  return {
+    page: window.scrollY,
+    bodies: Array.from(document.querySelectorAll<HTMLElement>("[data-sheet-body]"), (body) => [
+      body,
+      body.scrollTop,
+    ]),
+  };
+}
+
+const STILL = 2;
+
+function movedSince(at: Scrolled | null): boolean {
+  if (at === null) return false;
+  return (
+    Math.abs(window.scrollY - at.page) > STILL ||
+    at.bodies.some(([body, top]) => Math.abs(body.scrollTop - top) > STILL)
+  );
+}
+
 export function usePressFocus(): {
   notePress: () => void;
+  /* Whether the page or a panel has scrolled since the press (or the last `rebase`). */
+  moved: () => boolean;
+  /* Takes the present scroll as the one the press was made at, after a scroll of our own. */
+  rebase: () => void;
   /* Forgets the press, so no later outcome gives focus back for it. */
   forget: () => void;
   giveBack: (fallback?: RefObject<HTMLElement | null>, options?: { scroll?: boolean }) => void;
@@ -42,6 +73,7 @@ export function usePressFocus(): {
   const pressed = useRef<HTMLButtonElement | null>(null);
   const fallbackRef = useRef<RefObject<HTMLElement | null> | null>(null);
   const scrollRef = useRef(true);
+  const pressedAt = useRef<Scrolled | null>(null);
   /* A count, not a value: an outcome can repeat with nothing else changed. */
   const [outcomes, setOutcomes] = useState(0);
 
@@ -49,12 +81,14 @@ export function usePressFocus(): {
     const button = pressed.current;
     const fallback = fallbackRef.current?.current ?? null;
     const scroll = scrollRef.current;
+    const stayed = !movedSince(pressedAt.current);
     pressed.current = null;
     fallbackRef.current = null;
     scrollRef.current = true;
     if (document.activeElement !== document.body) return;
     if (button === null) {
-      if (scroll && fallback?.isConnected) {
+      /* A member who scrolled on during the wait is not pulled back to it. */
+      if (scroll && stayed && fallback?.isConnected) {
         fallback.scrollIntoView({ block: "nearest", behavior: "instant" });
       }
       return;
@@ -70,6 +104,11 @@ export function usePressFocus(): {
   const notePress = useCallback(() => {
     const focused = document.activeElement;
     pressed.current = focused instanceof HTMLButtonElement ? focused : null;
+    pressedAt.current = scrolledNow();
+  }, []);
+  const moved = useCallback(() => movedSince(pressedAt.current), []);
+  const rebase = useCallback(() => {
+    pressedAt.current = scrolledNow();
   }, []);
   const forget = useCallback(() => {
     pressed.current = null;
@@ -83,5 +122,5 @@ export function usePressFocus(): {
     [],
   );
 
-  return { notePress, forget, giveBack };
+  return { notePress, moved, rebase, forget, giveBack };
 }

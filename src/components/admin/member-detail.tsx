@@ -75,6 +75,7 @@ export function MemberDetail({ userId }: { userId: string }) {
    * the read fails too, and the error screen would drop the row and the alert
    * saying why with it.
    */
+  const { landed, failed } = left;
   const load = useCallback(
     async ({ keepList = false }: { keepList?: boolean } = {}) => {
       const mine = ++generation.current;
@@ -85,15 +86,21 @@ export function MemberDetail({ userId }: { userId: string }) {
         ]);
         if (mine !== generation.current) return;
         setState({ status: "ready", user, signIns: signIns.data });
+        landed(
+          "sign-ins",
+          signIns.data.map((signIn) => signIn.id),
+        );
       } catch (error) {
-        if (mine !== generation.current || keepList) return;
+        if (mine !== generation.current) return;
+        failed();
+        if (keepList) return;
         setState({
           status: "error",
           message: failureLine(error, "Could not load this member."),
         });
       }
     },
-    [userId],
+    [userId, landed, failed],
   );
 
   useEffect(() => {

@@ -101,7 +101,7 @@ export function AttentionList() {
      read sit above it (D-300-5, D-300-8). */
   const leftRows = useLeftRow();
   const { notePress: notePressMore, forget: forgetMore, giveBack: giveBackMore } = usePressFocus();
-  const { clear: clearLeft } = leftRows;
+  const { clear: clearLeft, landed, failed } = leftRows;
   const endLine = useRef<HTMLParagraphElement>(null);
   const [blocks, setBlocks] = useState<Block[]>([]);
   /* With where the row was, for the sentence that replaces it. */
@@ -134,8 +134,13 @@ export function AttentionList() {
               : page.data,
           total: page.pagination.total,
         }));
+        landed(
+          "attention",
+          page.data.map((row) => row.household.id),
+        );
       } catch (error) {
         if (mine !== generation.current) return;
+        failed();
         setState({ status: "error", message: failureLine(error, "Could not load the list.") });
       } finally {
         if (mine === generation.current) {
@@ -144,7 +149,7 @@ export function AttentionList() {
         }
       }
     },
-    [giveBackMore],
+    [giveBackMore, landed, failed],
   );
 
   /* The rows on screen stay while the new ones load, so the controls stay

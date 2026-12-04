@@ -3,6 +3,7 @@
 import {
   type Ref,
   startTransition,
+  useEffect,
   useImperativeHandle,
   useLayoutEffect,
   useRef,
@@ -176,6 +177,17 @@ export function HouseholdHistoryPanel({
     setShownFirst(history);
     setEarlier((current) => keepFirstPage(current, shownFirst));
   }
+  const { landed } = rows;
+  /* The parent read again: a note whose change was refused stays, and its sentence is never drawn. */
+  useEffect(() => {
+    const ids = (notes: FollowUp[]) => notes.map((note) => note.id);
+    landed(`${household.id}:owed`, ids(followUps.filter(isOwed)));
+    landed(`${household.id}:waiting`, ids(followUps.filter(awaitsReview)));
+    landed(
+      `${household.id}:timeline`,
+      ids(followUps.filter((note) => note.status === "listed" && note.doneAt !== null)),
+    );
+  }, [followUps, household.id, landed]);
   const owed = sortOutstanding(followUps.filter(isOwed));
   const markedOnSave = atDoor
     ? owed.filter((note) => onSessionList || marksDoneOnSave(note, active)).length
@@ -251,22 +263,24 @@ export function HouseholdHistoryPanel({
       unitNumber: household.unitNumber,
     });
   };
+  /* Named by the household, so two panels on one screen share no list. */
+  const listName = (section: string) => `${household.id}:${section}`;
   const sections = {
     owed: owed.map((note) => note.id),
     waiting: waiting.map((note) => note.id),
     timeline: timeline.map((entry) => entry.item.id),
   };
   const gone = {
-    owed: rows.placed("owed", sections.owed),
-    waiting: rows.placed("waiting", sections.waiting),
-    timeline: rows.placed("timeline", sections.timeline),
+    owed: rows.placed(listName("owed"), sections.owed),
+    waiting: rows.placed(listName("waiting"), sections.waiting),
+    timeline: rows.placed(listName("timeline"), sections.timeline),
   };
   const line = (left: LeftRow) => (
     <LeftLine rows={rows} left={left} clear={atDoor ? "chrome" : "nav"} />
   );
   const item = (note: FollowUp, list: keyof typeof sections, at: number) => {
     const leave = (words: string, tone?: "info") => {
-      rows.leave({ list, id: note.id, at }, words, tone);
+      rows.leave({ list: listName(list), id: note.id, at }, words, tone);
     };
     return (
       <FollowUpItem
@@ -365,7 +379,7 @@ export function HouseholdHistoryPanel({
               gone.owed,
               (note) => note.id,
               (note, index) => (
-                <li {...leftRowAttr("owed", note.id)}>{item(note, "owed", index)}</li>
+                <li {...leftRowAttr(listName("owed"), note.id)}>{item(note, "owed", index)}</li>
               ),
               line,
             )}
@@ -389,7 +403,9 @@ export function HouseholdHistoryPanel({
               gone.waiting,
               (note) => note.id,
               (note, index) => (
-                <li {...leftRowAttr("waiting", note.id)}>{item(note, "waiting", index)}</li>
+                <li {...leftRowAttr(listName("waiting"), note.id)}>
+                  {item(note, "waiting", index)}
+                </li>
               ),
               line,
             )}
@@ -467,7 +483,7 @@ export function HouseholdHistoryPanel({
                   {entry.item.note}
                 </li>
               ) : (
-                <li {...leftRowAttr("timeline", entry.item.id)}>
+                <li {...leftRowAttr(listName("timeline"), entry.item.id)}>
                   <p className="mb-1 text-caption font-medium text-foreground-muted">Follow-up</p>
                   {item(entry.item, "timeline", index)}
                 </li>

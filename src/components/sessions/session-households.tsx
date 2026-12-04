@@ -79,6 +79,7 @@ export function SessionHouseholds({
   const sessionId = session.id;
   const ended = session.status === "ended";
 
+  const { failed } = left;
   const load = useCallback(async () => {
     const mine = ++generation.current;
     try {
@@ -87,9 +88,12 @@ export function SessionHouseholds({
       setState({ status: "ready", entries: list.data });
       onCounted(list.data.filter((entry) => entry.onList).length);
     } catch {
-      if (mine === generation.current) setState({ status: "error" });
+      if (mine === generation.current) {
+        failed();
+        setState({ status: "error" });
+      }
     }
-  }, [sessionId, onCounted]);
+  }, [sessionId, onCounted, failed]);
 
   useEffect(() => {
     const timer = setTimeout(() => void load(), 0);

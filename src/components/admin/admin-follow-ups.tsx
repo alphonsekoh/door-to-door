@@ -82,7 +82,7 @@ export function AdminFollowUps() {
   /* Show more is disabled while it reads, and gets focus back as it is
      enabled; on the last page an end line takes its place and focus, with no
      scroll (D-300-8). */
-  const { notePress, giveBack } = usePressFocus();
+  const { notePress, forget, giveBack } = usePressFocus();
   const endLine = useRef<HTMLParagraphElement>(null);
   /* A note that leaves after a change made from it is replaced by what was
      done, kept until the next change or tab (D-300-2). */
@@ -118,6 +118,7 @@ export function AdminFollowUps() {
     }
   }, [tab]);
 
+  const { landed, failed } = rows;
   const load = useCallback(
     async (offset: number) => {
       const mine = ++generation.current;
@@ -126,7 +127,18 @@ export function AdminFollowUps() {
           const notes = await loadAllListed();
           if (mine !== generation.current) return;
           setState({ status: "ready", notes, total: notes.length });
-          setCounts((current) => ({ ...current, list: groupListedByHousehold(notes).length }));
+          const groups = groupListedByHousehold(notes);
+          setCounts((current) => ({ ...current, list: groups.length }));
+          landed(
+            "list",
+            groups.map((group) => group.householdId),
+          );
+          for (const group of groups) {
+            landed(
+              `list:${group.householdId}`,
+              group.notes.map((note) => note.id),
+            );
+          }
           return;
         }
         const page = await apiFetch<FollowUpList>(
@@ -141,11 +153,18 @@ export function AdminFollowUps() {
               : [...current.notes, ...page.data],
           total: page.pagination.total,
         }));
+        landed(
+          tab,
+          page.data.map((note) => note.id),
+        );
       } catch {
-        if (mine === generation.current) setState({ status: "error" });
+        if (mine === generation.current) {
+          failed();
+          setState({ status: "error" });
+        }
       }
     },
-    [tab],
+    [tab, landed, failed],
   );
 
   /* A tab reached through Back or Forward leaves no sentence to show again. */
@@ -181,8 +200,13 @@ export function AdminFollowUps() {
     rows.notePress();
     rows.clear();
   };
+  /* A Show more still out would give focus back as it lands, over the sentence. */
+  const leave: typeof rows.leave = (row, words, tone) => {
+    forget();
+    rows.leave(row, words, tone);
+  };
   const leaves = (note: FollowUp, at: number) => (words: string, tone?: "info") => {
-    rows.leave({ list: tab, id: note.id, at }, words, tone);
+    leave({ list: tab, id: note.id, at }, words, tone);
   };
 
   return (
@@ -279,17 +303,13 @@ export function AdminFollowUps() {
                             onDone={(words, tone) => {
                               /* Among its household's notes while that keeps one, else among the households. */
                               if (household.notes.length > 1) {
-                                rows.leave(
+                                leave(
                                   { list: `list:${household.householdId}`, id: note.id, at: index },
                                   words,
                                   tone,
                                 );
                               } else {
-                                rows.leave(
-                                  { list: "list", id: household.householdId, at },
-                                  words,
-                                  tone,
-                                );
+                                leave({ list: "list", id: household.householdId, at }, words, tone);
                               }
                             }}
                             onPress={press}

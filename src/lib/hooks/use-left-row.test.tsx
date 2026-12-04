@@ -17,6 +17,7 @@ function List({
   refuses = false,
   unpressed = false,
   slow = false,
+  fails = false,
   held,
   inSheet = false,
 }: {
@@ -27,6 +28,8 @@ function List({
   unpressed?: boolean;
   /* The re-read after the change is out until the test answers it. */
   slow?: boolean;
+  /* The re-read fails: nothing is drawn, and the list says so. */
+  fails?: boolean;
   held: Held;
   inSheet?: boolean;
 }) {
@@ -48,8 +51,11 @@ function List({
         held.reread = resolve;
       });
     }
-    if (refuses) {
-      // Nothing to draw: the re-read kept the row.
+    if (fails) {
+      rows.failed();
+    } else if (refuses) {
+      // The re-read kept the row, and the list says so.
+      rows.landed("list", ids);
     } else if (stays) rows.arrived(1, null);
     else setIds((current) => current.filter((other) => other !== id));
     setBusy(false);
@@ -142,6 +148,7 @@ function setup(
     refuses?: boolean;
     unpressed?: boolean;
     slow?: boolean;
+    fails?: boolean;
     inSheet?: boolean;
   } = {},
 ) {
@@ -365,8 +372,9 @@ describe("useLeftRow keeping the screen still", () => {
     expect(scrollBy).not.toHaveBeenCalled();
   });
 
-  it("holds the page by where the row sat in the document, not the viewport, as the member scrolls", async () => {
+  it("gives the member no scroll back when they scrolled on during the re-read, and no pull to the sentence", async () => {
     const scrollBy = boxes({ row: [-300, -100], line: [-300, -250] });
+    const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView");
     const held = setup({ slow: true });
     scrolledTo(0);
     fireEvent.click(screen.getByRole("button", { name: "Done b" }));
@@ -374,15 +382,47 @@ describe("useLeftRow keeping the screen still", () => {
       held.answer();
       await Promise.resolve();
     });
-    // Scrolled down 50 while the re-read was out: every box is 50 higher.
-    scrolledTo(50);
-    boxes({ row: [-350, -150], line: [-350, -300] });
+    // Read on past the sentence while the re-read was out.
+    scrolledTo(900);
+    boxes({ row: [-1200, -1000], line: [-1200, -1150] });
     act(() => {
       held.reread();
     });
     await screen.findByRole("status");
-    // The viewport boxes differ by -200; the document's by -150.
-    expect(scrollBy).toHaveBeenLastCalledWith({ top: -150, behavior: "instant" });
+    expect(scrollBy).not.toHaveBeenCalled();
+    expect(scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it("gives a panel's reader no scroll back when its body moved during the re-read", async () => {
+    boxes({ row: [-300, -100], line: [-300, -250] });
+    const body = vi.fn();
+    Element.prototype.scrollBy = body;
+    const held = setup({ slow: true, inSheet: true });
+    fireEvent.click(screen.getByRole("button", { name: "Done b" }));
+    await act(async () => {
+      held.answer();
+      await Promise.resolve();
+    });
+    const sheetBody = document.querySelector<HTMLElement>("[data-sheet-body]");
+    if (sheetBody === null) throw new Error("no panel body");
+    sheetBody.scrollTop = 120;
+    act(() => {
+      held.reread();
+    });
+    await screen.findByRole("status");
+    expect(body).not.toHaveBeenCalled();
+  });
+
+  it("still scrolls the sentence into view for a tap when nothing moved, after giving the scroll back", async () => {
+    boxes({ row: [-300, -100], line: [-300, -250] });
+    const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView");
+    const held = setup();
+    fireEvent.click(screen.getByRole("button", { name: "Done b" }));
+    act(() => {
+      held.answer();
+    });
+    await screen.findByRole("status");
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
   });
 
   describe("scroll anchoring", () => {
@@ -510,6 +550,48 @@ describe("useLeftRow keeping the screen still", () => {
     // Another admin's change drops it later, with no press of this member's.
     fireEvent.click(screen.getByRole("button", { name: "Drop b" }));
     expect(screen.queryByRole("status")).toBeNull();
+    expect(scrollBy).not.toHaveBeenCalled();
+  });
+
+  it("forgets a refusal whose row stayed once the re-read lands, and gives anchoring back", async () => {
+    const scrollBy = boxes({ row: [-300, -100], line: [-300, -250] });
+    const held = setup({ refuses: true, slow: true });
+    fireEvent.click(screen.getByRole("button", { name: "Done b" }));
+    await act(async () => {
+      held.answer();
+      await Promise.resolve();
+    });
+    expect(document.documentElement.style.getPropertyValue("overflow-anchor")).toBe("none");
+    act(() => {
+      held.reread();
+    });
+    await waitFor(() => {
+      expect(document.documentElement.style.getPropertyValue("overflow-anchor")).toBe("");
+    });
+    // Another admin's change drops it later, with no press of this member's.
+    fireEvent.click(screen.getByRole("button", { name: "Drop b" }));
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(scrollBy).not.toHaveBeenCalled();
+  });
+
+  it("gives anchoring back, and drops the measurement, when the re-read fails", async () => {
+    const scrollBy = boxes({ row: [-300, -100], line: [-300, -250] });
+    const held = setup({ fails: true, slow: true });
+    fireEvent.click(screen.getByRole("button", { name: "Done b" }));
+    await act(async () => {
+      held.answer();
+      await Promise.resolve();
+    });
+    expect(document.documentElement.style.getPropertyValue("overflow-anchor")).toBe("none");
+    act(() => {
+      held.reread();
+    });
+    await waitFor(() => {
+      expect(document.documentElement.style.getPropertyValue("overflow-anchor")).toBe("");
+    });
+    // A later read, with no press, drops the row: no stale measurement to scroll by.
+    fireEvent.click(screen.getByRole("button", { name: "Drop b" }));
+    await screen.findByRole("status");
     expect(scrollBy).not.toHaveBeenCalled();
   });
 

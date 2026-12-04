@@ -74,6 +74,7 @@ export function AdminTeams({
   const left = useLeftRow();
   const { notePress, giveBack } = left;
 
+  const { failed } = left;
   const load = useCallback(async () => {
     const mine = ++generation.current;
     try {
@@ -88,6 +89,7 @@ export function AdminTeams({
       setAuthFailed(false);
     } catch (error) {
       if (mine !== generation.current) return;
+      failed();
       const failure = describeTeamFailure(error, "read");
       setUnreachable(failure.network);
       setAuthFailed(failure.auth);
@@ -95,7 +97,7 @@ export function AdminTeams({
         failure.auth || failure.network ? failure.message : "Could not load the teams.",
       );
     }
-  }, [sessionId]);
+  }, [sessionId, failed]);
 
   useEffect(() => {
     const timer = setTimeout(() => void load(), 0);

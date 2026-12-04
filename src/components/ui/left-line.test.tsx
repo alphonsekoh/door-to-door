@@ -14,6 +14,8 @@ function rows(arrived = vi.fn()): LeftRows {
     leave: vi.fn(),
     placed: vi.fn(),
     clear: vi.fn(),
+    landed: vi.fn(),
+    failed: vi.fn(),
     arrived,
   };
 }

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import { FollowUpsScreen, parseFollowUpView } from "@/components/follow-ups/follow-ups-screen";
 import type { FollowUp, FollowUpList } from "@/generated/types.gen";
@@ -691,6 +691,103 @@ describe("a note that leaves the list (#300)", () => {
     expect(line).toHaveFocus();
     between(line, "Note 1", "Note 3");
     expect(screen.queryByText("Note 2")).not.toBeInTheDocument();
+  });
+
+  describe("while the re-read after a refusal is out", () => {
+    const anchoring = () => document.documentElement.style.getPropertyValue("overflow-anchor");
+
+    /* A tap on Mark done is refused with a 409; the re-read waits for the test. */
+    async function refusedByTap() {
+      let reread: { resolve: (value: FollowUpList) => void; reject: (reason: unknown) => void } = {
+        resolve: () => undefined,
+        reject: () => undefined,
+      };
+      let refused = false;
+      apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
+        if (path.startsWith("/sessions?")) return Promise.resolve(page([]));
+        if (init?.method !== undefined) {
+          refused = true;
+          return Promise.reject(
+            new ApiRequestError(409, { error: { code: "conflict", message: "raw" } }),
+          );
+        }
+        if (!refused) return Promise.resolve(page(three));
+        return new Promise((resolve, reject) => {
+          reread = { resolve, reject };
+        });
+      });
+      render(<FollowUpsScreen />);
+      const marks = await screen.findAllByRole("button", { name: "Mark done" });
+      fireEvent.click(at(marks, 1));
+      await waitFor(() => {
+        expect(anchoring()).toBe("none");
+      });
+      return reread;
+    }
+
+    it("gives anchoring back, and draws no sentence, when the re-read kept the note", async () => {
+      const reread = await refusedByTap();
+      reread.resolve(page(three));
+      await waitFor(() => {
+        expect(anchoring()).toBe("");
+      });
+      expect(screen.queryByRole("status")).toBeNull();
+      expect(screen.getByText("Note 2")).toBeInTheDocument();
+    });
+
+    it("gives anchoring back when the re-read fails", async () => {
+      const reread = await refusedByTap();
+      reread.reject(new TypeError("Failed to fetch"));
+      await waitFor(() => {
+        expect(anchoring()).toBe("");
+      });
+    });
+  });
+
+  it("is not stolen from by a Show more that an earlier press left out, as it lands", async () => {
+    const full = Array.from({ length: 20 }, (_, index) => note(String(index + 1)));
+    let more: (value: FollowUpList) => void = () => undefined;
+    let changed = false;
+    apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
+      if (path.startsWith("/sessions?")) return Promise.resolve(page([]));
+      if (init?.method !== undefined) {
+        changed = true;
+        return Promise.resolve({});
+      }
+      if (path.includes("offset=20")) {
+        return new Promise((resolve) => {
+          more = resolve;
+        });
+      }
+      return Promise.resolve(
+        page(changed ? full.filter((one) => one.id !== "2") : full, changed ? 20 : 21),
+      );
+    });
+    useActiveSession.mockReturnValue({
+      ...FOLLOW_UP,
+      picks: full.map((one) => ({
+        householdId: one.householdId,
+        addedAt: "2025-12-31T00:00:00.000Z",
+      })),
+    });
+    const user = userEvent.setup();
+    render(<FollowUpsScreen />);
+    const showMore = await screen.findByRole("button", { name: "Show more" });
+    await pressByKey(user, showMore);
+    await focusDropped();
+    // A tap on another row's Mark done while that page is out.
+    const marks = await screen.findAllByRole("button", { name: "Mark done" });
+    fireEvent.click(at(marks, 1));
+    await screen.findByRole("status");
+
+    act(() => {
+      more(page([note("21")], 21, 20));
+    });
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Show more" })).toBeEnabled();
+    });
+    expect(screen.getByRole("button", { name: "Show more" })).not.toHaveFocus();
+    expect(document.body).toHaveFocus();
   });
 
   it("Withdraw, after the sheet gives focus back to it, ends on Withdrawn. in the note's place", async () => {

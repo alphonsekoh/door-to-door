@@ -104,26 +104,33 @@ export function ErasureRequests() {
   const reads = useRef(0);
 
   /* The ids it drew, or null when nothing was drawn from this read. */
-  const load = useCallback(async (which: Tab): Promise<readonly string[] | null> => {
-    reads.current += 1;
-    const read = reads.current;
-    try {
-      const list = await apiFetch<ErasureRequestList>(
-        `/erasure-requests?status=${which}&limit=${String(PAGE_SIZE)}`,
-      );
-      if (read !== reads.current) return null;
-      setState({ status: "ready", list });
-      return list.data.map((request) => request.id);
-    } catch (error) {
-      if (read === reads.current) {
-        setState({
-          status: "error",
-          message: failureLine(error, "Could not load the requests."),
-        });
+  const { landed, failed } = left;
+  const load = useCallback(
+    async (which: Tab): Promise<readonly string[] | null> => {
+      reads.current += 1;
+      const read = reads.current;
+      try {
+        const list = await apiFetch<ErasureRequestList>(
+          `/erasure-requests?status=${which}&limit=${String(PAGE_SIZE)}`,
+        );
+        if (read !== reads.current) return null;
+        setState({ status: "ready", list });
+        const ids = list.data.map((request) => request.id);
+        landed(which, ids);
+        return ids;
+      } catch (error) {
+        if (read === reads.current) {
+          failed();
+          setState({
+            status: "error",
+            message: failureLine(error, "Could not load the requests."),
+          });
+        }
+        return null;
       }
-      return null;
-    }
-  }, []);
+    },
+    [landed, failed],
+  );
 
   useEffect(() => {
     const timer = setTimeout(() => void load(tab), 0);
@@ -157,8 +164,9 @@ export function ErasureRequests() {
         /* Said in its place when the row goes; kept in the row, as an alert,
            only when it stays, so a row that goes shows no flash of danger. */
         if (drawn?.includes(request.id) === true) {
-          left.clear();
           setFailure({ at: request.id, message });
+          /* The confirm has closed on a disabled Erase; this is the outcome. */
+          giveBack();
         }
       } else {
         setFailure({ at: request.id, message });

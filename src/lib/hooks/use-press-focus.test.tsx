@@ -383,6 +383,56 @@ describe("usePressFocus", () => {
       scrolled.mockRestore();
     });
 
+    it("scrolls nothing for such a press once the page or a panel has moved since it (#155)", async () => {
+      const scrolled = vi
+        .spyOn(Element.prototype, "scrollIntoView")
+        .mockImplementation(() => undefined);
+      const body = document.createElement("div");
+      body.setAttribute("data-sheet-body", "");
+      document.body.append(body);
+      try {
+        for (const moveOn of [
+          () => {
+            Object.defineProperty(window, "scrollY", { value: 300, configurable: true });
+          },
+          () => {
+            body.scrollTop = 40;
+          },
+        ]) {
+          const again = held();
+          const { unmount } = render(<Attempt attempt={again.attempt} leaves />);
+          const accept = await acceptedAfterADrop(() => {
+            fireEvent.click(go());
+          }, again.answer);
+          moveOn();
+          await accept();
+          expect(scrolled).not.toHaveBeenCalled();
+          unmount();
+          Object.defineProperty(window, "scrollY", { value: 0, configurable: true });
+          body.scrollTop = 0;
+        }
+      } finally {
+        body.remove();
+        scrolled.mockRestore();
+      }
+    });
+
+    it("still scrolls for such a press when the page moved by no more than a pixel or two", async () => {
+      const scrolled = vi
+        .spyOn(Element.prototype, "scrollIntoView")
+        .mockImplementation(() => undefined);
+      const { attempt, answer } = held();
+      render(<Attempt attempt={attempt} leaves />);
+      const accept = await acceptedAfterADrop(() => {
+        fireEvent.click(go());
+      }, answer);
+      Object.defineProperty(window, "scrollY", { value: 2, configurable: true });
+      await accept();
+      expect(scrolled).toHaveBeenCalledTimes(1);
+      Object.defineProperty(window, "scrollY", { value: 0, configurable: true });
+      scrolled.mockRestore();
+    });
+
     it("gives nothing back for a press that was forgotten", async () => {
       const { attempt, answer } = held();
       const user = userEvent.setup();

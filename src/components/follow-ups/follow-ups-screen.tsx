@@ -98,7 +98,7 @@ export function FollowUpsScreen() {
   /* Show more is disabled while it reads, and gets focus back as it is enabled;
      on the last page it is replaced by an end line, which takes focus but
      does not scroll, as the rows just read sit above it (D-300-8). */
-  const { notePress, giveBack } = usePressFocus();
+  const { notePress, forget, giveBack } = usePressFocus();
   const endLine = useRef<HTMLParagraphElement>(null);
   /* A note that leaves after a change made from it is replaced by a sentence. */
   const rows = useLeftRow();
@@ -106,6 +106,7 @@ export function FollowUpsScreen() {
   /* Switching views quickly must not let an older answer land last. */
   const generation = useRef(0);
 
+  const { landed, failed } = rows;
   const load = useCallback(
     async (offset: number) => {
       /* Before the wait for the viewer, or the view left behind answers into
@@ -126,11 +127,18 @@ export function FollowUpsScreen() {
               : [...current.notes, ...page.data],
           total: page.pagination.total,
         }));
+        landed(
+          `follow-ups:${view}`,
+          page.data.map((note) => note.id),
+        );
       } catch {
-        if (mine === generation.current) setState({ status: "error" });
+        if (mine === generation.current) {
+          failed();
+          setState({ status: "error" });
+        }
       }
     },
-    [query],
+    [query, view, landed, failed],
   );
 
   /* A view reached through the address, Back or Forward as well as a tap,
@@ -159,6 +167,8 @@ export function FollowUpsScreen() {
     notes.map((note) => note.id),
   );
   const leaves = (note: FollowUp, at: number) => (words: string, tone?: "info") => {
+    /* A Show more still out would give focus back as it lands, over the sentence. */
+    forget();
     rows.leave({ list, id: note.id, at }, words, tone);
   };
 

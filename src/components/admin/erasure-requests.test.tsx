@@ -324,6 +324,10 @@ describe("Erasure requests (#279)", () => {
         "You cannot erase your own account.",
       );
       expect(screen.queryByRole("status")).toBeNull();
+      // The confirm closed on a disabled Erase…: focus is given back once it is enabled.
+      await waitFor(() => {
+        expect(screen.getByRole("button", { name: "Erase Blk 123 #05-123" })).toHaveFocus();
+      });
     });
 
     it("says to try again for a failure that is not a refusal, without reading again", async () => {
