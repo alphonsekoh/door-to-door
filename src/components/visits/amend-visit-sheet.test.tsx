@@ -347,7 +347,6 @@ describe("AmendVisitSheet", () => {
     await user.click(button);
     await screen.findByRole("button", { name: "Saving…" });
     await focusDropped();
-    expect(document.body).toHaveFocus();
 
     const focusAtScroll: (Element | null)[] = [];
     const scrolled = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {

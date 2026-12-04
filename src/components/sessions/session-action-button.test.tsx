@@ -425,7 +425,6 @@ describe("SessionActionButton", () => {
         await user.click(button);
         await screen.findByRole("button", { name: "Working…" });
         await focusDropped();
-        expect(document.body).toHaveFocus();
 
         refuse(new TypeError("Failed to fetch"));
         const alert = await screen.findByRole("alert");
@@ -490,7 +489,6 @@ describe("SessionActionButton", () => {
       await user.click(within(dialog).getByRole("button", { name: "End session" }));
       await within(dialog).findByRole("button", { name: "Working…" });
       await focusDropped();
-      expect(document.body).toHaveFocus();
 
       refuse(new TypeError("Failed to fetch"));
       await screen.findByRole("alert");

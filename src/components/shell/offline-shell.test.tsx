@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type * as ApiClientModule from "@/lib/api-client";
 import { OfflineShell, PROBE_INTERVAL_MS } from "@/components/shell/offline-shell";
+import { nextFrame } from "../../../test/next-frame";
 import { SyncProvider } from "@/components/sync/sync-provider";
 import type {
   ActiveSession,
@@ -179,6 +180,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   shellState.leave();
 });
@@ -546,7 +548,7 @@ describe("the reconnect row", () => {
   });
 
   it("asks again on focus, on coming back into view, and every 30 s, one at a time", async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
     let settle: (answer: SignedIn) => void = () => undefined;
     const { probe } = mount({
       load: () => Promise.resolve(null),
@@ -596,7 +598,6 @@ describe("the reconnect row", () => {
     });
     expect(screen.queryByRole("button", { name: "Continue" })).not.toBeInTheDocument();
     expect(reconnectRow()).toHaveTextContent("Offline. Records save on this phone.");
-    vi.useRealTimers();
   });
 
   it("stops offering Continue the moment the signal drops, and ignores an answer from before", async () => {
@@ -1327,5 +1328,20 @@ describe("OfflineShell, at the address it was going to", () => {
     mount();
     await continueAsAlice();
     expect(screen.getByRole("list", { name: "Blocks saved on this phone" })).toBeInTheDocument();
+  });
+});
+
+/* Last in the file on purpose: a fake clock left running by an earlier test
+   leaves jsdom no animation frames (D-208-6, R-214). */
+describe("the clock the tests above faked", () => {
+  it("leaves later tests their frames and the focus fixup", async () => {
+    const { unmount } = render(<button type="button">Probe</button>);
+    const probe = screen.getByRole("button", { name: "Probe" });
+    await nextFrame();
+    probe.focus();
+    probe.setAttribute("disabled", "");
+    await nextFrame();
+    expect(document.body).toHaveFocus();
+    unmount();
   });
 });

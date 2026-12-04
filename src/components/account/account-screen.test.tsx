@@ -452,7 +452,6 @@ describe("AccountScreen: signing out", () => {
       await user.click(button);
       await screen.findByRole("button", { name: "Signing out…" });
       await focusDropped();
-      expect(document.body).toHaveFocus();
 
       refuse(new Error("offline"));
       const alert = await screen.findByRole("alert");
@@ -471,7 +470,6 @@ describe("AccountScreen: signing out", () => {
       await user.click(within(dialog).getByRole("button", { name: "Sign out anyway" }));
       await within(dialog).findByRole("button", { name: "Working…" });
       await focusDropped();
-      expect(document.body).toHaveFocus();
 
       refuse(new Error("offline"));
       await screen.findByRole("alert");

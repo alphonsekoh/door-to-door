@@ -278,7 +278,6 @@ describe("SignInForm", () => {
         // Disabled while the attempt is out, Sign in loses focus to the page.
         await screen.findByRole("button", { name: "Signing in…" });
         await focusDropped();
-        expect(document.body).toHaveFocus();
 
         refuse(failed);
         const alert = await screen.findByRole("alert");
@@ -729,7 +728,6 @@ describe("SignInForm with Google (#14)", () => {
     await screen.findByRole("button", { name: "Opening Google…" });
     await focusDropped();
     expect(signIn).toHaveBeenCalledOnce();
-    expect(document.body).toHaveFocus();
 
     fail(new Error("Failed to fetch"));
     await screen.findByRole("alert");

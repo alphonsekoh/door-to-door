@@ -427,7 +427,6 @@ describe("MemberList", () => {
           await user.click(button);
           expect(button).toBeDisabled();
           await focusDropped();
-          expect(document.body).toHaveFocus();
 
           refuse(new TypeError("Failed to fetch"));
           const alert = await within(row("Ben")).findByRole("alert");
@@ -486,7 +485,6 @@ describe("MemberList", () => {
       await user.click(within(dialog).getByRole("button", { name: "Deactivate" }));
       await within(dialog).findByRole("button", { name: "Working…" });
       await focusDropped();
-      expect(document.body).toHaveFocus();
 
       refuse(new TypeError("Failed to fetch"));
       await within(row("Alice")).findByRole("alert");

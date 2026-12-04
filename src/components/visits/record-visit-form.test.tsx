@@ -1792,7 +1792,6 @@ describe("validation and failure", () => {
     await user.click(save);
     await screen.findByRole("button", { name: "Saving…" });
     await focusDropped();
-    expect(document.body).toHaveFocus();
 
     refuse(new TypeError("Failed to fetch"));
     const alert = await screen.findByRole("alert");
@@ -2482,7 +2481,6 @@ describe("saving into the offline queue", () => {
     await user.click(save);
     await screen.findByRole("button", { name: "Saving…" });
     await focusDropped();
-    expect(document.body).toHaveFocus();
 
     answer({ kind: "unknown" });
     expect(await screen.findByRole("alert")).toHaveTextContent(

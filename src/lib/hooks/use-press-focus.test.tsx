@@ -4,7 +4,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import { nextFrame } from "../../../test/next-frame";
-import { focusDropped } from "../../../test/focus-dropped";
+import { focusDropped, pressByKey } from "../../../test/focus-dropped";
 
 type Answer = (accepted: boolean) => void;
 
@@ -116,8 +116,7 @@ afterEach(() => {
   focused.mockRestore();
 });
 
-/* A press that focused Go is held until focus has left it, as a browser's does.
-   One that focused a field or a panel has no drop to wait for, only a frame. */
+/* Focus still on Go waits for it to drop; anywhere else, a frame. */
 async function frameOrDrop() {
   if (document.activeElement === go()) await focusDropped();
   else await nextFrame();
@@ -588,7 +587,7 @@ describe("usePressFocus", () => {
       const user = userEvent.setup();
       render(<Attempt attempt={attempt} />);
 
-      const refuse = await refusedAfterADrop(() => user.click(go()), answer);
+      const refuse = await refusedAfterADrop(() => pressByKey(user, go()), answer);
       fireEvent.click(screen.getByRole("button", { name: "Forget" }));
       focused.mockClear();
       await refuse();
