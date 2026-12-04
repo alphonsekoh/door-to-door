@@ -541,3 +541,64 @@ describe("a follow-up session", () => {
     expect(screen.queryByText(/revisits/)).toBeNull();
   });
 });
+
+describe("a read that fails after the session was shown (#301)", () => {
+  it("says nothing when a poll fails, keeps the blocks and does not rewrite the offline copy", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+    apiFetch.mockResolvedValueOnce(session([block("123")]));
+    render(<ActiveSessionScreen />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(noteOuting).toHaveBeenCalledTimes(1);
+    const card = screen.getByText("Blk 123");
+
+    apiFetch.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+
+    expect(apiFetch).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("Blk 123")).toBe(card);
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(noteOuting).toHaveBeenCalledTimes(1);
+  });
+
+  it("says a failed Refresh under it, with no Try again, and gives focus back to Refresh", async () => {
+    const user = userEvent.setup();
+    apiFetch.mockResolvedValueOnce(session([block("123")]));
+    render(<ActiveSessionScreen />);
+    await screen.findByText("Blk 123");
+    let fail: (reason: unknown) => void = () => undefined;
+    apiFetch.mockReturnValueOnce(
+      new Promise((_, reject) => {
+        fail = reject;
+      }),
+    );
+    const button = screen.getByRole("button", { name: "Refresh" });
+    await pressByKey(user, button);
+    await focusDropped();
+
+    await act(async () => {
+      fail(new TypeError("Failed to fetch"));
+      await Promise.resolve();
+    });
+
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Could not load the session. What is shown may be out of date.",
+    );
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(screen.getByText("Blk 123")).toBeInTheDocument();
+    expect(button).toBeEnabled();
+    expect(button).toHaveFocus();
+    // A failure says nothing about the session, so the copy keeps what it had.
+    expect(noteOuting).toHaveBeenCalledTimes(1);
+
+    // Refresh is the retry.
+    apiFetch.mockResolvedValueOnce(session([block("123"), block("127")]));
+    await user.click(button);
+    expect(await screen.findByText("Blk 127")).toBeInTheDocument();
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+});

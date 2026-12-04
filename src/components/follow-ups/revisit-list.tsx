@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { OverdueBadge } from "@/components/follow-ups/follow-up-item";
+import { ListNote } from "@/components/ui/list-note";
 import { RevisitPill } from "@/components/follow-ups/revisit-pill";
 import { useLocalCopyWriter } from "@/components/sync/local-copy-writer";
 import { useThreadCache } from "@/components/sync/thread-cache";
@@ -17,10 +18,10 @@ import { formatDay } from "@/lib/history/dates";
 import { useFailureInView } from "@/lib/hooks/use-failure-in-view";
 import { useOnline } from "@/lib/hooks/use-online";
 import { usePressFocus } from "@/lib/hooks/use-press-focus";
+import { answered, failed, type Held, type Read } from "@/lib/lists/held";
 import { useRole } from "@/lib/hooks/use-role";
 
-type State =
-  { status: "loading" } | { status: "ready"; entries: RevisitEntry[] } | { status: "error" };
+const FAILED = "Could not load the follow-up list. Check your signal.";
 
 /*
  * A follow-up session's households, grouped by block, which drive the
@@ -39,7 +40,7 @@ export function RevisitList({
   tick: number;
   isAdmin: boolean;
 }) {
-  const [state, setState] = useState<State>({ status: "loading" });
+  const [state, setState] = useState<Held<RevisitEntry[]>>({ status: "loading" });
   const { noteRevisits } = useLocalCopyWriter();
   const sessionId = active.session.id;
   /* A poll and a Refresh can overlap; only the newest answer may land. */
@@ -51,28 +52,32 @@ export function RevisitList({
     latest.current = active;
   }, [active]);
 
-  const load = useCallback(async () => {
-    const mine = ++generation.current;
-    try {
-      const list = await apiFetch<List>(`/sessions/${sessionId}/revisits`);
-      if (mine !== generation.current) return;
-      setState({ status: "ready", entries: list.data });
-      noteRevisits(latest.current, list.data);
-    } catch {
-      if (mine === generation.current) setState({ status: "error" });
-    }
-  }, [sessionId, noteRevisits]);
+  const load = useCallback(
+    async (read: Read) => {
+      const mine = ++generation.current;
+      try {
+        const list = await apiFetch<List>(`/sessions/${sessionId}/revisits`);
+        if (mine !== generation.current) return;
+        setState((previous) => answered(previous, list.data, read));
+        noteRevisits(latest.current, list.data);
+      } catch {
+        if (mine === generation.current) setState((previous) => failed(previous, read, FAILED));
+      }
+    },
+    [sessionId, noteRevisits],
+  );
 
   /* Each read of the list fills the phone's threads of its units, so they
      open at once in the field, offline too. */
   useThreadCache({
     outingId: sessionId,
-    revisits: state.status === "ready" ? state.entries : null,
+    revisits: state.status === "ready" ? state.data : null,
     preload: true,
   });
 
   useEffect(() => {
-    const timer = setTimeout(() => void load(), 0);
+    /* The screen's own poll and Refresh: a failure says nothing here (D-301-3). */
+    const timer = setTimeout(() => void load("poll"), 0);
     return () => {
       clearTimeout(timer);
     };
@@ -84,27 +89,29 @@ export function RevisitList({
         <h2 id="revisits-heading" className="text-title font-semibold">
           Households to revisit
         </h2>
-        {state.status === "ready" && state.entries.length > 0 ? (
-          <p className="text-caption text-foreground-muted tabular-nums">
-            {progress(state.entries)}
-          </p>
+        {state.status === "ready" && state.data.length > 0 ? (
+          <p className="text-caption text-foreground-muted tabular-nums">{progress(state.data)}</p>
         ) : null}
       </div>
+
+      {state.status === "ready" ? (
+        <ListNote note={state.note} onRetry={() => load("retry")} />
+      ) : null}
 
       {state.status === "loading" ? (
         <p className="text-body text-foreground-muted">Loading the list…</p>
       ) : state.status === "error" ? (
         <div role="alert" className="rounded-xl border border-border bg-surface-muted p-4">
-          <p className="text-body">Could not load the follow-up list. Check your signal.</p>
+          <p className="text-body">{state.message}</p>
           <button
             type="button"
-            onClick={() => void load()}
+            onClick={() => void load("first")}
             className="mt-3 min-h-11 btn-primary rounded-lg px-4 text-body font-medium"
           >
             Try again
           </button>
         </div>
-      ) : state.entries.length === 0 ? (
+      ) : state.data.length === 0 ? (
         <div className="rounded-xl border border-dashed border-border bg-surface-muted p-5">
           <p className="text-body font-medium">No households on the list yet.</p>
           {/* Being on the follow-up list is not enough: an admin adds a
@@ -123,7 +130,7 @@ export function RevisitList({
           )}
         </div>
       ) : (
-        groupByBlock(state.entries).map((group) => (
+        groupByBlock(state.data).map((group) => (
           <div key={group.block.id} className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-x-3">
               <p className="min-w-0 flex-[1_1_12ch] text-body font-semibold">
@@ -143,7 +150,7 @@ export function RevisitList({
                   key={entry.household.id}
                   entry={entry}
                   active={active}
-                  onChanged={() => void load()}
+                  onChanged={() => void load("reload")}
                 />
               ))}
             </ul>

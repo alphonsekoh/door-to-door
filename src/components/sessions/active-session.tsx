@@ -6,6 +6,7 @@ import { RevisitList } from "@/components/follow-ups/revisit-list";
 import { KindBadge } from "@/components/sessions/kind-badge";
 import { useLocalCopyWriter } from "@/components/sync/local-copy-writer";
 import { OutingTeam } from "@/components/teams/outing-team";
+import { ListNote } from "@/components/ui/list-note";
 import { HintCard } from "@/components/ui/hint-card";
 import { PageHeader } from "@/components/ui/page-header";
 import { WholeWords } from "@/components/ui/unit-number";
@@ -13,6 +14,7 @@ import type { ActiveSession } from "@/generated/types.gen";
 import { ApiRequestError, apiFetch } from "@/lib/api-client";
 import { failureLine } from "@/lib/failure-line";
 import { usePressFocus } from "@/lib/hooks/use-press-focus";
+import { answered, failed, type Held, type Read } from "@/lib/lists/held";
 import { useRole } from "@/lib/hooks/use-role";
 import { knownSessionKind } from "@/lib/session/known-kind";
 
@@ -20,11 +22,8 @@ import { knownSessionKind } from "@/lib/session/known-kind";
  * mid-session appears without anyone being told to refresh. */
 const POLL_INTERVAL_MS = 30_000;
 
-type State =
-  | { status: "loading" }
-  | { status: "none" }
-  | { status: "ready"; data: ActiveSession }
-  | { status: "error"; message: string };
+/* Null data is a session that is not running: an ordinary state, not a failure. */
+type State = Held<ActiveSession | null>;
 
 export function ActiveSessionScreen() {
   const [state, setState] = useState<State>({ status: "loading" });
@@ -40,23 +39,21 @@ export function ActiveSessionScreen() {
   const { notePress, giveBack } = usePressFocus();
 
   const load = useCallback(
-    async (isRefresh = false) => {
-      if (isRefresh) setRefreshing(true);
+    async (read: Extract<Read, "first" | "poll" | "reload">) => {
+      if (read !== "first") setRefreshing(true);
       try {
         const data = await apiFetch<ActiveSession>("/sessions/active");
-        setState({ status: "ready", data });
+        setState((previous) => answered(previous, data, read));
         setTick((current) => current + 1);
         knownSessionKind.note(data.session.kind);
       } catch (error) {
-        // No active session is an ordinary state, not a failure.
         if (error instanceof ApiRequestError && error.status === 404) {
-          setState({ status: "none" });
+          setState((previous) => answered(previous, null, read));
           knownSessionKind.note(null);
         } else {
-          setState({
-            status: "error",
-            message: failureLine(error, "Could not load the session."),
-          });
+          setState((previous) =>
+            failed(previous, read, failureLine(error, "Could not load the session.")),
+          );
         }
       } finally {
         setRefreshing(false);
@@ -71,7 +68,7 @@ export function ActiveSessionScreen() {
      * Deferred rather than called inline: load() sets state, and React warns
      * that doing so synchronously inside an effect triggers a cascading render.
      */
-    const initial = setTimeout(() => void load(), 0);
+    const initial = setTimeout(() => void load("first"), 0);
     /* Nobody sees a hidden tab, so its poll asks nothing (#252). One missed
        while hidden is made up the moment the tab is seen again. */
     let missed = false;
@@ -80,12 +77,12 @@ export function ActiveSessionScreen() {
         missed = true;
         return;
       }
-      void load(true);
+      void load("poll");
     }, POLL_INTERVAL_MS);
     const onVisible = () => {
       if (document.visibilityState !== "visible" || !missed) return;
       missed = false;
-      void load(true);
+      void load("poll");
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => {
@@ -96,11 +93,12 @@ export function ActiveSessionScreen() {
   }, [load]);
 
   /* Each answer goes into the offline copy; a failure says nothing about
-     the session, so it changes nothing there. */
+     the session, so it changes nothing there: keyed on the data, a note
+     added to the state leaves it alone (D-301-9). */
+  const answer = state.status === "ready" ? state.data : undefined;
   useEffect(() => {
-    if (state.status === "ready") noteOuting(state.data);
-    else if (state.status === "none") noteOuting(null);
-  }, [state, noteOuting]);
+    if (answer !== undefined) noteOuting(answer);
+  }, [answer, noteOuting]);
 
   /* The instruction depends on the kind of session, so it is said only
      once the session is known. */
@@ -108,7 +106,7 @@ export function ActiveSessionScreen() {
     <PageHeader
       title="Active session"
       subtitle={
-        state.status !== "ready"
+        state.status !== "ready" || state.data === null
           ? undefined
           : state.data.session.kind === "follow_up"
             ? "Tap a household to record your visit."
@@ -128,7 +126,7 @@ export function ActiveSessionScreen() {
           load={load}
           onRefresh={() => {
             notePress();
-            void load(true);
+            void load("reload");
           }}
           refreshing={refreshing}
           tick={tick}
@@ -146,7 +144,7 @@ function SessionBody({
   tick,
 }: {
   state: Exclude<State, { status: "loading" }>;
-  load: (isRefresh?: boolean) => Promise<void>;
+  load: (read: "first") => Promise<void>;
   onRefresh: () => void;
   refreshing: boolean;
   tick: number;
@@ -159,7 +157,7 @@ function SessionBody({
         <p className="text-body">{state.message}</p>
         <button
           type="button"
-          onClick={() => void load()}
+          onClick={() => void load("first")}
           className="mt-3 min-h-11 btn-primary rounded-lg px-4 text-body font-medium"
         >
           Try again
@@ -168,7 +166,7 @@ function SessionBody({
     );
   }
 
-  if (state.status === "none") {
+  if (state.data === null) {
     return (
       <div className="rounded-xl border border-dashed border-border bg-surface-muted p-5">
         <p className="text-body font-medium">No session is running.</p>
@@ -180,6 +178,7 @@ function SessionBody({
   }
 
   const { session, blocks } = state.data;
+  const { note } = state;
   const followUp = session.kind === "follow_up";
 
   return (
@@ -199,6 +198,9 @@ function SessionBody({
           {refreshing ? "Refreshing…" : "Refresh"}
         </button>
       </div>
+
+      {/* No Try again: Refresh above is the retry. */}
+      <ListNote note={note} />
 
       {followUp ? (
         <>

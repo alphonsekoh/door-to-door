@@ -916,3 +916,59 @@ describe("a follow-up session", () => {
     expect(screen.getByRole("button", { name: "Add blocks" })).toBeInTheDocument();
   });
 });
+
+describe("a read that fails after the page was shown (#301)", () => {
+  it("keeps the open sheet and what is ticked in it, and says nothing, when a poll fails", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      apiFetch.mockImplementation((path: string) => {
+        if (path === "/blocks?limit=50") {
+          return Promise.resolve({
+            data: [{ id: "b1", name: "123", street: "Test Ave", postalCode: null, createdAt: AT }],
+            pagination: { limit: 50, offset: 0, total: 1, hasMore: false },
+          });
+        }
+        return Promise.resolve(path.endsWith("/blocks") ? [] : session("active"));
+      });
+      render(<SessionDetail sessionId="s1" />);
+      await user.click(await screen.findByRole("button", { name: "Add blocks" }));
+      await user.click(await screen.findByRole("button", { name: /Blk 123/ }));
+      expect(screen.getByRole("button", { name: "Attach 1 block" })).toBeInTheDocument();
+
+      apiFetch.mockRejectedValue(new TypeError("Failed to fetch"));
+      await poll();
+
+      expect(screen.getByRole("dialog", { name: "Add blocks" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Attach 1 block" })).toBeInTheDocument();
+      expect(screen.queryByRole("status")).toBeNull();
+      expect(screen.queryByRole("alert")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the page when the re-read after a change fails, with Try again", async () => {
+    const user = userEvent.setup();
+    serve("ended", [sessionBlock("b1", "123")]);
+    render(<SessionDetail sessionId="s1" />);
+    await screen.findByRole("button", { name: "Reopen session" });
+    apiFetch.mockImplementation((path: string, init?: { method?: string }) =>
+      init?.method === "POST"
+        ? Promise.resolve(session("active"))
+        : Promise.reject(new TypeError("Failed to fetch")),
+    );
+    await user.click(screen.getByRole("button", { name: "Reopen session" }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Could not load this session. What is shown may be out of date.",
+    );
+    expect(screen.getByText("Blk 123")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    serve("active", [sessionBlock("b1", "123"), sessionBlock("b2", "125")]);
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Blk 125")).toBeInTheDocument();
+    expect(screen.getByText("Loaded.")).toBeInTheDocument();
+  });
+});

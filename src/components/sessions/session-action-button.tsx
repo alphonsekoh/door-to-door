@@ -114,8 +114,7 @@ export function SessionActionButton({
          says how to clear it - keep it rather than a generic apology. */
       setFailure(failureLine(error, "Could not do that."));
       /* Only a 409 says the session may have moved. After a network failure
-         the re-read would most likely fail too, swapping the screen for its
-         load error. */
+         the re-read would most likely fail too, and say so for nothing. */
       const stale = error instanceof ApiRequestError && error.status === 409;
       setAwaitsRead(stale);
       setConfirming(false);

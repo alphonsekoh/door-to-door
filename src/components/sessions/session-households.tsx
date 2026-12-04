@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { HouseholdPicker } from "@/components/sessions/household-picker";
 import { LeftLine, withLeftLine } from "@/components/ui/left-line";
+import { ListNote } from "@/components/ui/list-note";
 import { ConfirmDialog, Sheet, SheetActions, SheetPresence } from "@/components/ui/sheet";
 import { UnitNumber } from "@/components/ui/unit-number";
 import type {
@@ -28,11 +29,11 @@ import {
   stateLabel,
 } from "@/lib/follow-ups/session-households";
 import { useLeftRow } from "@/lib/hooks/use-left-row";
+import { answered, failed as failedRead, type Held, type Read } from "@/lib/lists/held";
 import { leftRowAttr } from "@/lib/lists/left-row";
 import { usePressFocus } from "@/lib/hooks/use-press-focus";
 
-type State =
-  { status: "loading" } | { status: "ready"; entries: SessionHousehold[] } | { status: "error" };
+const FAILED = "Could not load this session's households.";
 
 /*
  * What a follow-up session goes back to: the households its admin picked,
@@ -58,7 +59,7 @@ export function SessionHouseholds({
   /* How many are on members' list, after each read: Start waits on it. */
   onCounted: (onList: number) => void;
 }) {
-  const [state, setState] = useState<State>({ status: "loading" });
+  const [state, setState] = useState<Held<SessionHousehold[]>>({ status: "loading" });
   const [adding, setAdding] = useState(false);
   /* With where the row was: among its block's, or among the blocks if it was
      the block's last (D-300-4). */
@@ -79,24 +80,30 @@ export function SessionHouseholds({
   const sessionId = session.id;
   const ended = session.status === "ended";
 
-  const { failed } = left;
-  const load = useCallback(async () => {
-    const mine = ++generation.current;
-    try {
-      const list = await apiFetch<SessionHouseholdList>(`/sessions/${sessionId}/households`);
-      if (mine !== generation.current) return;
-      setState({ status: "ready", entries: list.data });
-      onCounted(list.data.filter((entry) => entry.onList).length);
-    } catch {
-      if (mine === generation.current) {
-        failed();
-        setState({ status: "error" });
+  const { failed, giveBack: giveBackLeft } = left;
+  const load = useCallback(
+    async (read: Read) => {
+      const mine = ++generation.current;
+      try {
+        const list = await apiFetch<SessionHouseholdList>(`/sessions/${sessionId}/households`);
+        if (mine !== generation.current) return;
+        setState((previous) => answered(previous, list.data, read));
+        onCounted(list.data.filter((entry) => entry.onList).length);
+      } catch {
+        if (mine === generation.current) {
+          failed();
+          setState((previous) => failedRead(previous, read, FAILED));
+          // The row's Remove, dropped to the page while it read.
+          if (read === "reload") giveBackLeft();
+        }
       }
-    }
-  }, [sessionId, onCounted, failed]);
+    },
+    [sessionId, onCounted, failed, giveBackLeft],
+  );
 
   useEffect(() => {
-    const timer = setTimeout(() => void load(), 0);
+    /* The screen's own poll: a failure says nothing here (D-301-3). */
+    const timer = setTimeout(() => void load("poll"), 0);
     return () => {
       clearTimeout(timer);
     };
@@ -122,10 +129,10 @@ export function SessionHouseholds({
       setRemoving(null);
       setBusy(false);
     }
-    await Promise.all([load(), onChanged()]);
+    await Promise.all([load("reload"), onChanged()]);
   }
 
-  const entries = state.status === "ready" ? state.entries : [];
+  const entries = state.status === "ready" ? state.data : [];
   const seen = state.status === "ready" ? membersSee(entries, session.status) : null;
   const groups = groupByBlock(entries);
   const goneBlock = left.placed(
@@ -163,6 +170,10 @@ export function SessionHouseholds({
       ) : null}
       {seen === null ? null : <p className="text-caption text-foreground-muted">{seen}</p>}
 
+      {state.status === "ready" ? (
+        <ListNote note={state.note} onRetry={() => load("retry")} />
+      ) : null}
+
       {notice === null ? null : (
         <p role="status" className="text-body text-foreground-muted">
           {notice}
@@ -178,10 +189,10 @@ export function SessionHouseholds({
         <p className="text-body text-foreground-muted">Loading the households…</p>
       ) : state.status === "error" ? (
         <div role="alert" className="rounded-xl border border-border bg-surface-muted p-4">
-          <p className="text-body">Could not load this session&apos;s households.</p>
+          <p className="text-body">{state.message}</p>
           <button
             type="button"
-            onClick={() => void load()}
+            onClick={() => void load("first")}
             className="mt-3 min-h-11 btn-primary rounded-lg px-4 text-body font-medium"
           >
             Try again
@@ -254,7 +265,7 @@ export function SessionHouseholds({
             onAdded={async (message) => {
               setAdding(false);
               setNotice(message);
-              await Promise.all([load(), onChanged()]);
+              await Promise.all([load("reload"), onChanged()]);
             }}
           />
         ) : null}
