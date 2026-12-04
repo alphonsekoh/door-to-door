@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ErasureRequests } from "@/components/admin/erasure-requests";
@@ -240,6 +240,9 @@ describe("Erasure requests (#279)", () => {
       // with it: the words are said in its place (D-300-11).
       const line = await screen.findByRole("status");
       expect(line).toHaveTextContent("That request has already been carried out.");
+      await waitFor(() => {
+        expect(line).toHaveFocus();
+      });
       expect(screen.queryByRole("alert")).toBeNull();
       // Read again: the list call after the refused POST.
       await waitFor(() => {
@@ -273,6 +276,54 @@ describe("Erasure requests (#279)", () => {
       await waitFor(() => {
         expect(screen.getByRole("button", { name: "Erase Blk 123 #05-123" })).toHaveFocus();
       });
+    });
+
+    /* A 409 whose re-read the test holds, then answers with the request kept or gone. */
+    async function refusedWithHeldReread() {
+      const user = userEvent.setup();
+      serve(list([unit("r1", "#05-123")]));
+      render(<ErasureRequests />);
+      await user.click(await screen.findByRole("button", { name: "Erase Blk 123 #05-123" }));
+      let reread: (value: ErasureRequestList) => void = () => undefined;
+      apiFetch.mockImplementation((_path: string, init?: RequestInit) =>
+        init?.method === "POST"
+          ? Promise.reject(
+              new ApiRequestError(409, {
+                error: { code: "conflict", message: "You cannot erase your own account." },
+              }),
+            )
+          : new Promise((resolve) => {
+              reread = resolve;
+            }),
+      );
+      await user.click(screen.getByRole("button", { name: "Erase" }));
+      await waitFor(() => {
+        expect(apiFetch).toHaveBeenCalledTimes(3);
+      });
+      return (answer: ErasureRequestList) => {
+        act(() => {
+          reread(answer);
+        });
+      };
+    }
+
+    it("shows no alert for a 409 while its re-read is out, so a row that goes does not flash one", async () => {
+      const answer = await refusedWithHeldReread();
+      expect(screen.queryByRole("alert")).toBeNull();
+      answer(list([]));
+      expect(await screen.findByRole("status")).toHaveTextContent(
+        "You cannot erase your own account.",
+      );
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+
+    it("shows the 409 in the row, as an alert and no sentence, once the re-read kept it", async () => {
+      const answer = await refusedWithHeldReread();
+      answer(list([unit("r1", "#05-123")]));
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "You cannot erase your own account.",
+      );
+      expect(screen.queryByRole("status")).toBeNull();
     });
 
     it("says to try again for a failure that is not a refusal, without reading again", async () => {

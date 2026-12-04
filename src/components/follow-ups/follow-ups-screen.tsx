@@ -12,6 +12,7 @@ import { apiFetch } from "@/lib/api-client";
 import { useActiveSession } from "@/lib/hooks/use-active-session";
 import { useAddressFilters } from "@/lib/hooks/use-address-filters";
 import { useLeftRow } from "@/lib/hooks/use-left-row";
+import { leftRowAttr } from "@/lib/lists/left-row";
 import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import { useRole } from "@/lib/hooks/use-role";
 import { SheetPresence } from "@/components/ui/sheet";
@@ -157,8 +158,8 @@ export function FollowUpsScreen() {
     list,
     notes.map((note) => note.id),
   );
-  const leaves = (note: FollowUp, at: number) => (words: string) => {
-    rows.leave({ list, id: note.id, at }, words);
+  const leaves = (note: FollowUp, at: number) => (words: string, tone?: "info") => {
+    rows.leave({ list, id: note.id, at }, words, tone);
   };
 
   return (
@@ -229,7 +230,7 @@ export function FollowUpsScreen() {
               gone,
               (note) => note.id,
               (note, index) => (
-                <li>
+                <li {...leftRowAttr(list, note.id)}>
                   <FollowUpItem
                     note={note}
                     now={now}

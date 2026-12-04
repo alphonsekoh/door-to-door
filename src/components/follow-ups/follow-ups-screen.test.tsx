@@ -683,7 +683,11 @@ describe("a note that leaves the list (#300)", () => {
     await pressByKey(user, at(marks, 1));
 
     const line = await screen.findByRole("status");
+    expect(line).toHaveTextContent("Add it to the follow-up list before marking it done.");
     expect(line).not.toHaveTextContent("Marked done.");
+    // A refusal is not a success.
+    expect(line).toHaveClass("notice-info");
+    expect(line).not.toHaveClass("notice-success");
     expect(line).toHaveFocus();
     between(line, "Note 1", "Note 3");
     expect(screen.queryByText("Note 2")).not.toBeInTheDocument();

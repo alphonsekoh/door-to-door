@@ -2,7 +2,7 @@
 
 import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { usePressFocus } from "@/lib/hooks/use-press-focus";
-import { type LeftRow, leftPlace } from "@/lib/lists/left-row";
+import { type LeftRow, leftPlace, leftRowElement } from "@/lib/lists/left-row";
 
 /* Where a sentence goes among a list's rows, and what it says. */
 export type Placed = { at: number; left: LeftRow };
@@ -12,10 +12,15 @@ export type LeftRows = {
   giveBack: ReturnType<typeof usePressFocus>["giveBack"];
   /* The sentence itself: a sheet's `returnFocus`, to name it as where focus goes on close. */
   line: RefObject<HTMLParagraphElement | null>;
-  /* Records that the row left. It is drawn once the list no longer has it. */
-  leave: (row: { list: string; id: string; at: number }, words: string) => void;
+  /*
+   * Records that the row left. It is drawn once the list no longer has it.
+   * The row is the element marked with `leftRowAttr(list, id)`, which is
+   * what the sentence takes the place of.
+   */
+  leave: (row: { list: string; id: string; at: number }, words: string, tone?: "info") => void;
   /* Where it goes among `ids`, and what it says, or null. */
   placed: (list: string, ids: readonly string[]) => Placed | null;
+  /* Forgets the sentence: a refusal whose row stayed, or a new press. */
   clear: () => void;
   /*
    * Called as sentence number `n` is drawn, with the element that holds it:
@@ -25,17 +30,43 @@ export type LeftRows = {
   arrived: (n: number, held: HTMLElement | null) => void;
 };
 
+/* Where the row sat in its scroller, which stays put as the member scrolls. */
+type Measured = {
+  /* From the top of what the member sees of the scroller, when the row left. */
+  viewTop: number;
+  /* In the scroller's own coordinates: a scroll since changes nothing here. */
+  bottom: number;
+  scroller: HTMLElement | null;
+};
+
+/* A panel's body scrolls from lg; anywhere else the page does. */
+function scrollerOf(row: Element): HTMLElement | null {
+  return row.closest<HTMLElement>("[data-sheet-body]");
+}
+
+/* What adds a box's viewport position up to its position in the scroller. */
+function scrolledBy(scroller: HTMLElement | null): number {
+  return scroller === null
+    ? window.scrollY
+    : scroller.scrollTop - scroller.getBoundingClientRect().top;
+}
+
 /*
  * One per list, serving its refusals too. A row that leaves after a press
  * made in it is replaced by a sentence, which takes focus when the press had
  * it and the control has gone (D-300-5): the same rule as `usePressFocus`,
  * whichever came first, the close of a sheet or the re-read.
  *
- * A press that noted no button (an iPhone tap focuses nothing, and WebKit has
- * no scroll anchoring) is given the screen back instead (D-300-12): a row
- * that began above the top of the page leaves the next row where it was,
- * the sentence in the tapped row's place. A noted press needs none: its
- * focus scrolls the sentence into view, and Chromium anchors the rest.
+ * A press that noted no button (an iPhone tap focuses nothing) is given the
+ * screen back instead (D-300-17): a row that began above the top of the page
+ * leaves the next row where it was, the sentence in the tapped row's place.
+ * A noted press needs none: its focus scrolls the sentence into view, and
+ * Chromium anchors the rest.
+ *
+ * WebKit anchors some of the time (a row's going held the page for a row
+ * among a household's notes and not for the last), so anchoring is off for
+ * the wait: two scrolls, the browser's and this one, would add up to twice
+ * what the row took. It comes back as the sentence is drawn.
  */
 export function useLeftRow(): LeftRows {
   const { notePress: notePressed, giveBack } = usePressFocus();
@@ -43,44 +74,61 @@ export function useLeftRow(): LeftRows {
   const line = useRef<HTMLParagraphElement>(null);
   /* A count, so a second leave is a new node and is announced again. */
   const count = useRef(0);
+  /* The newest sentence already acted on, so a remount does not act twice. */
   const acted = useRef(0);
-  /* What the last click landed on, which a press handler runs inside of. */
-  const clicked = useRef<EventTarget | null>(null);
-  /* The row of the latest press, then where it sat as it left. */
-  const pressedRow = useRef<Element | null>(null);
+  /* A press was made since the last leave: only a row the member pressed in is kept still. */
+  const pressed = useRef(false);
+  /* The press focused a button, so its focus scrolls the sentence into view. */
   const noted = useRef(false);
-  const measured = useRef<{ top: number; bottom: number } | null>(null);
+  /* Where the pressed row sat as it left, read once by the sentence that replaces it. */
+  const measured = useRef<Measured | null>(null);
+  /* What had its scroll anchoring turned off for the wait. */
+  const unanchored = useRef<HTMLElement | null>(null);
 
-  useEffect(() => {
-    const record = (event: Event) => {
-      clicked.current = event.target;
-    };
-    document.addEventListener("click", record, true);
-    return () => {
-      document.removeEventListener("click", record, true);
-    };
+  const anchorAgain = useCallback(() => {
+    unanchored.current?.style.removeProperty("overflow-anchor");
+    unanchored.current = null;
   }, []);
+  useEffect(() => anchorAgain, [anchorAgain]);
 
   const notePress = useCallback(() => {
     notePressed();
+    anchorAgain();
+    pressed.current = true;
     noted.current = document.activeElement instanceof HTMLButtonElement;
-    const row = clicked.current instanceof Element ? clicked.current.closest("li, tr") : null;
-    if (row !== null) pressedRow.current = row;
-  }, [notePressed]);
+  }, [notePressed, anchorAgain]);
 
-  const leave = useCallback((row: { list: string; id: string; at: number }, words: string) => {
-    const pressed = pressedRow.current;
-    pressedRow.current = null;
-    // Before the re-read, while the row is still where the member saw it.
-    const box = pressed?.isConnected === true ? pressed.getBoundingClientRect() : null;
-    measured.current = box === null ? null : { top: box.top, bottom: box.bottom };
-    count.current += 1;
-    setLeft({ ...row, words, n: count.current });
-  }, []);
+  const leave = useCallback(
+    (row: { list: string; id: string; at: number }, words: string, tone?: "info") => {
+      const wasPressed = pressed.current;
+      pressed.current = false;
+      const element = wasPressed ? leftRowElement(row.list, row.id) : null;
+      if (element === null) {
+        measured.current = null;
+      } else {
+        // Before the re-read, while the row is still where the member saw it.
+        const scroller = scrollerOf(element);
+        const box = element.getBoundingClientRect();
+        measured.current = {
+          viewTop: scroller === null ? box.top : box.top - scroller.getBoundingClientRect().top,
+          bottom: box.bottom + scrolledBy(scroller),
+          scroller,
+        };
+        if (!noted.current) {
+          anchorAgain();
+          unanchored.current = scroller ?? document.documentElement;
+          unanchored.current.style.setProperty("overflow-anchor", "none");
+        }
+      }
+      count.current += 1;
+      setLeft({ ...row, words, n: count.current, ...(tone === undefined ? {} : { tone }) });
+    },
+    [anchorAgain],
+  );
   const clear = useCallback(() => {
-    measured.current = null;
+    anchorAgain();
     setLeft(null);
-  }, []);
+  }, [anchorAgain]);
   const placed = useCallback(
     (list: string, ids: readonly string[]) => {
       const at = leftPlace(left, list, ids);
@@ -94,14 +142,24 @@ export function useLeftRow(): LeftRows {
       acted.current = n;
       const before = measured.current;
       measured.current = null;
-      if (held !== null && before !== null && !noted.current && before.top < 0) {
-        // Keep what followed the row where it was: the sentence's foot at its old foot.
-        const shift = held.getBoundingClientRect().bottom - before.bottom;
-        if (Math.abs(shift) > 0.5) window.scrollBy(0, shift);
+      const sentence = line.current;
+      if (held !== null && sentence !== null && before !== null && !noted.current) {
+        const { scroller } = before;
+        // Under a banner or the sync row, a row is as hidden as above the screen.
+        const clearance =
+          scroller === null ? parseFloat(getComputedStyle(sentence).scrollMarginTop) || 0 : 0;
+        if (before.viewTop < clearance) {
+          // Keep what followed the row where it was: the sentence's foot at its old foot.
+          const shift = held.getBoundingClientRect().bottom + scrolledBy(scroller) - before.bottom;
+          if (Math.abs(shift) > 0.5) {
+            (scroller ?? window).scrollBy({ top: shift, behavior: "instant" });
+          }
+        }
       }
+      anchorAgain();
       giveBack(line);
     },
-    [giveBack],
+    [giveBack, anchorAgain],
   );
 
   return { notePress, giveBack, line, leave, placed, clear, arrived };

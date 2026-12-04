@@ -68,7 +68,7 @@ export function FollowUpItem({
   onChanged?: () => void;
   /* Beside `onChanged`, once a change succeeded: what takes this note's
      place if the list drops it (D-300-2). */
-  onDone?: (words: string) => void;
+  onDone?: (words: string, tone?: "info") => void;
   /* As a change starts or its sheet opens, before anything is disabled: the
      list notes the button that has focus (D-300-5). */
   onPress?: () => void;
@@ -146,7 +146,7 @@ function FollowUpControls({
   atDoor: boolean;
   onSessionList: boolean;
   onChanged: (() => void) | undefined;
-  onDone: ((words: string) => void) | undefined;
+  onDone: ((words: string, tone?: "info") => void) | undefined;
   onPress: (() => void) | undefined;
   onEdit: ((note: FollowUp) => void) | undefined;
   onPromoted: ((message: string) => void) | undefined;
@@ -182,7 +182,7 @@ function FollowUpControls({
          so what is offered matches what the server would now allow. If that
          drops the note, its words are said in its place. */
       if (error instanceof ApiRequestError && error.status === 409) {
-        onDone?.(message);
+        onDone?.(message, "info");
         onChanged?.();
       }
     } finally {

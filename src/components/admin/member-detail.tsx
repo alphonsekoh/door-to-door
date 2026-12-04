@@ -9,6 +9,7 @@ import type { SignIn, SignInList, User } from "@/generated/types.gen";
 import { ApiRequestError, apiFetch } from "@/lib/api-client";
 import { failureLine } from "@/lib/failure-line";
 import { useLeftRow } from "@/lib/hooks/use-left-row";
+import { leftRowAttr } from "@/lib/lists/left-row";
 import { useRole } from "@/lib/hooks/use-role";
 import { formatDayTime } from "@/lib/history/dates";
 
@@ -231,7 +232,10 @@ export function MemberDetail({ userId }: { userId: string }) {
               gone,
               (signIn) => signIn.id,
               (signIn, index) => (
-                <li className="rounded-xl border border-border bg-surface p-4">
+                <li
+                  {...leftRowAttr("sign-ins", signIn.id)}
+                  className="rounded-xl border border-border bg-surface p-4"
+                >
                   {/* At large text the tag drops under the device rather than
                     squeeze it. */}
                   <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1">

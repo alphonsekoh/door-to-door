@@ -37,7 +37,7 @@ import {
   timelineNotes,
 } from "@/lib/households/history-pages";
 import { formatDay, formatDayTime } from "@/lib/history/dates";
-import type { LeftRow } from "@/lib/lists/left-row";
+import { type LeftRow, leftRowAttr } from "@/lib/lists/left-row";
 import { religionLabel } from "@/lib/households/religion";
 import type { QueuedVisit } from "@/lib/sync/types";
 import { useLeftRow } from "@/lib/hooks/use-left-row";
@@ -265,8 +265,8 @@ export function HouseholdHistoryPanel({
     <LeftLine rows={rows} left={left} clear={atDoor ? "chrome" : "nav"} />
   );
   const item = (note: FollowUp, list: keyof typeof sections, at: number) => {
-    const leave = (words: string) => {
-      rows.leave({ list, id: note.id, at }, words);
+    const leave = (words: string, tone?: "info") => {
+      rows.leave({ list, id: note.id, at }, words, tone);
     };
     return (
       <FollowUpItem
@@ -365,7 +365,7 @@ export function HouseholdHistoryPanel({
               gone.owed,
               (note) => note.id,
               (note, index) => (
-                <li>{item(note, "owed", index)}</li>
+                <li {...leftRowAttr("owed", note.id)}>{item(note, "owed", index)}</li>
               ),
               line,
             )}
@@ -389,7 +389,7 @@ export function HouseholdHistoryPanel({
               gone.waiting,
               (note) => note.id,
               (note, index) => (
-                <li>{item(note, "waiting", index)}</li>
+                <li {...leftRowAttr("waiting", note.id)}>{item(note, "waiting", index)}</li>
               ),
               line,
             )}
@@ -467,7 +467,7 @@ export function HouseholdHistoryPanel({
                   {entry.item.note}
                 </li>
               ) : (
-                <li>
+                <li {...leftRowAttr("timeline", entry.item.id)}>
                   <p className="mb-1 text-caption font-medium text-foreground-muted">Follow-up</p>
                   {item(entry.item, "timeline", index)}
                 </li>

@@ -9,6 +9,7 @@ import { ApiRequestError, apiFetch } from "@/lib/api-client";
 import { failureLine } from "@/lib/failure-line";
 import { formatDay } from "@/lib/history/dates";
 import { useLeftRow } from "@/lib/hooks/use-left-row";
+import { leftRowAttr } from "@/lib/lists/left-row";
 import { approvalCount } from "@/lib/session/approval-count";
 
 const PAGE_SIZE = 100;
@@ -171,7 +172,10 @@ export function ApprovalRequests({
           (user, index) => {
             const failed = failure?.at === user.id;
             return (
-              <li className="rounded-xl border border-border bg-surface p-4">
+              <li
+                {...leftRowAttr(approval, user.id)}
+                className="rounded-xl border border-border bg-surface p-4"
+              >
                 {/* Wrapped, never cut: the end of a long address is its
                   domain, what tells a gmail.com account from a Workspace
                   one, and cut short two requests read the same. */}

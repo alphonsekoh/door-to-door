@@ -32,7 +32,7 @@ function Attempt({
   noScroll?: boolean;
   onDrawn?: (focused: Element | null) => void;
 }) {
-  const { notePress, giveBack } = usePressFocus();
+  const { notePress, forget, giveBack } = usePressFocus();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const [accepted, setAccepted] = useState(false);
@@ -68,6 +68,9 @@ function Attempt({
         )}
       </form>
       <button type="button">Elsewhere</button>
+      <button type="button" onClick={forget}>
+        Forget
+      </button>
       <button
         type="button"
         onClick={() => {
@@ -332,6 +335,65 @@ describe("usePressFocus", () => {
       expect(scrolled).not.toHaveBeenCalled();
 
       scrolled.mockRestore();
+    });
+
+    it("brings the fallback into view, with no focus, after a press that noted no button", async () => {
+      const { attempt, answer } = held();
+      const scrolled = vi
+        .spyOn(Element.prototype, "scrollIntoView")
+        .mockImplementation(() => undefined);
+      render(<Attempt attempt={attempt} leaves />);
+
+      const accept = await acceptedAfterADrop(() => {
+        fireEvent.click(go());
+      }, answer);
+      focused.mockClear();
+      await accept();
+
+      const sentence = screen.getByText("Done.");
+      expect(scrolled).toHaveBeenCalledExactlyOnceWith({ block: "nearest", behavior: "instant" });
+      expect(scrolled.mock.contexts).toEqual([sentence]);
+      expect(sentence).not.toHaveFocus();
+      expect(focused).not.toHaveBeenCalled();
+      scrolled.mockRestore();
+    });
+
+    it("scrolls nothing for such a press when asked for no scroll, or once the member has moved focus", async () => {
+      const scrolled = vi
+        .spyOn(Element.prototype, "scrollIntoView")
+        .mockImplementation(() => undefined);
+      const first = held();
+      const { unmount } = render(<Attempt attempt={first.attempt} leaves noScroll />);
+      const acceptFirst = await acceptedAfterADrop(() => {
+        fireEvent.click(go());
+      }, first.answer);
+      await acceptFirst();
+      expect(scrolled).not.toHaveBeenCalled();
+      unmount();
+
+      const second = held();
+      const user = userEvent.setup();
+      render(<Attempt attempt={second.attempt} leaves />);
+      const acceptSecond = await acceptedAfterADrop(() => {
+        fireEvent.click(go());
+      }, second.answer);
+      await user.click(screen.getByRole("button", { name: "Elsewhere" }));
+      await acceptSecond();
+      expect(scrolled).not.toHaveBeenCalled();
+      scrolled.mockRestore();
+    });
+
+    it("gives nothing back for a press that was forgotten", async () => {
+      const { attempt, answer } = held();
+      const user = userEvent.setup();
+      render(<Attempt attempt={attempt} />);
+
+      const refuse = await refusedAfterADrop(() => user.click(go()), answer);
+      fireEvent.click(screen.getByRole("button", { name: "Forget" }));
+      focused.mockClear();
+      await refuse();
+      expect(document.body).toHaveFocus();
+      expect(focused).not.toHaveBeenCalled();
     });
 
     it("leaves the fallback alone while the button is there to take it", async () => {

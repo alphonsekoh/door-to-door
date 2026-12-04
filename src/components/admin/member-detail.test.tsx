@@ -853,6 +853,36 @@ describe("where focus goes when a sign-in, or the button for all of them, has go
     expect(screen.queryByRole("button", { name: "Sign out everywhere" })).toBeNull();
   });
 
+  it("brings the sentence for Sign out everywhere into view after a tap, which gave the button no focus", async () => {
+    const scrolled = vi
+      .spyOn(Element.prototype, "scrollIntoView")
+      .mockImplementation(() => undefined);
+    const user = userEvent.setup();
+    const { answer, reread } = setup(three, []);
+    render(<MemberDetail userId="u1" />);
+    await screen.findByText("Chrome on Android");
+    fireEvent.click(screen.getByRole("button", { name: "Sign out everywhere" }));
+    await user.click(
+      within(screen.getByRole("alertdialog")).getByRole("button", { name: "Sign out everywhere" }),
+    );
+    answer.go();
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
+    await focusDropped();
+    scrolled.mockClear();
+    reread();
+
+    const line = await screen.findByText("Signed out everywhere.");
+    await waitFor(() => {
+      expect(scrolled).toHaveBeenCalledWith({ block: "nearest", behavior: "instant" });
+    });
+    expect(scrolled.mock.contexts).toContain(line);
+    // A tap focused nothing, and none is taken.
+    expect(line).not.toHaveFocus();
+    scrolled.mockRestore();
+  });
+
   it("says Signed out of the other devices. on your own page", async () => {
     useRole.mockReturnValue({ userId: "u1", isAdmin: true });
     const user = userEvent.setup();

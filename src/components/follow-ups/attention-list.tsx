@@ -28,7 +28,7 @@ import {
   type AttentionFilters,
 } from "@/lib/follow-ups/attention-filters";
 import { formatDay } from "@/lib/history/dates";
-import type { LeftRow } from "@/lib/lists/left-row";
+import { type LeftRow, leftRowAttr } from "@/lib/lists/left-row";
 import { useAddressFilters } from "@/lib/hooks/use-address-filters";
 import { useLeftRow } from "@/lib/hooks/use-left-row";
 import { usePressFocus } from "@/lib/hooks/use-press-focus";
@@ -100,7 +100,7 @@ export function AttentionList() {
      it becomes an end line, which takes focus with no scroll as the rows just
      read sit above it (D-300-5, D-300-8). */
   const leftRows = useLeftRow();
-  const { notePress: notePressMore, giveBack: giveBackMore } = usePressFocus();
+  const { notePress: notePressMore, forget: forgetMore, giveBack: giveBackMore } = usePressFocus();
   const { clear: clearLeft } = leftRows;
   const endLine = useRef<HTMLParagraphElement>(null);
   const [blocks, setBlocks] = useState<Block[]>([]);
@@ -379,6 +379,7 @@ export function AttentionList() {
                   const named = row.household.name ?? "Nobody named yet";
                   return (
                     <tr
+                      {...leftRowAttr("attention", row.household.id)}
                       role="row"
                       className="group/row relative flex min-h-16 scroll-clear-list-head flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-4 pt-3 pb-3 last:border-b-0 list-table:static list-table:table-row list-table:min-h-0 list-table:p-0"
                     >
@@ -539,6 +540,8 @@ export function AttentionList() {
               setAdding(null);
             }}
             onSaved={(message) => {
+              // A Show more pressed before would otherwise win focus over the sentence.
+              forgetMore();
               leftRows.leave({ list: "attention", id: adding.id, at: adding.at }, message);
               setAdding(null);
               // Listed now, so it leaves this list.

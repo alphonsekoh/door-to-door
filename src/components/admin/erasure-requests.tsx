@@ -14,6 +14,7 @@ import { ApiRequestError, apiFetch } from "@/lib/api-client";
 import { failureLine } from "@/lib/failure-line";
 import { formatDay } from "@/lib/history/dates";
 import { useLeftRow } from "@/lib/hooks/use-left-row";
+import { leftRowAttr } from "@/lib/lists/left-row";
 import { eraseBy, isErasureOverdue } from "@/lib/privacy/due";
 import { closedLine } from "@/lib/privacy/closed-line";
 import { displayName } from "@/lib/teams/team-ui";
@@ -102,14 +103,17 @@ export function ErasureRequests() {
      let its answer land under the other tab (D-28-7). */
   const reads = useRef(0);
 
-  const load = useCallback(async (which: Tab) => {
+  /* The ids it drew, or null when nothing was drawn from this read. */
+  const load = useCallback(async (which: Tab): Promise<readonly string[] | null> => {
     reads.current += 1;
     const read = reads.current;
     try {
       const list = await apiFetch<ErasureRequestList>(
         `/erasure-requests?status=${which}&limit=${String(PAGE_SIZE)}`,
       );
-      if (read === reads.current) setState({ status: "ready", list });
+      if (read !== reads.current) return null;
+      setState({ status: "ready", list });
+      return list.data.map((request) => request.id);
     } catch (error) {
       if (read === reads.current) {
         setState({
@@ -117,6 +121,7 @@ export function ErasureRequests() {
           message: failureLine(error, "Could not load the requests."),
         });
       }
+      return null;
     }
   }, []);
 
@@ -148,8 +153,13 @@ export function ErasureRequests() {
          the last admin) is shown in it, where the member pressed. */
       if (error instanceof ApiRequestError && error.status === 409) {
         left.leave({ list: tab, id: request.id, at }, message);
-        setFailure({ at: request.id, message });
-        void load(tab);
+        const drawn = await load(tab);
+        /* Said in its place when the row goes; kept in the row, as an alert,
+           only when it stays, so a row that goes shows no flash of danger. */
+        if (drawn?.includes(request.id) === true) {
+          left.clear();
+          setFailure({ at: request.id, message });
+        }
       } else {
         setFailure({ at: request.id, message });
         giveBack();
@@ -218,7 +228,10 @@ export function ErasureRequests() {
               const overdue = open && isErasureOverdue(due, now);
               const failed = failure?.at === request.id;
               return (
-                <li className="rounded-xl border border-border bg-surface p-4">
+                <li
+                  {...leftRowAttr(tab, request.id)}
+                  className="rounded-xl border border-border bg-surface p-4"
+                >
                   {subject(request)}
                   <p className="mt-1 text-caption text-foreground-muted">
                     Asked {formatDay(request.requestedAt)} · passed on by{" "}
@@ -327,6 +340,7 @@ export function ErasureRequests() {
             }
             confirmLabel="Erase"
             busy={busy}
+            returnFocus={left.line}
             onConfirm={() => void erase(erasing.request, erasing.at)}
             onCancel={() => {
               setErasing(null);

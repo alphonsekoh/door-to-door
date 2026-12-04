@@ -662,18 +662,39 @@ describe("a household that leaves the session (#300)", () => {
     expect(line.parentElement?.previousElementSibling).toHaveTextContent("Blk 123");
   });
 
-  it("is drawn in place after a tap, and takes focus from the confirm that names it", async () => {
+  it("after a tap, is drawn in place once the re-read lands, and takes no focus from the page", async () => {
     const user = userEvent.setup();
-    const answer = serveRemove([pick("h1", "123"), pick("h3", "125")]);
+    const without = [pick("h1", "123"), pick("h3", "125")];
+    const gate = { removed: false, reread: (): void => undefined };
+    server({
+      picks: () =>
+        gate.removed
+          ? new Promise((resolve) => {
+              gate.reread = () => {
+                resolve({ data: without });
+              };
+            })
+          : Promise.resolve({ data: PICKS }),
+      remove: () => {
+        gate.removed = true;
+        return Promise.resolve(undefined);
+      },
+    });
     mount();
-    fireEvent.click(await removeButton("Blk 123 · #h2"));
+    const opener = await removeButton("Blk 123 · #h2");
+    fireEvent.click(opener);
     await confirmRemove(user);
-    answer.go();
+    // The confirm closed with the row still there; a tap gave the page no button to return to.
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    });
+    expect(document.body).toHaveFocus();
+
+    gate.reread();
     const line = await screen.findByText(SAID);
     expect(line.closest("li")?.previousElementSibling).toHaveTextContent("#h1");
-    await waitFor(() => {
-      expect(line).toHaveFocus();
-    });
+    expect(line).not.toHaveFocus();
+    expect(document.body).toHaveFocus();
   });
 
   it("Keep it, with an earlier sentence showing, returns to the button that opened it", async () => {

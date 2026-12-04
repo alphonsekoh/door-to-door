@@ -25,11 +25,18 @@ import { type RefObject, useCallback, useLayoutEffect, useRef, useState } from "
  * the button that read the rows now above it, and a scroll would carry the
  * member past them (D-300-8).
  *
+ * A press that noted no button (an iPhone tap focuses nothing) gets no
+ * focus, but a fallback that is drawn is still brought into view with
+ * `nearest`: where the opener was might have been under the nav or off the
+ * screen, and the sentence that replaced it would be cut off or unseen.
+ *
  * Without a scroll for a kept button, ahead of the refusal's own scroll into
  * view (D-208-4): call this above the layout effect that does it.
  */
 export function usePressFocus(): {
   notePress: () => void;
+  /* Forgets the press, so no later outcome gives focus back for it. */
+  forget: () => void;
   giveBack: (fallback?: RefObject<HTMLElement | null>, options?: { scroll?: boolean }) => void;
 } {
   const pressed = useRef<HTMLButtonElement | null>(null);
@@ -45,7 +52,13 @@ export function usePressFocus(): {
     pressed.current = null;
     fallbackRef.current = null;
     scrollRef.current = true;
-    if (button === null || document.activeElement !== document.body) return;
+    if (document.activeElement !== document.body) return;
+    if (button === null) {
+      if (scroll && fallback?.isConnected) {
+        fallback.scrollIntoView({ block: "nearest", behavior: "instant" });
+      }
+      return;
+    }
     if (button.isConnected && !button.disabled) {
       button.focus({ preventScroll: true });
     } else if (fallback?.isConnected) {
@@ -58,6 +71,9 @@ export function usePressFocus(): {
     const focused = document.activeElement;
     pressed.current = focused instanceof HTMLButtonElement ? focused : null;
   }, []);
+  const forget = useCallback(() => {
+    pressed.current = null;
+  }, []);
   const giveBack = useCallback(
     (fallback?: RefObject<HTMLElement | null>, { scroll = true }: { scroll?: boolean } = {}) => {
       fallbackRef.current = fallback ?? null;
@@ -67,5 +83,5 @@ export function usePressFocus(): {
     [],
   );
 
-  return { notePress, giveBack };
+  return { notePress, forget, giveBack };
 }

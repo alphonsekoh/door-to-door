@@ -538,10 +538,17 @@ describe("AdminFollowUps", () => {
    was, by a sentence that takes focus (#300). */
 describe("a note that leaves its tab (#300)", () => {
   /* The change is answered by hand; the reads after it see `after`. */
-  function serveChange(before: Pages, after: Pages) {
-    const change = { release: (): void => undefined };
+  function serveChange(before: Pages, after: Pages, holdReread = false) {
+    const change = { release: (): void => undefined, reread: (): void => undefined };
     let changed = false;
     apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
+      if (init?.method === undefined && changed && holdReread && !/limit=1(&|$)/.test(path)) {
+        return new Promise((resolve) => {
+          change.reread = () => {
+            resolve(read(path, after));
+          };
+        });
+      }
       if (init?.method === undefined) return read(path, changed ? after : before);
       return new Promise((resolve) => {
         change.release = () => {
@@ -672,6 +679,72 @@ describe("a note that leaves its tab (#300)", () => {
         expect(line).toHaveFocus();
       });
       between(line, "Note 2", null);
+    });
+
+    it("Remove from list ends on its sentence once the sheet has given focus back to its opener", async () => {
+      const change = serveChange({ list: notes }, { list: without(notes, "2") }, true);
+      const user = userEvent.setup();
+      render(<AdminFollowUps />);
+      const removes = await screen.findAllByRole("button", { name: "Remove from list" });
+      const opener = at(removes, 1);
+      await pressByKey(user, opener);
+      await user.type(await screen.findByLabelText("Why take it off the list?"), "Moved away");
+      await user.click(
+        within(screen.getByRole("dialog")).getByRole("button", { name: "Remove from list" }),
+      );
+      change.release();
+
+      // The sheet closed with the row still there: its close gave focus to the opener.
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      });
+      await waitFor(() => {
+        expect(opener).toHaveFocus();
+      });
+      change.reread();
+      const line = await screen.findByText("Removed from the list.");
+      expect(line).toHaveFocus();
+      between(line, "Note 1", "Note 3");
+    });
+
+    describe("after a tap, which focuses no button", () => {
+      afterEach(() => {
+        vi.restoreAllMocks();
+      });
+
+      /* The household's box is far taller than the note's: a row guessed from
+         the markup would be it. */
+      function boxes() {
+        const scrollBy = vi.spyOn(window, "scrollBy").mockImplementation(() => undefined);
+        vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+          this: Element,
+        ) {
+          const row = this.getAttribute("data-left-row");
+          const [top, bottom] =
+            row === "list:ha:2"
+              ? [-300, -100]
+              : row?.startsWith("list:") === true
+                ? [-900, 700]
+                : this.textContent.startsWith("Marked done.")
+                  ? [-300, -250]
+                  : [100, 200];
+          return { top, bottom, height: bottom - top } as DOMRect;
+        });
+        return scrollBy;
+      }
+
+      it("holds the page by the note's own height, not its household's", async () => {
+        const two = [listed("1", "ha"), listed("2", "ha"), listed("3", "hc")];
+        const change = serveChange({ list: two }, { list: without(two, "2") });
+        const scrollBy = boxes();
+        render(<AdminFollowUps />);
+        const marks = await screen.findAllByRole("button", { name: "Mark done" });
+        fireEvent.click(at(marks, 1));
+        change.release();
+
+        await screen.findByText("Marked done.");
+        expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: -150, behavior: "instant" });
+      });
     });
 
     it("puts the sentence above the empty line when the last door goes", async () => {

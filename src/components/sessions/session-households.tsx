@@ -28,6 +28,7 @@ import {
   stateLabel,
 } from "@/lib/follow-ups/session-households";
 import { useLeftRow } from "@/lib/hooks/use-left-row";
+import { leftRowAttr } from "@/lib/lists/left-row";
 import { usePressFocus } from "@/lib/hooks/use-press-focus";
 
 type State =
@@ -193,7 +194,7 @@ export function SessionHouseholds({
               group.entries.map((entry) => entry.household.id),
             );
             return (
-              <div>
+              <div {...leftRowAttr("blocks", group.block.id)}>
                 <p className="mb-1 text-caption font-semibold whitespace-nowrap text-foreground-muted">
                   Blk {group.block.name}
                 </p>
@@ -204,6 +205,7 @@ export function SessionHouseholds({
                     (entry) => entry.household.id,
                     (entry, index) => (
                       <HouseholdRow
+                        list={`block:${group.block.id}`}
                         entry={entry}
                         entries={entries}
                         session={session}
@@ -275,12 +277,14 @@ export function SessionHouseholds({
 }
 
 function HouseholdRow({
+  list,
   entry,
   entries,
   session,
   blocks,
   onRemove,
 }: {
+  list: string;
   entry: SessionHousehold;
   entries: readonly SessionHousehold[];
   session: OutingSession;
@@ -294,7 +298,10 @@ function HouseholdRow({
   const door = `Blk ${entry.block.name} · ${entry.household.unitNumber}`;
 
   return (
-    <li className="border-b border-border last:border-b-0">
+    <li
+      {...leftRowAttr(list, entry.household.id)}
+      className="border-b border-border last:border-b-0"
+    >
       {/* At large text the state drops under the unit rather than squeeze it. */}
       <Link
         href={`/households/${entry.household.id}`}

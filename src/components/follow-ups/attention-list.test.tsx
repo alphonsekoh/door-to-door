@@ -1129,6 +1129,47 @@ describe("a door that leaves the list (#300)", () => {
     expect(screen.queryByText("Added to the follow-up list.")).not.toBeInTheDocument();
   });
 
+  it("takes focus from a Show more pressed earlier whose page never came", async () => {
+    const user = userEvent.setup();
+    const first = Array.from({ length: 50 }, (_, index) =>
+      row(`#${String(index).padStart(2, "0")}-01`),
+    );
+    const next = held();
+    const reread = held();
+    let added = false;
+    serve(
+      (query) =>
+        query.get("offset") !== "0" ? next.promise : added ? reread.promise : page(first, 51),
+      () => {
+        added = true;
+      },
+    );
+    render(<AttentionList />);
+    await screen.findByText(door("Blk 123, #00-01"));
+    // Show more is pressed by key and its page is left out, still noted.
+    await pressByKey(user, screen.getByRole("button", { name: "Show more (50 of 51)" }));
+    await focusDropped();
+
+    const adds = await screen.findAllByRole("button", { name: "Add to list" });
+    await pressByKey(user, at(adds, 1));
+    const sheet = within(screen.getByRole("dialog"));
+    await user.type(sheet.getByLabelText("What should the next visit do?"), "Bring the booklet");
+    const add = sheet.getByRole("button", { name: "Add to list" });
+    await waitFor(() => {
+      expect(add).toBeEnabled();
+    });
+    await user.click(add);
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    await reread.answer(page([...first.slice(0, 1), ...first.slice(2)], 50));
+    const line = await screen.findByText("Added to the follow-up list.");
+    await waitFor(() => {
+      expect(line).toHaveFocus();
+    });
+  });
+
   it("is replaced by an end line on the last page of Show more, which takes focus and does not scroll", async () => {
     const user = userEvent.setup();
     const first = Array.from({ length: 50 }, (_, index) =>

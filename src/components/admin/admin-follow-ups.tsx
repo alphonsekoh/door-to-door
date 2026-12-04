@@ -13,6 +13,7 @@ import { apiFetch } from "@/lib/api-client";
 import { groupListedByHousehold, loadAllListed } from "@/lib/follow-ups/listed";
 import { removedByline } from "@/lib/history/follow-ups";
 import { useLeftRow } from "@/lib/hooks/use-left-row";
+import { leftRowAttr } from "@/lib/lists/left-row";
 import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import { useAddressFilters } from "@/lib/hooks/use-address-filters";
 import { formatDay } from "@/lib/history/dates";
@@ -180,8 +181,8 @@ export function AdminFollowUps() {
     rows.notePress();
     rows.clear();
   };
-  const leaves = (note: FollowUp, at: number) => (words: string) => {
-    rows.leave({ list: tab, id: note.id, at }, words);
+  const leaves = (note: FollowUp, at: number) => (words: string, tone?: "info") => {
+    rows.leave({ list: tab, id: note.id, at }, words, tone);
   };
 
   return (
@@ -254,7 +255,7 @@ export function AdminFollowUps() {
                 household.notes.map((note) => note.id),
               );
               return (
-                <li>
+                <li {...leftRowAttr("list", household.householdId)}>
                   <Link
                     href={`/households/${household.householdId}`}
                     className="inline-flex min-h-11 items-center text-body font-semibold btn-text tabular-nums"
@@ -267,25 +268,34 @@ export function AdminFollowUps() {
                       inGroup,
                       (note) => note.id,
                       (note, index) => (
-                        <FollowUpItem
-                          note={note}
-                          now={now}
-                          active={null}
-                          onChanged={reload}
-                          onDone={(words) => {
-                            /* Among its household's notes while that keeps one, else among the households. */
-                            if (household.notes.length > 1) {
-                              rows.leave(
-                                { list: `list:${household.householdId}`, id: note.id, at: index },
-                                words,
-                              );
-                            } else {
-                              rows.leave({ list: "list", id: household.householdId, at }, words);
-                            }
-                          }}
-                          onPress={press}
-                          onEdit={setEditing}
-                        />
+                        /* The note's own box, not the household's: its sentence
+                           replaces this and the household stays. */
+                        <div {...leftRowAttr(`list:${household.householdId}`, note.id)}>
+                          <FollowUpItem
+                            note={note}
+                            now={now}
+                            active={null}
+                            onChanged={reload}
+                            onDone={(words, tone) => {
+                              /* Among its household's notes while that keeps one, else among the households. */
+                              if (household.notes.length > 1) {
+                                rows.leave(
+                                  { list: `list:${household.householdId}`, id: note.id, at: index },
+                                  words,
+                                  tone,
+                                );
+                              } else {
+                                rows.leave(
+                                  { list: "list", id: household.householdId, at },
+                                  words,
+                                  tone,
+                                );
+                              }
+                            }}
+                            onPress={press}
+                            onEdit={setEditing}
+                          />
+                        </div>
                       ),
                       (sentence) => (
                         <LeftLine rows={rows} left={sentence} as="div" />
@@ -308,7 +318,7 @@ export function AdminFollowUps() {
               gone,
               (note) => note.id,
               (note, index) => (
-                <li>
+                <li {...leftRowAttr(tab, note.id)}>
                   {tab === "dismissed" ? (
                     <RemovedNote note={note} />
                   ) : (

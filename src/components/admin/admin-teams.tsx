@@ -16,6 +16,7 @@ import {
 } from "@/lib/teams/team-ui";
 import { useOnline } from "@/lib/hooks/use-online";
 import { useLeftRow } from "@/lib/hooks/use-left-row";
+import { leftRowAttr } from "@/lib/lists/left-row";
 import { useRole } from "@/lib/hooks/use-role";
 import { loadAllUsers } from "@/lib/session/users";
 import { LeftLine, withLeftLine } from "@/components/ui/left-line";
@@ -246,6 +247,7 @@ export function AdminTeams({
               );
               return (
                 <li
+                  {...leftRowAttr("teams", team.id)}
                   aria-label={team.name}
                   className="space-y-2 rounded-xl border border-border bg-surface px-4 py-3"
                 >
@@ -268,7 +270,10 @@ export function AdminTeams({
                         (member, index) => (
                           // At large text Remove drops under the name rather than
                           // set it a word a line.
-                          <li className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                          <li
+                            {...leftRowAttr(`members:${team.id}`, member.id)}
+                            className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1"
+                          >
                             <span className="min-w-0 flex-[1_1_12ch] text-body break-words">
                               {displayName(member.name)}
                               {member.id === userId ? " (you)" : ""}
