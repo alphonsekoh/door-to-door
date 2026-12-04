@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import { AdminFollowUps, parseFollowUpTab } from "@/components/admin/admin-follow-ups";
 import type { FollowUp, FollowUpList } from "@/generated/types.gen";
@@ -813,5 +813,126 @@ describe("a note that leaves its tab (#300)", () => {
       expect(scrolled).not.toHaveBeenCalled();
       scrolled.mockRestore();
     });
+  });
+});
+
+describe("a read that fails after the list was shown (#301)", () => {
+  const listed = (id: string) =>
+    note(id, { status: "listed", householdId: `h${id}`, unitNumber: `#05-${id}` });
+
+  it("keeps the rows and Show more when a page fails, says so under it and Show more asks again", async () => {
+    const user = userEvent.setup();
+    let next: { resolve: (value: unknown) => void; reject: (reason: unknown) => void } = {
+      resolve: () => undefined,
+      reject: () => undefined,
+    };
+    apiFetch.mockImplementation((path: string) => {
+      if (path.endsWith("limit=1")) return Promise.resolve(page([note("1")], 3));
+      if (path.endsWith("offset=0")) {
+        return Promise.resolve({
+          data: [note("1")],
+          pagination: { limit: 20, offset: 0, total: 3, hasMore: true },
+        });
+      }
+      return new Promise((resolve, reject) => {
+        next = { resolve, reject };
+      });
+    });
+    render(<AdminFollowUps />);
+    const button = await screen.findByRole("button", { name: "Show more" });
+    await pressByKey(user, button);
+    await focusDropped();
+    await act(async () => {
+      next.reject(new TypeError("offline"));
+      await Promise.resolve();
+    });
+
+    expect(await screen.findByText("Could not load more.")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText("Note 1")).toBeInTheDocument();
+    expect(button).toBeEnabled();
+    expect(button).toHaveFocus();
+
+    await pressByKey(user, button);
+    await focusDropped();
+    await act(async () => {
+      next.resolve({
+        data: [note("2")],
+        pagination: { limit: 20, offset: 1, total: 3, hasMore: true },
+      });
+      await Promise.resolve();
+    });
+    expect(await screen.findByText("Note 2")).toBeInTheDocument();
+    expect(screen.queryByText("Could not load more.")).toBeNull();
+  });
+
+  it("keeps the row after a Mark done whose re-read fails, with the line, and focus back on Mark done", async () => {
+    search.value = "tab=list";
+    const user = userEvent.setup();
+    let release: (value: unknown) => void = () => undefined;
+    let changed = false;
+    apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
+      if (init?.method !== undefined) {
+        return new Promise((resolve) => {
+          release = (value) => {
+            changed = true;
+            resolve(value);
+          };
+        });
+      }
+      if (path.startsWith("/sessions?")) return Promise.resolve({ data: [] });
+      return changed
+        ? Promise.reject(new TypeError("offline"))
+        : Promise.resolve(page([listed("1")]));
+    });
+    render(<AdminFollowUps />);
+    const button = await screen.findByRole("button", { name: "Mark done" });
+    await pressByKey(user, button);
+    await focusDropped();
+    await act(async () => {
+      release({});
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Could not load the list. Check your connection. What is shown may be out of date.",
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText("Note 1")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Mark done" })).toHaveFocus();
+
+    // Try again reads from the top and says it did.
+    changed = false;
+    let answer: (value: unknown) => void = () => undefined;
+    apiFetch.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    await pressByKey(user, screen.getByRole("button", { name: "Try again" }));
+    await focusDropped();
+    await act(async () => {
+      answer(page([listed("1")]));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(screen.getByText("Loaded.")).toHaveFocus();
+  });
+
+  it("keeps the tabs and says the failure in the list's place when a tab reached by Back fails", async () => {
+    serve({ review: [note("1")] });
+    const { rerender } = render(<AdminFollowUps />);
+    await screen.findByText("Note 1");
+
+    apiFetch.mockRejectedValue(new TypeError("offline"));
+    search.value = "tab=dismissed";
+    rerender(<AdminFollowUps />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load the list.");
+    expect(screen.getByRole("button", { name: "Dismissed" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.queryByText("Note 1")).toBeNull();
   });
 });

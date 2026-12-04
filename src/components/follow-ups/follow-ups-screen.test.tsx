@@ -921,3 +921,123 @@ describe("a note that leaves the list (#300)", () => {
     });
   });
 });
+
+describe("a read that fails after the list was shown (#301)", () => {
+  it("keeps the rows and Show more when a page fails, says so under it and Show more asks again", async () => {
+    const user = userEvent.setup();
+    let next: { resolve: (value: unknown) => void; reject: (reason: unknown) => void } = {
+      resolve: () => undefined,
+      reject: () => undefined,
+    };
+    apiFetch.mockImplementation((path: string) =>
+      path.endsWith("offset=0")
+        ? Promise.resolve(page([note("1")], 3))
+        : new Promise((resolve, reject) => {
+            next = { resolve, reject };
+          }),
+    );
+    render(<FollowUpsScreen />);
+    const button = await screen.findByRole("button", { name: "Show more" });
+    await pressByKey(user, button);
+    await focusDropped();
+    await act(async () => {
+      next.reject(new TypeError("offline"));
+      await Promise.resolve();
+    });
+
+    expect(await screen.findByText("Could not load more.")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText("Note 1")).toBeInTheDocument();
+    expect(button).toBeEnabled();
+    expect(button).toHaveFocus();
+
+    await pressByKey(user, button);
+    await focusDropped();
+    await act(async () => {
+      next.resolve(page([note("2")], 3, 1));
+      await Promise.resolve();
+    });
+    expect(await screen.findByText("Note 2")).toBeInTheDocument();
+    expect(apiFetch).toHaveBeenLastCalledWith(
+      "/follow-ups?status=listed&outstanding=true&limit=20&offset=1",
+    );
+    expect(screen.queryByText("Could not load more.")).toBeNull();
+  });
+
+  it("keeps the row after a Mark done whose re-read fails, with the line, and focus back on Mark done", async () => {
+    const user = userEvent.setup();
+    let release: (value: unknown) => void = () => undefined;
+    let changed = false;
+    apiFetch.mockImplementation((_path: string, init?: { method?: string }) => {
+      if (init?.method !== undefined) {
+        return new Promise((resolve) => {
+          release = (value) => {
+            changed = true;
+            resolve(value);
+          };
+        });
+      }
+      return changed
+        ? Promise.reject(new TypeError("offline"))
+        : Promise.resolve(page([note("1")]));
+    });
+    render(<FollowUpsScreen />);
+    const button = await screen.findByRole("button", { name: "Mark done" });
+    await pressByKey(user, button);
+    await focusDropped();
+    await act(async () => {
+      release({});
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "You seem to be offline, or the list could not be read. What is shown may be out of date.",
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText("Note 1")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Mark done" })).toHaveFocus();
+  });
+
+  it("keeps the tabs and says the failure in the list's place when a view reached by Back fails", async () => {
+    const user = userEvent.setup();
+    apiFetch.mockResolvedValue(page([note("1")]));
+    const { rerender } = render(<FollowUpsScreen />);
+    await screen.findByText("Note 1");
+
+    let next: { resolve: (value: unknown) => void; reject: (reason: unknown) => void } = {
+      resolve: () => undefined,
+      reject: () => undefined,
+    };
+    apiFetch.mockImplementation(
+      () =>
+        new Promise((resolve, reject) => {
+          next = { resolve, reject };
+        }),
+    );
+    search.value = "view=review";
+    rerender(<FollowUpsScreen />);
+    await waitFor(() => {
+      expect(apiFetch).toHaveBeenCalledTimes(2);
+    });
+    await act(async () => {
+      next.reject(new TypeError("offline"));
+      await Promise.resolve();
+    });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("You seem to be offline");
+    expect(screen.getByRole("button", { name: "Waiting for review" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.queryByText("Note 1")).toBeNull();
+
+    await pressByKey(user, screen.getByRole("button", { name: "Try again" }));
+    await focusDropped();
+    await act(async () => {
+      next.resolve(page([note("2")]));
+      await Promise.resolve();
+    });
+    expect(screen.getByText("Loaded.")).toHaveFocus();
+    expect(screen.getByText("Note 2")).toBeInTheDocument();
+  });
+});
