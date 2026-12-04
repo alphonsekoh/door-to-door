@@ -1048,7 +1048,7 @@ describe("a door that leaves the list (#300)", () => {
     expect(apiFetch.mock.calls.filter((call) => methodOf(call) === "POST")).toHaveLength(1);
   });
 
-  it("puts the message last when the last door was added, and above the empty line when none is left", async () => {
+  it("puts the message last when the last door was added", async () => {
     const user = userEvent.setup();
     const { answer } = serveAdd([at(three, 0), at(three, 1)]);
     render(<AttentionList />);
@@ -1099,7 +1099,7 @@ describe("a door that leaves the list (#300)", () => {
     expect(screen.queryByText("Added to the follow-up list.")).not.toBeInTheDocument();
   });
 
-  it("goes when the block changes, and when the sort is pressed", async () => {
+  it("goes when the block changes", async () => {
     const user = userEvent.setup();
     const { answer } = serveAdd([at(three, 0), at(three, 2)]);
     render(<AttentionList />);
@@ -1121,10 +1121,12 @@ describe("a door that leaves the list (#300)", () => {
 
     const adds = screen.getAllByRole("button", { name: "Add to list" });
     await pressByKey(user, at(adds, 0));
+    expect(screen.queryByText("Added to the follow-up list.")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => {
       expect(adds[0]).toHaveFocus();
     });
+    expect(screen.queryByText("Added to the follow-up list.")).not.toBeInTheDocument();
   });
 
   it("is replaced by an end line on the last page of Show more, which takes focus and does not scroll", async () => {

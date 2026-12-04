@@ -262,6 +262,7 @@ export function SessionHouseholds({
             confirmLabel="Remove from session"
             cancelLabel="Keep it"
             busy={busy}
+            returnFocus={left.line}
             onConfirm={() => void remove(removing)}
             onCancel={() => {
               setRemoving(null);

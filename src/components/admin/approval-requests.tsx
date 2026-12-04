@@ -242,8 +242,8 @@ export function ApprovalRequests({
               </li>
             );
           },
-          (at) => (
-            <LeftLine rows={left} left={at} />
+          (sentence) => (
+            <LeftLine rows={left} left={sentence} />
           ),
         )}
       </ul>

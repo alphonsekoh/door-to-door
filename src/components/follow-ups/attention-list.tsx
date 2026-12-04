@@ -31,6 +31,7 @@ import { formatDay } from "@/lib/history/dates";
 import type { LeftRow } from "@/lib/lists/left-row";
 import { useAddressFilters } from "@/lib/hooks/use-address-filters";
 import { useLeftRow } from "@/lib/hooks/use-left-row";
+import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import { useSearchTerm } from "@/lib/hooks/use-search-term";
 import { matchesHouseholdSearch } from "@/lib/households/search";
 import { SheetPresence } from "@/components/ui/sheet";
@@ -94,11 +95,13 @@ export function AttentionList() {
   /* A read of the list is out. Show more waits for it: pressed under a reload,
      it would ask for the next page of rows about to be replaced. */
   const [busy, setBusy] = useState(false);
-  /* Show more and Add to list note their press here. Add to list's row leaves
-     for a sentence; Show more on its last page for an end line, which takes
-     focus with no scroll as the rows just read sit above it (D-300-8). */
+  /* Add to list's row leaves for a sentence. Show more has its own, so an old
+     sentence drawn as the page lands cannot take its focus: on the last page
+     it becomes an end line, which takes focus with no scroll as the rows just
+     read sit above it (D-300-5, D-300-8). */
   const leftRows = useLeftRow();
-  const { notePress, giveBack } = leftRows;
+  const { notePress: notePressMore, giveBack: giveBackMore } = usePressFocus();
+  const { clear: clearLeft } = leftRows;
   const endLine = useRef<HTMLParagraphElement>(null);
   const [blocks, setBlocks] = useState<Block[]>([]);
   /* With where the row was, for the sentence that replaces it. */
@@ -137,11 +140,11 @@ export function AttentionList() {
       } finally {
         if (mine === generation.current) {
           setBusy(false);
-          giveBack(endLine, { scroll: false });
+          giveBackMore(endLine, { scroll: false });
         }
       }
     },
-    [giveBack],
+    [giveBackMore],
   );
 
   /* The rows on screen stay while the new ones load, so the controls stay
@@ -149,12 +152,16 @@ export function AttentionList() {
      synchronously in an effect. */
   useEffect(() => {
     const current = parseAttentionFilters(new URLSearchParams(search));
-    const timer = setTimeout(() => void load(current, 0), 0);
+    const timer = setTimeout(() => {
+      /* Filters reached through Back or Forward leave no sentence either. */
+      clearLeft();
+      void load(current, 0);
+    }, 0);
     return () => {
       clearTimeout(timer);
       generation.current += 1;
     };
-  }, [load, search]);
+  }, [load, search, clearLeft]);
 
   /* A convenience: if the blocks cannot be read, All blocks still lists every
      door. */
@@ -291,8 +298,6 @@ export function AttentionList() {
         ) : null}
       </div>
 
-      {/* Pressed at a width with a table, the sort is under the heads; anywhere
-          else nothing shows it, so a line says so (D-283-21). */}
       {/* A list left empty says what happened above its empty line. */}
       {visible.length === 0 && gone !== null ? (
         <LeftLine rows={leftRows} left={gone.left} as="div" />
@@ -301,6 +306,8 @@ export function AttentionList() {
         /* A real table with its roles said outright, a table only where there
            is room for one (D-283-14); below that, the cards a phone has. */
         <div className="@container/data-table">
+          {/* Pressed at a width with a table, the sort is under the heads; anywhere
+              else nothing shows it, so a line says so (D-283-21). */}
           {filters.sort === DEFAULT_ATTENTION_SORT ? null : (
             <p className="mb-4 text-caption text-foreground-muted list-table:hidden">
               Sorted by {SORTED_BY[filters.sort]}.{" "}
@@ -456,7 +463,7 @@ export function AttentionList() {
                         <button
                           type="button"
                           onClick={() => {
-                            notePress();
+                            leftRows.notePress();
                             leftRows.clear();
                             setAdding({ mode: addMode(row), id: row.household.id, at: index });
                           }}
@@ -501,7 +508,7 @@ export function AttentionList() {
           type="button"
           disabled={busy}
           onClick={() => {
-            notePress();
+            notePressMore();
             void load(filters, rows.length);
           }}
           className="min-h-12 w-full btn-secondary rounded-xl text-body font-medium"

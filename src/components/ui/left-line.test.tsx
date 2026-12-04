@@ -37,8 +37,10 @@ describe("LeftLine", () => {
     const arrived = vi.fn();
     const { rerender } = render(<LeftLine rows={rows(arrived)} left={left} as="div" />);
     expect(arrived).toHaveBeenCalledTimes(1);
+    expect(arrived).toHaveBeenLastCalledWith(1, screen.getByRole("status").parentElement);
     rerender(<LeftLine rows={rows(arrived)} left={{ ...left, n: 2 }} as="div" />);
     expect(arrived).toHaveBeenCalledTimes(2);
+    expect(arrived).toHaveBeenLastCalledWith(2, screen.getByRole("status").parentElement);
   });
 
   it("clears the docked Save at the door, and takes the info tone", () => {
@@ -55,6 +57,10 @@ describe("LeftLine", () => {
       </table>,
     );
     expect(screen.getByRole("cell")).toHaveAttribute("colspan", "6");
+    // Padded as the table's cells are, bordered as its cards are, and clear of the sticky head.
+    expect(screen.getByRole("cell")).toHaveClass("list-table:px-3", "list-table:py-2");
+    expect(screen.getByRole("row")).toHaveClass("border-b");
+    expect(screen.getByRole("status")).toHaveClass("scroll-clear-list-head");
     expect(screen.getByRole("row")).toContainElement(screen.getByRole("status"));
   });
 });

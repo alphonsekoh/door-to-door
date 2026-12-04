@@ -2,11 +2,11 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { FollowUpItem } from "@/components/follow-ups/follow-up-item";
 import { FollowUpSheet } from "@/components/follow-ups/follow-up-sheet";
 import { HintCard } from "@/components/ui/hint-card";
-import { LeftLine } from "@/components/ui/left-line";
+import { LeftLine, withLeftLine } from "@/components/ui/left-line";
 import { FollowUpDoor } from "@/components/ui/unit-number";
 import type { FollowUp, FollowUpList } from "@/generated/types.gen";
 import { apiFetch } from "@/lib/api-client";
@@ -147,15 +147,18 @@ export function AdminFollowUps() {
     [tab],
   );
 
+  /* A tab reached through Back or Forward leaves no sentence to show again. */
+  const { clear } = rows;
   useEffect(() => {
     const timer = setTimeout(() => {
+      clear();
       void load(0);
       void count();
     }, 0);
     return () => {
       clearTimeout(timer);
     };
-  }, [load, count]);
+  }, [load, count, clear]);
 
   /* A promotion or removal moves a note between tabs, so both re-read. */
   const reload = () => {
@@ -241,14 +244,16 @@ export function AdminFollowUps() {
         </>
       ) : tab === "list" ? (
         <ul className="space-y-4">
-          {groups.map((household, at) => {
-            const inGroup = rows.placed(
-              `list:${household.householdId}`,
-              household.notes.map((note) => note.id),
-            );
-            return (
-              <Fragment key={household.householdId}>
-                {gone?.at === at ? <LeftLine rows={rows} left={gone.left} /> : null}
+          {withLeftLine(
+            groups,
+            gone,
+            (household) => household.householdId,
+            (household, at) => {
+              const inGroup = rows.placed(
+                `list:${household.householdId}`,
+                household.notes.map((note) => note.id),
+              );
+              return (
                 <li>
                   <Link
                     href={`/households/${household.householdId}`}
@@ -257,11 +262,11 @@ export function AdminFollowUps() {
                     <FollowUpDoor note={household} />
                   </Link>
                   <div className="space-y-2">
-                    {household.notes.map((note, index) => (
-                      <Fragment key={note.id}>
-                        {inGroup?.at === index ? (
-                          <LeftLine rows={rows} left={inGroup.left} as="div" />
-                        ) : null}
+                    {withLeftLine(
+                      household.notes,
+                      inGroup,
+                      (note) => note.id,
+                      (note, index) => (
                         <FollowUpItem
                           note={note}
                           now={now}
@@ -281,24 +286,28 @@ export function AdminFollowUps() {
                           onPress={press}
                           onEdit={setEditing}
                         />
-                      </Fragment>
-                    ))}
-                    {inGroup?.at === household.notes.length ? (
-                      <LeftLine rows={rows} left={inGroup.left} as="div" />
-                    ) : null}
+                      ),
+                      (sentence) => (
+                        <LeftLine rows={rows} left={sentence} as="div" />
+                      ),
+                    )}
                   </div>
                 </li>
-              </Fragment>
-            );
-          })}
-          {gone?.at === groups.length ? <LeftLine rows={rows} left={gone.left} /> : null}
+              );
+            },
+            (sentence) => (
+              <LeftLine rows={rows} left={sentence} />
+            ),
+          )}
         </ul>
       ) : (
         <>
           <ul className="space-y-2">
-            {state.notes.map((note, index) => (
-              <Fragment key={note.id}>
-                {gone?.at === index ? <LeftLine rows={rows} left={gone.left} /> : null}
+            {withLeftLine(
+              state.notes,
+              gone,
+              (note) => note.id,
+              (note, index) => (
                 <li>
                   {tab === "dismissed" ? (
                     <RemovedNote note={note} />
@@ -316,9 +325,11 @@ export function AdminFollowUps() {
                     />
                   )}
                 </li>
-              </Fragment>
-            ))}
-            {gone?.at === state.notes.length ? <LeftLine rows={rows} left={gone.left} /> : null}
+              ),
+              (sentence) => (
+                <LeftLine rows={rows} left={sentence} />
+              ),
+            )}
           </ul>
           {state.notes.length >= state.total && state.notes.length > PAGE_SIZE ? (
             <p

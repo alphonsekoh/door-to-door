@@ -1290,6 +1290,19 @@ describe("a note that leaves its section (#300)", () => {
     expect(apiFetch).toHaveBeenCalledTimes(1);
   });
 
+  it("does not say there are no earlier visits for a unit that never had a second page, after a re-read", async () => {
+    const release = gate();
+    const user = userEvent.setup();
+    render(<Parent before={[FIRST, SECOND]} after={[SECOND]} release={release} />);
+    await pressByKey(user, at(screen.getAllByRole("button", { name: "Mark done" }), 0));
+    await focusDropped();
+    act(() => {
+      release.go();
+    });
+    await screen.findByText("Marked done.");
+    expect(screen.queryByText("No earlier visits.")).not.toBeInTheDocument();
+  });
+
   it("keeps the section for the sentence when its only note is marked done", async () => {
     const release = gate();
     const user = userEvent.setup();
@@ -1496,6 +1509,44 @@ describe("a note that leaves its section (#300)", () => {
       });
       expect(screen.queryByRole("button", { name: "Show earlier visits" })).not.toBeInTheDocument();
       expect(scrolled).not.toHaveBeenCalled();
+    });
+
+    it("clears an earlier sentence as Show earlier visits is pressed", async () => {
+      let go: () => void = noop;
+      apiFetch.mockImplementation((path: string) =>
+        path.startsWith("/sessions?")
+          ? Promise.resolve({ data: [] })
+          : path.includes("offset=20")
+            ? new Promise(() => undefined)
+            : new Promise((resolve) => {
+                go = () => {
+                  resolve({});
+                };
+              }),
+      );
+      function Pages() {
+        const [followUps, setFollowUps] = useState([note({ id: "f1", note: "Promise." })]);
+        return (
+          <HouseholdHistoryPanel
+            history={{ ...first, followUps }}
+            active={FOLLOW_UP}
+            onChanged={() => {
+              setFollowUps([]);
+            }}
+          />
+        );
+      }
+      const user = userEvent.setup();
+      render(<Pages />);
+      await pressByKey(user, screen.getByRole("button", { name: "Mark done" }));
+      await focusDropped();
+      act(() => {
+        go();
+      });
+      await screen.findByText("Marked done.");
+
+      await user.click(screen.getByRole("button", { name: "Show earlier visits" }));
+      expect(screen.queryByText("Marked done.")).not.toBeInTheDocument();
     });
 
     it("says nothing for a unit that never had more", () => {

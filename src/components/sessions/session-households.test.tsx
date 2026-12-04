@@ -614,6 +614,36 @@ describe("a household that leaves the session (#300)", () => {
     expect(apiFetch.mock.calls.filter((call) => methodOf(call) === "DELETE")).toHaveLength(1);
   });
 
+  it("gives focus to the sentence when a poll removed the row while the confirm was open", async () => {
+    const user = userEvent.setup();
+    const without = [pick("h1", "123"), pick("h3", "125")];
+    let polled = false;
+    server({ picks: () => Promise.resolve({ data: polled ? without : PICKS }) });
+    const view = mount();
+    await pressByKey(user, await removeButton("Blk 123 · #h2"));
+    expect(screen.getByRole("alertdialog")).toBeVisible();
+
+    polled = true;
+    view.rerender(
+      <SessionHouseholds
+        session={session("active")}
+        blocks={[]}
+        tick={1}
+        onChanged={view.onChanged}
+        onCounted={view.onCounted}
+      />,
+    );
+    await waitFor(() => {
+      expect(screen.queryByText("#h2")).not.toBeInTheDocument();
+    });
+    await confirmRemove(user);
+
+    const line = await screen.findByText(SAID);
+    await waitFor(() => {
+      expect(line).toHaveFocus();
+    });
+  });
+
   it("goes among the blocks when it was its block's last", async () => {
     const user = userEvent.setup();
     const answer = serveRemove([pick("h1", "123"), pick("h2", "123")]);
@@ -632,7 +662,7 @@ describe("a household that leaves the session (#300)", () => {
     expect(line.parentElement?.previousElementSibling).toHaveTextContent("Blk 123");
   });
 
-  it("is drawn in place after a tap, with nothing focused", async () => {
+  it("is drawn in place after a tap, and takes focus from the confirm that names it", async () => {
     const user = userEvent.setup();
     const answer = serveRemove([pick("h1", "123"), pick("h3", "125")]);
     mount();
@@ -641,7 +671,9 @@ describe("a household that leaves the session (#300)", () => {
     answer.go();
     const line = await screen.findByText(SAID);
     expect(line.closest("li")?.previousElementSibling).toHaveTextContent("#h1");
-    expect(line).not.toHaveFocus();
+    await waitFor(() => {
+      expect(line).toHaveFocus();
+    });
   });
 
   it("Keep it, with an earlier sentence showing, returns to the button that opened it", async () => {

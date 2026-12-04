@@ -144,9 +144,11 @@ export function ErasureRequests() {
       const message = failureLine(error, "Could not erase that.");
       /* Another admin got there first, or the retention job: the request is
          gone from this tab, so its row says so rather than a failure that
-         would leave with it. */
+         would leave with it. A 409 that keeps the row open (your own account,
+         the last admin) is shown in it, where the member pressed. */
       if (error instanceof ApiRequestError && error.status === 409) {
         left.leave({ list: tab, id: request.id, at }, message);
+        setFailure({ at: request.id, message });
         void load(tab);
       } else {
         setFailure({ at: request.id, message });

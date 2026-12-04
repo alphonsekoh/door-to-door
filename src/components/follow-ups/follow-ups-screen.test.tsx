@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import { FollowUpsScreen, parseFollowUpView } from "@/components/follow-ups/follow-ups-screen";
 import type { FollowUp, FollowUpList } from "@/generated/types.gen";
+import { ApiRequestError } from "@/lib/api-client";
 import type * as ApiClientModule from "@/lib/api-client";
 import userEvent from "@testing-library/user-event";
 import { focusDropped, pressByKey } from "../../../test/focus-dropped";
@@ -520,8 +521,8 @@ describe("a note that leaves the list (#300)", () => {
 
   /* Answers the change by hand; the re-read after it has `after`, once the
      change is out of the way. Anything else a sheet asks for is empty. */
-  function serve(before: FollowUp[], after: FollowUp[]) {
-    const change = { release: (): void => undefined };
+  function serve(before: FollowUp[], after: FollowUp[], holdReread = false) {
+    const change = { release: (): void => undefined, reread: (): void => undefined };
     let changed = false;
     apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
       if (path.startsWith("/sessions?")) return Promise.resolve(page([]));
@@ -530,6 +531,13 @@ describe("a note that leaves the list (#300)", () => {
           change.release = () => {
             changed = true;
             resolve({});
+          };
+        });
+      }
+      if (changed && holdReread) {
+        return new Promise((resolve) => {
+          change.reread = () => {
+            resolve(page(after));
           };
         });
       }
@@ -635,6 +643,52 @@ describe("a note that leaves the list (#300)", () => {
     expect(screen.queryByText("Marked done.")).not.toBeInTheDocument();
   });
 
+  it("is not brought back by Back and Forward to the view it was in", async () => {
+    const change = serve(three, [note("1"), note("3")]);
+    const user = userEvent.setup();
+    const { rerender } = render(<FollowUpsScreen />);
+    const marks = await screen.findAllByRole("button", { name: "Mark done" });
+    await pressByKey(user, at(marks, 1));
+    await focusDropped();
+    change.release();
+    await screen.findByText("Marked done.");
+
+    const reads = apiFetch.mock.calls.length;
+    search.value = "view=review";
+    rerender(<FollowUpsScreen />);
+    await waitFor(() => {
+      expect(apiFetch.mock.calls.length).toBeGreaterThan(reads);
+    });
+    search.value = "";
+    rerender(<FollowUpsScreen />);
+    await screen.findByText("Note 1");
+    expect(screen.queryByText("Marked done.")).not.toBeInTheDocument();
+  });
+
+  it("says a refused change in the note's place when the re-read drops the note", async () => {
+    let refused = false;
+    apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
+      if (path.startsWith("/sessions?")) return Promise.resolve(page([]));
+      if (init?.method !== undefined) {
+        refused = true;
+        return Promise.reject(
+          new ApiRequestError(409, { error: { code: "conflict", message: "raw" } }),
+        );
+      }
+      return Promise.resolve(page(refused ? [note("1"), note("3")] : three));
+    });
+    const user = userEvent.setup();
+    render(<FollowUpsScreen />);
+    const marks = await screen.findAllByRole("button", { name: "Mark done" });
+    await pressByKey(user, at(marks, 1));
+
+    const line = await screen.findByRole("status");
+    expect(line).not.toHaveTextContent("Marked done.");
+    expect(line).toHaveFocus();
+    between(line, "Note 1", "Note 3");
+    expect(screen.queryByText("Note 2")).not.toBeInTheDocument();
+  });
+
   it("Withdraw, after the sheet gives focus back to it, ends on Withdrawn. in the note's place", async () => {
     search.value = "view=mine";
     const mine = [
@@ -642,7 +696,7 @@ describe("a note that leaves the list (#300)", () => {
       note("2", { status: "suggested" }),
       note("3", { status: "suggested" }),
     ];
-    const change = serve(mine, [at(mine, 0), at(mine, 2)]);
+    const change = serve(mine, [at(mine, 0), at(mine, 2)], true);
     const user = userEvent.setup();
     render(<FollowUpsScreen />);
     const withdraws = await screen.findAllByRole("button", { name: "Withdraw" });
@@ -656,6 +710,10 @@ describe("a note that leaves the list (#300)", () => {
     await waitFor(() => {
       expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     });
+    await waitFor(() => {
+      expect(opener).toHaveFocus();
+    });
+    change.reread();
     const line = await screen.findByText("Withdrawn.");
     expect(line).toHaveFocus();
     between(line, "Note 1", "Note 3");
@@ -674,17 +732,23 @@ describe("a note that leaves the list (#300)", () => {
       async (opener, view, confirm, words, overrides) => {
         search.value = view === "list" ? "" : `view=${view}`;
         const notes = [note("1", overrides), note("2", overrides), note("3", overrides)];
-        const change = serve(notes, [at(notes, 0), at(notes, 2)]);
+        const change = serve(notes, [at(notes, 0), at(notes, 2)], true);
         const user = userEvent.setup();
         render(<FollowUpsScreen />);
         const buttons = await screen.findAllByRole("button", { name: opener });
-        await pressByKey(user, at(buttons, 1));
+        const pressed = at(buttons, 1);
+        await pressByKey(user, pressed);
         await user.type(await screen.findByRole("textbox"), "Visited last week");
         await user.click(
           within(screen.getByRole("dialog")).getByRole("button", { name: new RegExp(confirm) }),
         );
         change.release();
 
+        // The sheet's close gave focus to its opener while the row was still there.
+        await waitFor(() => {
+          expect(pressed).toHaveFocus();
+        });
+        change.reread();
         const line = await screen.findByText(words);
         expect(line).toHaveFocus();
         between(line, "Note 1", "Note 3");

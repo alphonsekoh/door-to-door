@@ -1,12 +1,12 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { DeclinedNotice } from "@/components/follow-ups/declined-notice";
 import { FollowUpItem } from "@/components/follow-ups/follow-up-item";
 import { FollowUpSheet } from "@/components/follow-ups/follow-up-sheet";
 import { HintCard } from "@/components/ui/hint-card";
-import { LeftLine } from "@/components/ui/left-line";
+import { LeftLine, withLeftLine } from "@/components/ui/left-line";
 import type { FollowUp, FollowUpList } from "@/generated/types.gen";
 import { apiFetch } from "@/lib/api-client";
 import { useActiveSession } from "@/lib/hooks/use-active-session";
@@ -132,12 +132,18 @@ export function FollowUpsScreen() {
     [query],
   );
 
+  /* A view reached through the address, Back or Forward as well as a tap,
+     leaves no sentence behind to show again when it is returned to. */
+  const { clear } = rows;
   useEffect(() => {
-    const timer = setTimeout(() => void load(0), 0);
+    const timer = setTimeout(() => {
+      clear();
+      void load(0);
+    }, 0);
     return () => {
       clearTimeout(timer);
     };
-  }, [load]);
+  }, [load, clear]);
 
   /* Re-read from the top after a change: a resolved note leaves this list. */
   const reload = () => {
@@ -218,9 +224,11 @@ export function FollowUpsScreen() {
       ) : (
         <>
           <ul className="space-y-2">
-            {state.notes.map((note, index) => (
-              <Fragment key={note.id}>
-                {gone?.at === index ? <LeftLine rows={rows} left={gone.left} /> : null}
+            {withLeftLine(
+              state.notes,
+              gone,
+              (note) => note.id,
+              (note, index) => (
                 <li>
                   <FollowUpItem
                     note={note}
@@ -237,9 +245,11 @@ export function FollowUpsScreen() {
                     onEdit={setEditing}
                   />
                 </li>
-              </Fragment>
-            ))}
-            {gone?.at === state.notes.length ? <LeftLine rows={rows} left={gone.left} /> : null}
+              ),
+              (sentence) => (
+                <LeftLine rows={rows} left={sentence} />
+              ),
+            )}
           </ul>
           {state.notes.length >= state.total && state.notes.length > PAGE_SIZE ? (
             <p

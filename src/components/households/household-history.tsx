@@ -31,6 +31,7 @@ import {
   type EarlierVisits,
   addEarlier,
   historyPath,
+  HISTORY_PAGE_SIZE,
   holdVisits,
   keepFirstPage,
   timelineNotes,
@@ -218,6 +219,8 @@ export function HouseholdHistoryPanel({
      A failure keeps what is shown and never stands between the member and
      Save. */
   const showEarlier = () => {
+    /* Older visits go in above the rows, which would carry a sentence off its place. */
+    rows.clear();
     earlierFocus.notePress();
     setLoadingEarlier(true);
     setEarlierFailed(false);
@@ -306,7 +309,9 @@ export function HouseholdHistoryPanel({
         </p>
       ) : null}
     </div>
-  ) : earlier !== null ? (
+  ) : earlier !== null && held.total > HISTORY_PAGE_SIZE ? (
+    /* Only a unit that ever had a second page: every re-read of a short
+       one holds its first page in `earlier` too. */
     <p
       ref={endLine}
       tabIndex={-1}

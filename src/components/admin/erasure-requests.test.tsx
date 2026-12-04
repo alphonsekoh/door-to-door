@@ -249,6 +249,32 @@ describe("Erasure requests (#279)", () => {
       });
     });
 
+    it("says a refusal that leaves the request open in its row, and returns focus to Erase…", async () => {
+      const user = userEvent.setup();
+      serve(list([unit("r1", "#05-123")]));
+      render(<ErasureRequests />);
+      await user.click(await screen.findByRole("button", { name: "Erase Blk 123 #05-123" }));
+
+      apiFetch.mockImplementation((path: string, init?: RequestInit) =>
+        init?.method === "POST"
+          ? Promise.reject(
+              new ApiRequestError(409, {
+                error: { code: "conflict", message: "You cannot erase your own account." },
+              }),
+            )
+          : Promise.resolve(list([unit("r1", "#05-123")])),
+      );
+      await user.click(screen.getByRole("button", { name: "Erase" }));
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "You cannot erase your own account.",
+      );
+      expect(screen.queryByRole("status")).toBeNull();
+      await waitFor(() => {
+        expect(screen.getByRole("button", { name: "Erase Blk 123 #05-123" })).toHaveFocus();
+      });
+    });
+
     it("says to try again for a failure that is not a refusal, without reading again", async () => {
       const user = userEvent.setup();
       serve(list([unit("r1", "#05-123")]));

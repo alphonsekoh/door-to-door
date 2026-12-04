@@ -175,11 +175,16 @@ function FollowUpControls({
       onDone?.(body.done ? MARKED_DONE : REOPENED);
       onChanged?.();
     } catch (error) {
-      setFailure(describeFollowUpFailure(error, body.done ? "save" : "reopen"));
+      const message = describeFollowUpFailure(error, body.done ? "save" : "reopen");
+      setFailure(message);
       giveBack();
       /* A 409 means the note's door changed under this screen: read it again,
-         so what is offered matches what the server would now allow. */
-      if (error instanceof ApiRequestError && error.status === 409) onChanged?.();
+         so what is offered matches what the server would now allow. If that
+         drops the note, its words are said in its place. */
+      if (error instanceof ApiRequestError && error.status === 409) {
+        onDone?.(message);
+        onChanged?.();
+      }
     } finally {
       sending.current = false;
       setBusy(false);
