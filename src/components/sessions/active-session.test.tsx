@@ -222,7 +222,7 @@ describe("refreshing", () => {
     expect(button).toHaveFocus();
   });
 
-  it("gives focus back to Refresh when a poll lands before the Refresh read does", async () => {
+  it("skips a poll that comes due while Refresh is out, and gives focus back when Refresh lands", async () => {
     /* jsdom's frames run on setInterval, so only the poll's is caught, not faked. */
     let poll: () => void = () => undefined;
     const realSetInterval = globalThis.setInterval;
@@ -249,19 +249,19 @@ describe("refreshing", () => {
     expect(screen.getByRole("button", { name: "Refreshing…" })).toBeDisabled();
     await focusDropped();
 
-    apiFetch.mockResolvedValueOnce(session([block("123"), block("127")]));
     await act(() => {
       poll();
       return Promise.resolve();
     });
-    await screen.findByText("Blk 127");
-    expect(button).toBeEnabled();
-    expect(button).toHaveFocus();
+    expect(apiFetch).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("button", { name: "Refreshing…" })).toBeDisabled();
 
     await act(() => {
       finish(session([block("123"), block("127")]));
       return Promise.resolve();
     });
+    await screen.findByText("Blk 127");
+    expect(button).toBeEnabled();
     expect(button).toHaveFocus();
   });
 
@@ -602,8 +602,8 @@ describe("a read that fails after the session was shown (#301)", () => {
     expect(screen.queryByRole("status")).toBeNull();
   });
 
-  /* A Refresh, then a poll, both out at once (Refresh is disabled, so a poll never starts first); the test answers each by hand. */
-  async function refreshAndPollOut() {
+  /* A Refresh out, then the poll's tick; the test answers by hand. */
+  async function refreshOutAcrossATick() {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
     apiFetch.mockResolvedValueOnce(session([block("123")]));
     render(<ActiveSessionScreen />);
@@ -624,53 +624,43 @@ describe("a read that fails after the session was shown (#301)", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(30_000);
     });
-    expect(answers).toHaveLength(2);
     return answers;
   }
 
-  it("shows no line when a poll answers before a slow Refresh that then fails", async () => {
-    const answers = await refreshAndPollOut();
+  it("skips a poll that comes due while Refresh is out, and draws Refresh's answer", async () => {
+    const answers = await refreshOutAcrossATick();
+    expect(answers).toHaveLength(1);
     await act(async () => {
-      answers[1]?.ok(session([block("123"), block("127")]));
+      answers[0]?.ok(session([block("123"), block("127")]));
       await Promise.resolve();
     });
-    expect(screen.getByText("Blk 127")).toBeInTheDocument();
-    await act(async () => {
-      answers[0]?.fail(new TypeError("Failed to fetch"));
-      await Promise.resolve();
-    });
-    expect(screen.queryByRole("status")).toBeNull();
     expect(screen.getByText("Blk 127")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled();
   });
 
-  it("says nothing of a slow Refresh that fails after a newer poll, and re-enables Refresh when the newest read ends", async () => {
-    const answers = await refreshAndPollOut();
+  it("says a failed Refresh's line although a poll came due meanwhile", async () => {
+    const answers = await refreshOutAcrossATick();
+    expect(answers).toHaveLength(1);
     await act(async () => {
       answers[0]?.fail(new TypeError("Failed to fetch"));
       await Promise.resolve();
     });
-    expect(screen.queryByRole("status")).toBeNull();
-    expect(screen.getByRole("button", { name: "Refreshing…" })).toBeDisabled();
-    await act(async () => {
-      answers[1]?.fail(new TypeError("Failed to fetch"));
-      await Promise.resolve();
-    });
-    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Could not load the session. What is shown may be out of date.",
+    );
+    expect(screen.getByText("Blk 123")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled();
   });
 
-  it("does not let a slow Refresh's older answer replace what a newer poll showed", async () => {
-    const answers = await refreshAndPollOut();
+  it("polls again once the read that held it back has ended", async () => {
+    const answers = await refreshOutAcrossATick();
     await act(async () => {
-      answers[1]?.ok(session([block("123"), block("127")]));
+      answers[0]?.ok(session([block("123")]));
       await Promise.resolve();
     });
     await act(async () => {
-      answers[0]?.ok(session([block("999")]));
-      await Promise.resolve();
+      await vi.advanceTimersByTimeAsync(30_000);
     });
-    expect(screen.getByText("Blk 127")).toBeInTheDocument();
-    expect(screen.queryByText("Blk 999")).toBeNull();
+    expect(answers).toHaveLength(2);
   });
 });

@@ -134,6 +134,9 @@ export function AdminRecords() {
   /* Each pick loads at once, and the poll reads on its own, so on a slow line
      an older answer can land last (D-28-7). */
   const generation = useRef(0);
+  /* An interval poll waits while another read is out: it would be the
+     newest, and drop that read's answer or its failure line. */
+  const out = useRef(0);
 
   /* At large text the line landed under the nav once the sheet had gone.
      Each record that marks something done brings it into view, clear of the
@@ -144,6 +147,8 @@ export function AdminRecords() {
   }, [markedId]);
 
   const load = useCallback(async (current: RecordFilters, read: Read) => {
+    if (read === "poll" && out.current > 0) return;
+    out.current += 1;
     const mine = ++generation.current;
     try {
       const session = await apiFetch<ActiveSession>("/sessions/active");
@@ -168,6 +173,8 @@ export function AdminRecords() {
       setState((previous) =>
         failed(previous, read, failureLine(error, "Could not load the records.")),
       );
+    } finally {
+      out.current -= 1;
     }
   }, []);
 

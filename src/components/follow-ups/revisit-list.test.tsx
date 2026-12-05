@@ -510,7 +510,7 @@ describe("RevisitList", () => {
     expect(noteRevisits).toHaveBeenCalledTimes(1);
   });
 
-  it("re-reads with each tick, and lets only the newest answer land", async () => {
+  it("re-reads with each tick, but not while a read is out", async () => {
     let late: (value: unknown) => void = () => undefined;
     apiFetch
       .mockImplementationOnce(
@@ -525,13 +525,16 @@ describe("RevisitList", () => {
       expect(apiFetch).toHaveBeenCalledTimes(1);
     });
     rerender(<RevisitList active={ACTIVE} tick={2} isAdmin={false} />);
-    expect(await screen.findByText("No households on the list yet.")).toBeInTheDocument();
-    late(list([entry("#05-123")]));
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(screen.queryByText("#05-123")).toBeNull();
+    expect(apiFetch).toHaveBeenCalledTimes(1);
+    late(list([entry("#05-123")]));
+    expect(await screen.findByText("#05-123")).toBeInTheDocument();
+    rerender(<RevisitList active={ACTIVE} tick={3} isAdmin={false} />);
+    expect(await screen.findByText("No households on the list yet.")).toBeInTheDocument();
+    expect(apiFetch).toHaveBeenCalledTimes(2);
   });
 
-  it("ignores a late failure behind a newer answer", async () => {
+  it("says the failure of the read a tick came due behind, without a second read", async () => {
     let fail: (reason: unknown) => void = () => undefined;
     apiFetch
       .mockImplementationOnce(
@@ -546,10 +549,11 @@ describe("RevisitList", () => {
       expect(apiFetch).toHaveBeenCalledTimes(1);
     });
     rerender(<RevisitList active={ACTIVE} tick={2} isAdmin={false} />);
-    await screen.findByText("No households on the list yet.");
-    fail(new TypeError("late"));
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(apiFetch).toHaveBeenCalledTimes(1);
+    fail(new TypeError("late"));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(apiFetch).toHaveBeenCalledTimes(1);
   });
 });
 

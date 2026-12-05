@@ -102,8 +102,9 @@ export function useLeftRow(): LeftRows {
   const noted = useRef(false);
   /* Where the pressed row sat as it left, read once by the sentence that replaces it. */
   const measured = useRef<Measured | null>(null);
-  /* The re-read failed, and the press was then given back: it has nothing left to scroll for. */
+  /* The re-read failed. */
   const failedRead = useRef(false);
+  /* The press was given back to its control. Both set, the press has nothing left to scroll for. */
   const gaveBack = useRef(false);
   /* What had its scroll anchoring turned off for the wait. */
   const unanchored = useRef<HTMLElement | null>(null);

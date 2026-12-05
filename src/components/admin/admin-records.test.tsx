@@ -1423,11 +1423,10 @@ describe("a read that fails after the records were shown (#301)", () => {
     /* Behind the panel, and again at the top of its body, where it can be seen. */
     const lines = screen.getAllByRole("status");
     expect(lines).toHaveLength(2);
-    for (const line of lines) {
-      expect(line).toHaveTextContent(
-        "Could not load the records. What is shown may be out of date.",
-      );
-    }
+    expect(lines[0]).toHaveTextContent(
+      "Could not load the records. What is shown may be out of date.",
+    );
+    expect(lines[1]).toHaveTextContent("The list behind this panel could not be read again.");
     expect(within(screen.getByRole("dialog")).getByRole("status")).toBe(lines[1]);
     expect(screen.getByText("#05-123")).toBeInTheDocument();
   });
@@ -1479,7 +1478,7 @@ describe("a read that fails after the records were shown (#301)", () => {
         await vi.advanceTimersByTimeAsync(0);
       });
       expect(within(panel).getByRole("status")).toHaveTextContent(
-        "What is shown may be out of date.",
+        "The list behind this panel could not be read again.",
       );
       expect(screen.getAllByRole("status")).toHaveLength(2);
 

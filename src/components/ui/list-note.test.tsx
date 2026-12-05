@@ -94,14 +94,15 @@ describe("ListNote", () => {
       return vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => undefined);
     }
 
-    it("brings its Try again into view at the nearest edge, as the alert is drawn", () => {
+    it("brings its alert into view at the nearest edge, as the alert is drawn", () => {
       const scroll = scrollSpy();
       const { rerender } = render(<ListNote note={null} onRetry={() => Promise.resolve()} />);
       expect(scroll).not.toHaveBeenCalled();
       rerender(<ListNote note={pick()} onRetry={() => Promise.resolve()} />);
       expect(scroll).toHaveBeenCalledTimes(1);
-      expect(scroll.mock.contexts[0]).toBe(screen.getByRole("button", { name: "Try again" }));
+      expect(scroll.mock.contexts[0]).toBe(screen.getByRole("alert"));
       expect(scroll).toHaveBeenCalledWith({ block: "nearest", behavior: "instant" });
+      expect(screen.getByRole("alert")).toHaveClass("scroll-clear-nav");
       expect(screen.getByRole("button", { name: "Try again" })).toHaveClass("scroll-clear-nav");
     });
 
@@ -173,7 +174,10 @@ describe("PanelNote", () => {
     rerender(<PanelNote note={more()} onRetry={vi.fn()} />);
     expect(container).toBeEmptyDOMElement();
     rerender(<PanelNote note={reload()} onRetry={vi.fn()} />);
-    expect(screen.getByRole("status")).toHaveTextContent("What is shown may be out of date.");
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "The list behind this panel could not be read again.",
+    );
+    expect(screen.getByRole("status")).not.toHaveTextContent("out of date");
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
     rerender(<PanelNote note={{ kind: "loaded", n: 2 }} onRetry={vi.fn()} />);
     expect(screen.getByRole("status")).toHaveTextContent("Loaded.");

@@ -71,6 +71,9 @@ export function SessionHouseholds({
   const [notice, setNotice] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const generation = useRef(0);
+  /* An interval poll waits while another read is out: it would be the
+     newest, and drop that read's answer or its failure line. */
+  const out = useRef(0);
   /* Synchronous, so two taps in one frame send one request (D-74-44). */
   const removingNow = useRef(false);
   /* Noted on the row's Remove, never on its confirm: a refusal ends there,
@@ -83,6 +86,8 @@ export function SessionHouseholds({
   const { failed } = left;
   const load = useCallback(
     async (read: Read) => {
+      if (read === "poll" && out.current > 0) return;
+      out.current += 1;
       const mine = ++generation.current;
       try {
         const list = await apiFetch<SessionHouseholdList>(`/sessions/${sessionId}/households`);
@@ -94,6 +99,8 @@ export function SessionHouseholds({
           failed();
           setState((previous) => failedRead(previous, read, FAILED));
         }
+      } finally {
+        out.current -= 1;
       }
     },
     [sessionId, onCounted, failed],

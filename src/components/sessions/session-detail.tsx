@@ -42,9 +42,14 @@ export function SessionDetail({ sessionId }: { sessionId: string }) {
      the newest answer may land (D-28-7). An older one drew "Running now"
      over a session read since as ended. */
   const generation = useRef(0);
+  /* An interval poll waits while another read is out: it would be the
+     newest, and drop that read's answer or its failure line. */
+  const out = useRef(0);
 
   const load = useCallback(
     async (read: Read) => {
+      if (read === "poll" && out.current > 0) return;
+      out.current += 1;
       const mine = ++generation.current;
       try {
         const [session, blocks] = await Promise.all([
@@ -59,6 +64,8 @@ export function SessionDetail({ sessionId }: { sessionId: string }) {
         setState((previous) =>
           failed(previous, read, failureLine(error, "Could not load this session.")),
         );
+      } finally {
+        out.current -= 1;
       }
     },
     [sessionId],

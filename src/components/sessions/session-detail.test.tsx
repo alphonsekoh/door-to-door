@@ -700,10 +700,9 @@ describe("SessionDetail", () => {
       }
     });
 
-    /* Sent after Reopen's refusal, the poll shows the state "already
-       running" names, or a later one: it ends Reopen's wait as Reopen's own
-       re-read would, keeping the sentence under End and in view. */
-    it("lets a poll sent after a refused Reopen's re-read end its wait", async () => {
+    /* A poll that comes due while Reopen's re-read is out is skipped; that
+       re-read ends the wait, keeping the sentence under End and in view. */
+    it("skips a poll while a refused Reopen's re-read is out, and that re-read ends its wait", async () => {
       const RUNNING = "This session is already running, so it cannot be reopened.";
       vi.useFakeTimers({ shouldAdvanceTime: true });
       const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
@@ -722,26 +721,18 @@ describe("SessionDetail", () => {
         const alert = await screen.findByRole("alert");
         expect(alert).toHaveTextContent(RUNNING);
         expect(reads.sent()).toBe(2);
-        reads.visits(3);
         await poll();
-        expect(reads.sent()).toBe(3);
+        expect(reads.sent()).toBe(2);
         const before = scrolled.mock.calls.length;
 
-        await reads.answer(2, "active");
+        await reads.answer(1, "active");
 
         expect(screen.getByText("Running now")).toBeInTheDocument();
-        expect(screen.getByText("3 visited")).toBeInTheDocument();
+        expect(screen.getByText("2 visited")).toBeInTheDocument();
         const end = screen.getByRole("button", { name: "End session" });
         expect(end).toBe(reopen);
         expect(screen.getByRole("alert")).toBe(alert);
         expect(alert).toHaveTextContent(RUNNING);
-        expect(scrolled.mock.contexts.slice(before)).toEqual([alert, end]);
-
-        await reads.answer(1, "active");
-
-        expect(screen.getByText("3 visited")).toBeInTheDocument();
-        expect(screen.queryByText("2 visited")).toBeNull();
-        expect(screen.getByRole("alert")).toBe(alert);
         expect(scrolled.mock.contexts.slice(before)).toEqual([alert, end]);
       } finally {
         scrolled.mockRestore();
@@ -749,7 +740,7 @@ describe("SessionDetail", () => {
       }
     });
 
-    it("drops the first read's failure once the poll, sent after it, has drawn the page", async () => {
+    it("skips a poll while the first read is out, and says that read's failure", async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
       try {
         const reads = serveHeld(new Map());
@@ -758,14 +749,11 @@ describe("SessionDetail", () => {
           expect(reads.sent()).toBe(1);
         });
         await poll();
-        expect(reads.sent()).toBe(2);
-        await reads.answer(1, "active");
-        expect(screen.getByText("Running now")).toBeInTheDocument();
+        expect(reads.sent()).toBe(1);
 
         await reads.fail(0, new TypeError("Failed to fetch"));
 
-        expect(screen.queryByText("Could not load this session.")).toBeNull();
-        expect(screen.getByText("Running now")).toBeInTheDocument();
+        expect(screen.getByText(/Could not load this session\./)).toBeInTheDocument();
       } finally {
         vi.useRealTimers();
       }

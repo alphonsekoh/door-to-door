@@ -40,9 +40,14 @@ export function ActiveSessionScreen() {
   /* A slow read must not land over a newer one: a failed Refresh would show its
      line under fresh data, or an older poll would clear it. */
   const generation = useRef(0);
+  /* An interval poll waits while another read is out: it would be the
+     newest, and drop that read's answer or its failure line. */
+  const out = useRef(0);
 
   const load = useCallback(
     async (read: Extract<Read, "first" | "poll" | "reload">) => {
+      if (read === "poll" && out.current > 0) return;
+      out.current += 1;
       const mine = ++generation.current;
       if (read !== "first") setRefreshing(true);
       try {
@@ -62,6 +67,7 @@ export function ActiveSessionScreen() {
           );
         }
       } finally {
+        out.current -= 1;
         if (mine === generation.current) {
           setRefreshing(false);
           giveBack();

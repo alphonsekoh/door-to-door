@@ -919,7 +919,7 @@ describe("a read that fails after the list was shown (#301)", () => {
     /* Behind the panel, where a locked page cannot reach it, and in the panel. */
     expect(screen.getAllByRole("status")).toHaveLength(2);
     expect(within(screen.getByRole("dialog")).getByRole("status")).toHaveTextContent(
-      "Could not load the list. What is shown may be out of date.",
+      "The list behind this panel could not be read again.",
     );
     expect(doors()).toEqual(["#05-12"]);
   });

@@ -45,6 +45,9 @@ export function RevisitList({
   const sessionId = active.session.id;
   /* A poll and a Refresh can overlap; only the newest answer may land. */
   const generation = useRef(0);
+  /* An interval poll waits while another read is out: it would be the
+     newest, and drop that read's answer or its failure line. */
+  const out = useRef(0);
   /* The newest session answer, for the offline copy, without re-reading
      the list every time the screen's poll hands over a new object. */
   const latest = useRef(active);
@@ -54,6 +57,8 @@ export function RevisitList({
 
   const load = useCallback(
     async (read: Read) => {
+      if (read === "poll" && out.current > 0) return;
+      out.current += 1;
       const mine = ++generation.current;
       try {
         const list = await apiFetch<List>(`/sessions/${sessionId}/revisits`);
@@ -62,6 +67,8 @@ export function RevisitList({
         noteRevisits(latest.current, list.data);
       } catch {
         if (mine === generation.current) setState((previous) => failed(previous, read, FAILED));
+      } finally {
+        out.current -= 1;
       }
     },
     [sessionId, noteRevisits],

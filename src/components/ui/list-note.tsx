@@ -13,9 +13,10 @@ const TRY_AGAIN = "min-h-11 text-body font-medium btn-text";
  * answer another question. A failed reload is a line above the rows, which
  * stay. Neither takes focus or scrolls: the member is not at it.
  *
- * A failed pick is brought into view, its Try again at the nearest edge: the
+ * A failed pick is brought into view, the whole alert at the nearest edge: the
  * member changed a control that may sit mid-screen, so the alert can fall under
- * the nav or a banner. Not if they have scrolled since they last pressed
+ * the nav or a banner, and a message that wraps at large text must not be cut
+ * off at the top. Not if they have scrolled since they last pressed
  * anything, as a late answer must not pull them back.
  *
  * Try again reads again and gives focus back, to itself on a failure and to
@@ -26,14 +27,19 @@ const TRY_AGAIN = "min-h-11 text-body font-medium btn-text";
 export function ListNote({
   note,
   onRetry,
+  words,
 }: {
   note: HeldNote | null;
   onRetry?: () => Promise<void>;
+  /* Said in place of a failed reload's own message and its "may be out of
+     date": for a panel, whose own content is not what failed. */
+  words?: string;
 }) {
   const { notePress, giveBack } = usePressFocus();
   const [retrying, setRetrying] = useState(false);
   const loaded = useRef<HTMLParagraphElement>(null);
   const tryAgainButton = useRef<HTMLButtonElement>(null);
+  const alertBox = useRef<HTMLDivElement>(null);
   const scrolled = useRef(false);
   useEffect(() => {
     const unwatch = watchScrolling(() => {
@@ -53,7 +59,7 @@ export function ListNote({
   const pickFailure = note?.kind === "failed" && note.read === "pick" ? note.n : null;
   useLayoutEffect(() => {
     if (pickFailure !== null && !scrolled.current) {
-      tryAgainButton.current?.scrollIntoView({ block: "nearest", behavior: "instant" });
+      alertBox.current?.scrollIntoView({ block: "nearest", behavior: "instant" });
     }
   }, [pickFailure]);
 
@@ -102,7 +108,11 @@ export function ListNote({
 
   if (note.read === "pick") {
     return (
-      <div role="alert" className="rounded-xl border border-border bg-surface-muted p-4">
+      <div
+        ref={alertBox}
+        role="alert"
+        className="scroll-clear-nav rounded-xl border border-border bg-surface-muted p-4"
+      >
         <p key={note.n} className="text-body">
           {note.message}
         </p>
@@ -114,7 +124,7 @@ export function ListNote({
   return (
     <div className="flex flex-wrap items-center gap-x-3">
       <p key={note.n} role="status" className="text-caption text-foreground-muted">
-        {note.message} What is shown may be out of date.
+        {words ?? `${note.message} What is shown may be out of date.`}
       </p>
       {tryAgain}
     </div>
@@ -137,7 +147,11 @@ export function PanelNote({
   const here = note?.kind === "loaded" || (note?.kind === "failed" && note.read === "reload");
   return here ? (
     <div className="mb-3">
-      <ListNote note={note} onRetry={onRetry} />
+      <ListNote
+        note={note}
+        onRetry={onRetry}
+        words="The list behind this panel could not be read again."
+      />
     </div>
   ) : null;
 }

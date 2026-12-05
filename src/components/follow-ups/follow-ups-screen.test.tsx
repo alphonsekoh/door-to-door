@@ -998,6 +998,58 @@ describe("a read that fails after the list was shown (#301)", () => {
     expect(screen.getByRole("button", { name: "Mark done" })).toHaveFocus();
   });
 
+  it("gives Loaded. the focus when Try again by key drops the row, with Marked done. drawn and unfocused", async () => {
+    const user = userEvent.setup();
+    let release: (value: unknown) => void = () => undefined;
+    let phase: "before" | "failing" | "after" = "before";
+    let answer: () => void = () => undefined;
+    apiFetch.mockImplementation((_path: string, init?: { method?: string }) => {
+      if (init?.method !== undefined) {
+        return new Promise((resolve) => {
+          release = (value) => {
+            phase = "failing";
+            resolve(value);
+          };
+        });
+      }
+      if (phase === "failing") return Promise.reject(new TypeError("offline"));
+      if (phase === "after") {
+        return new Promise((resolve) => {
+          answer = () => {
+            resolve(page([note("2")]));
+          };
+        });
+      }
+      return Promise.resolve(page([note("1"), note("2")]));
+    });
+    render(<FollowUpsScreen />);
+    const markDone = (await screen.findAllByRole("button", { name: "Mark done" })).at(0);
+    if (markDone === undefined) throw new Error("no Mark done");
+    await pressByKey(user, markDone);
+    await focusDropped();
+    await act(async () => {
+      release({});
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await screen.findByText(/What is shown may be out of date/);
+
+    phase = "after";
+    await pressByKey(user, screen.getByRole("button", { name: "Try again" }));
+    await focusDropped();
+    await act(async () => {
+      answer();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    const loaded = await screen.findByText("Loaded.");
+    await waitFor(() => {
+      expect(loaded).toHaveFocus();
+    });
+    const sentence = screen.getByText("Marked done.");
+    expect(sentence).not.toHaveFocus();
+    expect(screen.queryByText("Note 1")).toBeNull();
+  });
+
   it("draws the sentence a Try again by tap brings without scrolling to it", async () => {
     const scroll = vi
       .spyOn(Element.prototype, "scrollIntoView")

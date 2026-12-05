@@ -1438,7 +1438,7 @@ describe("a read that fails after the records were shown (#301)", () => {
     /* Behind the panel, and at the top of its body, where it can be seen. */
     expect(screen.getAllByRole("status")).toHaveLength(2);
     expect(within(screen.getByRole("dialog")).getByRole("status")).toHaveTextContent(
-      "Could not load the records. What is shown may be out of date.",
+      "The list behind this panel could not be read again.",
     );
     expect(screen.getByText(door("Blk 123, #05-123"))).toBeInTheDocument();
   });
