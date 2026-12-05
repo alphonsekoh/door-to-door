@@ -31,8 +31,8 @@ schema and server are untouched (D-10-2).
   never `reset()`. Back retraces or goes to `/`, and whether to show it is decided after
   `ScreenTrailKeeper` has recorded the path (`useSyncExternalStore`), so a first paint does
   not hide it. The heading takes focus (as D-287-1). No error text, code or digest is shown
-  (D-165-2). Try again, like Refresh, leaves with its screen, so no focus is given back
-  (D-221-2). _Why:_ a stale app's crash says nothing the member can act on, and `retry` also
+  (D-165-2). Try again leaves with its screen, so no focus is given back (D-221-2). _Its "like
+  Refresh" no longer holds (D-301-6): Refresh keeps its button._ _Why:_ a stale app's crash says nothing the member can act on, and `retry` also
   recovers a server component's failure.
 - **D-297-4 · The error state offers Update through the banner's own logic.**
   `useWaitingUpdate` (`src/lib/hooks/use-waiting-update.ts`) drives both it and

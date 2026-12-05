@@ -26,7 +26,7 @@ no contract, schema or server change.
   keeps it. The approvals section stays with "(0)" while its sentence shows, and an
   emptied list draws it above whichever empty message shows. _Why:_ D-233-6 says it where
   the press was; D-213-2 and #282's device check found a sentence above the list sits off
-  screen. Refines D-282-9 (where its notice shows).
+  screen. Refines D-282-9 (where its notice shows). _Refined by D-301-22:_ after a failed re-read, "Loaded." takes focus over a sentence the same read draws.
 - **D-300-3 · Targets are lines, never controls.** _Why:_ a second Enter or Space acts on
   nothing (issue Q2); nothing ever lands on the next row's button.
 - **D-300-4 · Its place is the row's index at the press, among its list's rows now drawn.**
@@ -40,7 +40,7 @@ no contract, schema or server change.
   (`li`, `tr` or `div`), and `giveBack(fallback, { scroll })` takes the fallback from
   `rows.arrived(n, held)`. Show more has its own instance. List ids are namespaced
   (`list:id`) because eslint-config-next's react-hooks rules forbid the alternatives; React
-  Compiler is not enabled at runtime. Refines D-233-3. _Why:_ one rule whatever the order
+  Compiler is not enabled at runtime. Refines D-233-3. _Refined by D-301-22 (the spent press)._ _Why:_ one rule whatever the order
   of close and re-read; the row's own hook unmounts with it.
 - **D-300-6 · A modal that closes after its opener left names the sentence as
   `returnFocus`.** Each target exists only while it says this outcome, and each opener
@@ -83,7 +83,7 @@ no contract, schema or server change.
 - **D-300-14 · Out of scope.** Amendments that drop their row (proposed follow-up: Records
   on a filter change, All records and Team records on a first-page re-read); a poll or
   another admin dropping a row; local dismissals (Got it, hint cards); approvals' stale
-  409; a re-read that fails after a success (as D-221-2).
+  409; a re-read that fails after a success (as D-221-2; _answered by D-301-8_).
 - **D-300-15 · Vitest per place; one E2E line in `teams.spec.ts`, no new spec.** After
   Leave, "You are not on a team yet." is focused, on both engines. `test/at.ts` gives
   `at` and `methodOf` to the new tests. _Why:_ D-90-11 (jsdom enforces no inert), D-37-6.
@@ -116,7 +116,7 @@ no contract, schema or server change.
   _(orchestrator's choice; the owner can override)_. Extends D-233-4 to taps, which said a
   tap "still moves nothing"; refines D-208-7 and D-213-3 for fallbacks. Covers Sign out
   everywhere. _Why:_ a sighted member who tapped must see what happened (#282's finding);
-  a member who has scrolled on keeps their view.
+  a member who has scrolled on keeps their view. _Refined by D-301-22:_ not once a failed re-read has given the press back.
 - **D-300-19 · All erasure sentences, and refusals that take a row away, use the info
   tone** _(orchestrator's choice; the owner can override)_. `LeftRow.tone`. _Why:_ they
   say a plain fact, not a success, and D-282-9's notice was already info.
@@ -170,7 +170,9 @@ no contract, schema or server change.
 - The "(0)" approvals section stays until another approval action or a remount.
 - A failed re-read leaves the sentence pending and anchoring off until the next press (the
   unit panel's parent re-read, until the next press in the panel or its unmount); two lists
-  sharing `<html>` share that. Focus stays on the page, as D-221-2.
+  sharing `<html>` share that. ~~Focus stays on the page, as D-221-2.~~ _Replaced by D-301-8 and
+  D-301-22:_ the pressed control gets focus back, and a sentence a later read draws is
+  drawn with no focus and no scroll.
 - Scrolling that sends no events (VoiceOver's three-finger scroll, Switch Control and
   Voice Control, Firefox's scrollbar, middle-click autoscroll) goes unseen, so the sentence
   can be pulled into view with a nearest scroll; never a jump. Scrolling inside a sheet

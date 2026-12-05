@@ -197,7 +197,7 @@ Slice 3 (D-283-20 to D-283-27). The code cites D-283-21 to D-283-23.
 - **D-283-23 · From lg a list's door opens the history panel; below lg it stays a link to
   the household's page.** Offered only where the table shows (the `list-table` band), not
   at every width from lg (a deviation from the plan the reviewer endorsed). Keeps D-30-2.
-  _Why:_ the panel is the planner's pattern (D-283-18), the link is what a phone has.
+  _Why:_ the panel is the planner's pattern (D-283-18), the link is what a phone has. _Extended by D-301-19:_ the open panel also shows a failed re-read of its list.
 - **D-283-24 · The `list-table` variant is a table from lg once its box is 50rem.**
   Beside `tabular` (36rem) and `wide-table` (46rem, D-283-14). Measured minimums (the
   comment in `globals.css`): Needs a return visit 39.9rem; Records with a long note 45.4rem
