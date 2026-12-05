@@ -54,7 +54,7 @@ schema or server change.
   from the first page and keeps the term. A page or failure for filters just left, or a
   Show more overtaken by a reload, sets nothing, and only the newest read ends the busy
   state. The rows on screen stay while new ones load, so the controls stay mounted and
-  keep focus. Extends D-28-7 and D-88-3 to this list. _Extended to Home by D-301-21; its failure now keeps the list (D-301-7)._ _Why:_ a stale page must not
+  keep focus. Extends D-28-7 and D-88-3 to this list. _Extended to Home by D-301-21; its failure now keeps the list (D-301-7)._ _Refined by D-304-3, D-304-11:_ a first-page read out at an amend is sent again, and the patch is the newest read. _Why:_ a stale page must not
   appear under new filters, nor a late failure swap the new rows for an alert.
 - **D-246-9 · Search, block select and toggle stacked full width, then Clear filters, a
   text button; the Added notice keeps its place above the rows; Show more goes under

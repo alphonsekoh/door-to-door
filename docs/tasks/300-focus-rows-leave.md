@@ -26,7 +26,7 @@ no contract, schema or server change.
   keeps it. The approvals section stays with "(0)" while its sentence shows, and an
   emptied list draws it above whichever empty message shows. _Why:_ D-233-6 says it where
   the press was; D-213-2 and #282's device check found a sentence above the list sits off
-  screen. Refines D-282-9 (where its notice shows). _Refined by D-301-22:_ after a failed re-read, "Loaded." takes focus over a sentence the same read draws.
+  screen. Refines D-282-9 (where its notice shows). _Refined by D-301-22:_ after a failed re-read, "Loaded." takes focus over a sentence the same read draws. _Extended by D-304-2:_ an amended record the filters no longer take leaves this way.
 - **D-300-3 · Targets are lines, never controls.** _Why:_ a second Enter or Space acts on
   nothing (issue Q2); nothing ever lands on the next row's button.
 - **D-300-4 · Its place is the row's index at the press, among its list's rows now drawn.**
@@ -48,7 +48,7 @@ no contract, schema or server change.
   team, Leave team, a session household's Remove), `TeamSheet` (create), `EraseSheet`
   (unit and account, and the erasure list's Erase confirm), `FollowUpSheet` (household
   page, panel anchors, the Saved line), `PromoteSheet` through `PromoteButton` (household
-  page, the Saved line) and `WithdrawRequestSheet`. The prop is one stable ref for the
+  page, the Saved line), `WithdrawRequestSheet` and, _by D-304-4,_ `AmendVisitSheet` (Records, All records, `OwnRecords`). The prop is one stable ref for the
   modal's life. Extends D-90-9 and D-119-15's "only Not saved is". _Why:_ the page is inert
   until the modal's cleanup, so focus given in the close's own commit lands nowhere (R-213).
 - **D-300-7 · An opener that leaves without being a row gives focus to the sentence that
@@ -83,7 +83,7 @@ no contract, schema or server change.
 - **D-300-14 · Out of scope.** Amendments that drop their row (proposed follow-up: Records
   on a filter change, All records and Team records on a first-page re-read); a poll or
   another admin dropping a row; local dismissals (Got it, hint cards); approvals' stale
-  409; a re-read that fails after a success (as D-221-2; _answered by D-301-8_).
+  409; a re-read that fails after a success (as D-221-2; _answered by D-301-8_). _Amendments that drop their row answered by D-304-2._
 - **D-300-15 · Vitest per place; one E2E line in `teams.spec.ts`, no new spec.** After
   Leave, "You are not on a team yet." is focused, on both engines. `test/at.ts` gives
   `at` and `methodOf` to the new tests. _Why:_ D-90-11 (jsdom enforces no inert), D-37-6.

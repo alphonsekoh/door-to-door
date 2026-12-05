@@ -48,12 +48,15 @@ UI only; no contract, schema or server change.
 - **D-257-6 · All records asks for the page after the rows loaded, not a count of taps.**
   _Why:_ a tap count was a second way to skip 101 to 200. After Show more, a Try again or
   an amend reload restarted the list from page 1, but the count still asked for 200.
+  _Refined by D-304-1:_ an amend no longer reloads.
 - **D-257-7 · Records draws only its newest read.** Every read starts a generation: a
   pick, the 30 s poll, Try again, and the reloads after an amendment or after recording
   for a member. A late answer, failure or 404 ("no session") draws nothing. Extends
   D-28-7, D-88-3 and D-234-4 to Records. _Why:_ each pick now loads at once, and the poll
   reads on its own, so an older answer can land last. _Trade-off:_ D-234's slow-line limit
   applies. A read slower than 30 s is never drawn, and `apiFetch` has no timeout.
+  _Refined by D-304-1, D-304-3:_ an amendment is patched in, not reloaded, and bumps the
+  generation.
 - **D-257-8 · All records' and Records' effect cleanup bumps the generation (D-246-13
   applied), unlike D-234-3.** Each screen has a fake-timer test that isolates the bump.
   _Why:_ as on Needs a return visit, the effect re-runs on every pick and defers its load
