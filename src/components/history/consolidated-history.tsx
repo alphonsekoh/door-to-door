@@ -3,9 +3,10 @@
 import { INTEREST_OUTCOMES } from "@/lib/visits/outcome-only";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { HouseholdHistorySheet } from "@/components/households/household-history-sheet";
 import { AmendVisitSheet } from "@/components/visits/amend-visit-sheet";
+import { LeftLine, withLeftLine } from "@/components/ui/left-line";
 import { ListNote, PanelNote, PageFailure } from "@/components/ui/list-note";
 import { InterestChip } from "@/components/ui/interest-chip";
 import { VisitByline } from "@/components/visits/visit-byline";
@@ -26,9 +27,12 @@ import { apiFetch } from "@/lib/api-client";
 import { answered, failed, type Held, pickFailed, type Read } from "@/lib/lists/held";
 import { failureLine } from "@/lib/failure-line";
 import { historyToCsv } from "@/lib/csv";
+import { AMENDED_GONE, afterAmend, amendTakes, type Amended } from "@/lib/history/amended";
 import { asHouseholdSummary } from "@/lib/history/history";
 import { useAddressFilters } from "@/lib/hooks/use-address-filters";
+import { useLeftRow } from "@/lib/hooks/use-left-row";
 import { usePressFocus } from "@/lib/hooks/use-press-focus";
+import { leftRowAttr } from "@/lib/lists/left-row";
 import { useSearchTerm } from "@/lib/hooks/use-search-term";
 import { loadAllUsers } from "@/lib/session/users";
 import { formatDay } from "@/lib/history/dates";
@@ -84,7 +88,12 @@ export function ConsolidatedHistory() {
   const [teamState, setTeamState] = useState<{ outing: string; teams: Team[] } | null>(null);
   /* Switching sessions quickly must not leave the previous session's teams. */
   const teamsGeneration = useRef(0);
-  const [amending, setAmending] = useState<HistoryEntry | null>(null);
+  /* With where the record was, in its household's and among the households, for the sentence that replaces it. */
+  const [amending, setAmending] = useState<{
+    entry: HistoryEntry;
+    at: number;
+    groupAt: number;
+  } | null>(null);
   const [viewing, setViewing] = useState<{ householdId: string; door: string } | null>(null);
   /* Where focus goes as the panel closes on a household whose records have
      gone (an erasure; a reload to the first page); otherwise the door. */
@@ -102,6 +111,15 @@ export function ConsolidatedHistory() {
      (D-28-7). A first page supersedes every load before it; a further page
      belongs to the list it extends. */
   const generation = useRef(0);
+  /* A record an amendment takes off the list is replaced by a sentence
+     (D-304-2). Its sheet's save lands in the render it was pressed in, so the
+     list it patches is read from here. */
+  const leftRows = useLeftRow();
+  const { clear: clearLeft } = leftRows;
+  const loaded = useRef<Records | null>(null);
+  useLayoutEffect(() => {
+    loaded.current = state.status === "ready" ? state.data : null;
+  });
 
   const load = useCallback(
     async (current: HistoryFilters, at: number, read: Read) => {
@@ -165,6 +183,7 @@ export function ConsolidatedHistory() {
     /* Deferred with the loads rather than run inline: React warns that setting
        state synchronously in an effect triggers a cascading render. */
     const timer = setTimeout(() => {
+      clearLeft();
       void load(current, 0, "pick");
       void loadPickers();
     }, 0);
@@ -174,7 +193,7 @@ export function ConsolidatedHistory() {
          that lands in it must not be drawn (D-246-13). */
       generation.current += 1;
     };
-  }, [load, loadPickers, search]);
+  }, [load, loadPickers, search, clearLeft]);
 
   /* Teams belong to one session, so they are listed only once one is chosen,
      and a failure just leaves the picker empty. */
@@ -269,6 +288,45 @@ export function ConsolidatedHistory() {
     }
   }
 
+  /* The server's answer replaces the record and the identity sent goes onto its
+     household's; nothing is re-read, so the loaded pages stay. The patch is
+     newer than any read out, so none of them may draw the old record back
+     (D-304-1, D-304-3). */
+  function amended(from: { entry: HistoryEntry; at: number; groupAt: number }, result: Amended) {
+    const data = loaded.current;
+    if (data !== null) {
+      const next = afterAmend(data, result, {
+        taken: (entry) =>
+          amendTakes(entry, { interestLevel: filters.interestLevel, religion: filters.religion }),
+        shown: (entry) => matchesHistorySearch(entry, filters.q),
+      });
+      generation.current += 1;
+      setBusy(false);
+      setState((previous) =>
+        previous.status === "ready"
+          ? { ...previous, data: { entries: next.entries, total: next.total } }
+          : previous,
+      );
+      if (next.gone) {
+        const household = from.entry.household.id;
+        /* Among its household's records while the household still shows one, else among the households. */
+        const stays = next.entries.some(
+          (entry) =>
+            entry.household.id === household &&
+            entry.visit.id !== result.visit.id &&
+            matchesHistorySearch(entry, filters.q),
+        );
+        leftRows.leave(
+          stays
+            ? { list: household, id: result.visit.id, at: from.at }
+            : { list: "households", id: household, at: from.groupAt },
+          AMENDED_GONE,
+        );
+      }
+    }
+    setAmending(null);
+  }
+
   const stillShown =
     viewing === null ||
     state.status !== "ready" ||
@@ -311,6 +369,10 @@ export function ConsolidatedHistory() {
   const { note } = state;
   const visible = entries.filter((entry) => matchesHistorySearch(entry, filters.q));
   const groups = groupByHousehold(visible);
+  const goneHousehold = leftRows.placed(
+    "households",
+    groups.map((group) => group.key),
+  );
 
   return (
     /* From lg, where the page has room for it, the filters are a pane beside
@@ -330,6 +392,7 @@ export function ConsolidatedHistory() {
               type="search"
               value={q}
               onChange={(event) => {
+                clearLeft();
                 setQ(event.target.value);
               }}
               placeholder="Unit, name or contact"
@@ -517,6 +580,7 @@ export function ConsolidatedHistory() {
               <button
                 type="button"
                 onClick={() => {
+                  clearLeft();
                   setQ("");
                   chooseFilters("");
                 }}
@@ -538,6 +602,10 @@ export function ConsolidatedHistory() {
           <ListNote note={note} onRetry={() => load(filters, 0, "retry")} />
           {pickFailed(note) ? null : (
             <>
+              {/* A list left empty says what happened above its empty line. */}
+              {groups.length === 0 && goneHousehold !== null ? (
+                <LeftLine rows={leftRows} left={goneHousehold.left} as="div" />
+              ) : null}
               {groups.length === 0 ? (
                 <p className="rounded-xl border border-dashed border-border bg-surface-muted p-5 text-body text-foreground-muted">
                   {entries.length === 0 && search === ""
@@ -546,87 +614,109 @@ export function ConsolidatedHistory() {
                 </p>
               ) : (
                 <ul className="space-y-2">
-                  {groups.map((group) => {
-                    const { household, block } = group;
-                    return (
-                      <li
-                        key={group.key}
-                        className="rounded-xl border border-border bg-surface p-4"
-                      >
-                        {/* The count drops under, on the right, once the door would
+                  {withLeftLine(
+                    groups,
+                    goneHousehold,
+                    (group) => group.key,
+                    (group, groupAt) => {
+                      const { household, block } = group;
+                      return (
+                        <li
+                          {...leftRowAttr("households", group.key)}
+                          className="rounded-xl border border-border bg-surface p-4"
+                        >
+                          {/* The count drops under, on the right, once the door would
                     have under 12ch: squeezed, the name was cut to a few
                     letters at the largest text. */}
-                        <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-                          <Link
-                            href={`/households/${household.id}`}
-                            className="flex min-h-11 min-w-0 flex-[1_1_12ch] flex-col justify-center lg:hidden"
-                          >
-                            <span className="block text-body font-semibold tabular-nums">
-                              Blk {block.name}, <UnitNumber value={household.unitNumber} />
-                            </span>
-                            {household.name === null ? null : (
-                              <span className="block truncate text-caption text-foreground-muted">
-                                {household.name}
+                          <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                            <Link
+                              href={`/households/${household.id}`}
+                              className="flex min-h-11 min-w-0 flex-[1_1_12ch] flex-col justify-center lg:hidden"
+                            >
+                              <span className="block text-body font-semibold tabular-nums">
+                                Blk {block.name}, <UnitNumber value={household.unitNumber} />
                               </span>
-                            )}
-                          </Link>
-                          {/* From lg the door opens its history beside the list
-                      (D-283-23), and is a link to its page below that. */}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setViewing({
-                                householdId: household.id,
-                                door: `Blk ${block.name} · ${household.unitNumber}`,
-                              });
-                            }}
-                            className="hidden min-h-11 min-w-0 flex-[1_1_12ch] flex-col justify-center text-left lg:flex"
-                          >
-                            <span className="block text-body font-semibold tabular-nums">
-                              <span className="sr-only">History for</span>{" "}
-                              {`Blk ${block.name}, ${household.unitNumber}`}
-                            </span>
-                            {household.name === null ? null : (
-                              <span className="block truncate text-caption text-foreground-muted">
-                                {household.name}
-                              </span>
-                            )}
-                          </button>
-                          <span className="ml-auto shrink-0 text-caption text-foreground-muted">
-                            {group.entries.length} {group.entries.length === 1 ? "visit" : "visits"}
-                          </span>
-                        </div>
-
-                        {/* Oldest first, so the trajectory reads left to right. */}
-                        <ol className="mt-3 space-y-2">
-                          {group.entries.map((entry) => (
-                            <li key={entry.visit.id}>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setAmending(entry);
-                                }}
-                                className="flex min-h-11 w-full flex-wrap items-center gap-x-3 gap-y-1 press-row py-1 text-left"
-                              >
-                                <span className="min-w-0 flex-[1_1_12ch]">
-                                  <span className="block text-caption break-words text-foreground-muted">
-                                    {formatDay(entry.visit.createdAt)} · {entry.session.title}
-                                  </span>
-                                  <VisitByline visit={entry.visit} prefix="By " />
-                                  {entry.visit.description === "" ? null : (
-                                    <span className="block truncate text-caption">
-                                      {entry.visit.description}
-                                    </span>
-                                  )}
+                              {household.name === null ? null : (
+                                <span className="block truncate text-caption text-foreground-muted">
+                                  {household.name}
                                 </span>
-                                <InterestChip level={entry.visit.interestLevel} />
-                              </button>
-                            </li>
-                          ))}
-                        </ol>
-                      </li>
-                    );
-                  })}
+                              )}
+                            </Link>
+                            {/* From lg the door opens its history beside the list
+                      (D-283-23), and is a link to its page below that. */}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setViewing({
+                                  householdId: household.id,
+                                  door: `Blk ${block.name} · ${household.unitNumber}`,
+                                });
+                              }}
+                              className="hidden min-h-11 min-w-0 flex-[1_1_12ch] flex-col justify-center text-left lg:flex"
+                            >
+                              <span className="block text-body font-semibold tabular-nums">
+                                <span className="sr-only">History for</span>{" "}
+                                {`Blk ${block.name}, ${household.unitNumber}`}
+                              </span>
+                              {household.name === null ? null : (
+                                <span className="block truncate text-caption text-foreground-muted">
+                                  {household.name}
+                                </span>
+                              )}
+                            </button>
+                            <span className="ml-auto shrink-0 text-caption text-foreground-muted">
+                              {group.entries.length}{" "}
+                              {group.entries.length === 1 ? "visit" : "visits"}
+                            </span>
+                          </div>
+
+                          {/* Oldest first, so the trajectory reads left to right. */}
+                          <ol className="mt-3 space-y-2">
+                            {withLeftLine(
+                              group.entries,
+                              leftRows.placed(
+                                group.key,
+                                group.entries.map((entry) => entry.visit.id),
+                              ),
+                              (entry) => entry.visit.id,
+                              (entry, at) => (
+                                <li {...leftRowAttr(group.key, entry.visit.id)}>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      leftRows.notePress();
+                                      leftRows.clear();
+                                      setAmending({ entry, at, groupAt });
+                                    }}
+                                    className="flex min-h-11 w-full flex-wrap items-center gap-x-3 gap-y-1 press-row py-1 text-left"
+                                  >
+                                    <span className="min-w-0 flex-[1_1_12ch]">
+                                      <span className="block text-caption break-words text-foreground-muted">
+                                        {formatDay(entry.visit.createdAt)} · {entry.session.title}
+                                      </span>
+                                      <VisitByline visit={entry.visit} prefix="By " />
+                                      {entry.visit.description === "" ? null : (
+                                        <span className="block truncate text-caption">
+                                          {entry.visit.description}
+                                        </span>
+                                      )}
+                                    </span>
+                                    <InterestChip level={entry.visit.interestLevel} />
+                                  </button>
+                                </li>
+                              ),
+                              (left) => (
+                                <LeftLine rows={leftRows} left={left} />
+                              ),
+                            )}
+                          </ol>
+                        </li>
+                      );
+                    },
+                    (left) => (
+                      <LeftLine rows={leftRows} left={left} />
+                    ),
+                  )}
                 </ul>
               )}
 
@@ -679,13 +769,13 @@ export function ConsolidatedHistory() {
       <SheetPresence>
         {amending === null ? null : (
           <AmendVisitSheet
-            entry={asHouseholdSummary(amending)}
+            entry={asHouseholdSummary(amending.entry)}
+            returnFocus={leftRows.line}
             onClose={() => {
               setAmending(null);
             }}
-            onSaved={() => {
-              setAmending(null);
-              void load(filters, 0, "reload");
+            onSaved={(result) => {
+              amended(amending, result);
             }}
           />
         )}
