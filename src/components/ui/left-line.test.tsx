@@ -50,6 +50,11 @@ describe("LeftLine", () => {
     expect(screen.getByRole("status")).toHaveClass("scroll-clear-chrome", "notice-info");
   });
 
+  it("clears the nav, the banner and an empty line under it", () => {
+    render(<LeftLine rows={rows()} left={left} as="div" clear="empty" />);
+    expect(screen.getByRole("status")).toHaveClass("scroll-clear-nav-empty");
+  });
+
   it("is one cell across a table's columns as a tr", () => {
     render(
       <table>

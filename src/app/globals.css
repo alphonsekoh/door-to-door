@@ -258,6 +258,17 @@
   );
 }
 
+/* scroll-clear-nav with the room of the empty line drawn under a sentence
+   (a card of padding and a line, no more than the 80px the Save bar takes),
+   so the focus scroll leaves that line in view, not behind the banner. */
+@utility scroll-clear-nav-empty {
+  scroll-margin-top: calc(var(--banner-top, 0px) + var(--chrome-rem) * 3.5);
+  scroll-margin-bottom: calc(
+    var(--nav-height) + env(safe-area-inset-bottom) + var(--banner-bottom, 0px) +
+      var(--chrome-rem) * 5
+  );
+}
+
 /* scroll-clear-nav's bottom alone, to go beside a utility that sets the top
    (scroll-clear-list-head): a row's sentence is a card on a phone, with
    nothing else to keep it clear of the nav. */

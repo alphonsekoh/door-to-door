@@ -1301,6 +1301,42 @@ describe("an amendment (#304)", () => {
     expect(screen.queryByText("#05-2")).toBeNull();
   });
 
+  it("keeps a pick's failure when the read sent again fails: the alert, not the old rows under a reload line", async () => {
+    const user = userEvent.setup();
+    const picks: Held[] = [];
+    serveAmend([entry("#05-1"), entry("#05-2")], 2, { description: "new notes" });
+    const served: Served | undefined = apiFetch.getMockImplementation();
+    apiFetch.mockImplementation((path: string, init?: { method?: string }) =>
+      path.startsWith("/history") && path.includes("blockId=b1")
+        ? new Promise((resolve, reject) => {
+            picks.push({ resolve, reject });
+          })
+        : (served?.(path, init) ?? Promise.resolve({})),
+    );
+    render(<AdminRecords />);
+    await screen.findByText("#05-2");
+
+    await user.selectOptions(screen.getByLabelText("Filter by block"), "b1");
+    await waitFor(() => {
+      expect(picks).toHaveLength(1);
+    });
+    fireEvent.click(screen.getByRole("button", amendRow("#05-1")));
+    await user.type(screen.getByLabelText("Notes"), "x");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    expect(picks).toHaveLength(2);
+
+    await act(async () => {
+      picks[1]?.reject(new Error("offline"));
+      await Promise.resolve();
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load the records.");
+    expect(screen.queryByText("#05-2")).toBeNull();
+    expect(screen.queryByText(/may be out of date/)).toBeNull();
+  });
+
   it("puts the identity that was sent on every record of the household", async () => {
     const user = userEvent.setup();
     const other = {

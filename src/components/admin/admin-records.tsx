@@ -550,7 +550,7 @@ export function AdminRecords() {
         <>
           {/* A list left empty says what happened above its empty line. */}
           {visible.length === 0 && gone !== null ? (
-            <LeftLine rows={leftRows} left={gone.left} as="div" />
+            <LeftLine rows={leftRows} left={gone.left} as="div" clear="empty" />
           ) : null}
           {visible.length === 0 ? (
             <p className="rounded-xl border border-dashed border-border bg-surface-muted p-5 text-body text-foreground-muted">

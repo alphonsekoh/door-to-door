@@ -626,7 +626,7 @@ export function ConsolidatedHistory() {
             <>
               {/* A list left empty says what happened above its empty line. */}
               {groups.length === 0 && goneHousehold !== null ? (
-                <LeftLine rows={leftRows} left={goneHousehold.left} as="div" />
+                <LeftLine rows={leftRows} left={goneHousehold.left} as="div" clear="empty" />
               ) : null}
               {groups.length === 0 ? (
                 <p className="scroll-clear-nav rounded-xl border border-dashed border-border bg-surface-muted p-5 text-body text-foreground-muted">

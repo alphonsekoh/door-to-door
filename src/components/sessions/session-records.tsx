@@ -207,7 +207,7 @@ export function SessionRecords({ sessionId }: { sessionId: string }) {
         <>
           {/* A list left empty says what happened above its empty line. */}
           {entries.length === 0 && gone !== null ? (
-            <LeftLine rows={rows} left={gone.left} as="div" />
+            <LeftLine rows={rows} left={gone.left} as="div" clear="empty" />
           ) : null}
           {entries.length === 0 ? (
             <p className="rounded-xl border border-dashed border-border bg-surface-muted p-5 text-body text-foreground-muted">

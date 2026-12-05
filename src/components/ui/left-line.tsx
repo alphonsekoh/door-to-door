@@ -7,6 +7,12 @@ import type { LeftRow } from "@/lib/lists/left-row";
 /* A key no row id can be: the sentence keeps its node as rows shift around it. */
 const LEFT_LINE_KEY = "left-line";
 
+const CLEAR = {
+  nav: "scroll-clear-nav",
+  chrome: "scroll-clear-chrome",
+  empty: "scroll-clear-nav-empty",
+};
+
 /*
  * The sentence that replaces a row which left its list (D-300-2). Only a
  * line, never a control, so Enter on it does nothing. Polite, and a new node
@@ -30,7 +36,7 @@ export function LeftLine({
   as?: "li" | "tr" | "div";
   colSpan?: number;
   tone?: "success" | "info";
-  clear?: "nav" | "chrome";
+  clear?: "nav" | "chrome" | "empty";
 }) {
   const { arrived, line: place } = rows;
   const held = useRef<HTMLElement | null>(null);
@@ -47,7 +53,7 @@ export function LeftLine({
       ref={place}
       tabIndex={-1}
       role="status"
-      className={`${as === "tr" ? "scroll-clear-list-head scroll-clear-nav-bottom" : clear === "nav" ? "scroll-clear-nav" : "scroll-clear-chrome"} ${(left.tone ?? tone) === "info" ? "notice-info" : "notice-success"}`}
+      className={`${as === "tr" ? "scroll-clear-list-head scroll-clear-nav-bottom" : CLEAR[clear]} ${(left.tone ?? tone) === "info" ? "notice-info" : "notice-success"}`}
     >
       {left.words}
     </p>

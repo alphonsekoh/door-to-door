@@ -236,9 +236,9 @@ describe("useModal", () => {
       expect(scrolled).toHaveBeenCalledWith({ block: "nearest" });
     });
 
-    it("scrolls it into view when it is under what its top margin keeps clear", async () => {
+    it("ignores its top margin while it is whole on screen", async () => {
       const scrolled = await closeWithTriggerAt(20, 64, { top: "56px" });
-      expect(scrolled).toHaveBeenCalledOnce();
+      expect(scrolled).not.toHaveBeenCalled();
     });
 
     it("leaves the page where it is while the trigger is clear of its margins", async () => {
