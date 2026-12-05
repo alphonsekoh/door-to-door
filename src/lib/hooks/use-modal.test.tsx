@@ -246,6 +246,41 @@ describe("useModal", () => {
       expect(scrolled).not.toHaveBeenCalled();
     });
 
+    it("judges and scrolls the row a 1px opener scrolls together with, not the opener", async () => {
+      const user = userEvent.setup();
+      render(<Page />);
+      const row = screen.getByRole("main");
+      row.setAttribute("data-scroll-together", "");
+      const open = screen.getByRole("button", { name: "Open" });
+      await user.click(open);
+      const real = window.getComputedStyle.bind(window);
+      vi.spyOn(window, "getComputedStyle").mockImplementation((element, pseudo) => {
+        const style = real(element, pseudo);
+        if (element !== row) return style;
+        return new Proxy(style, {
+          get: (target, key) => {
+            if (key === "scrollMarginBottom") return "96px";
+            const value: unknown = Reflect.get(target, key);
+            return typeof value === "function" ? (value.bind(target) as unknown) : value;
+          },
+        });
+      });
+      // The 1px opener sits well clear; its row's foot is under the nav's room.
+      vi.spyOn(open, "getBoundingClientRect").mockImplementation(() =>
+        DOMRect.fromRect({ y: 100, height: 1, width: 1 }),
+      );
+      vi.spyOn(row, "getBoundingClientRect").mockImplementation(() =>
+        DOMRect.fromRect({ y: 700, height: 100, width: 300 }),
+      );
+      const scrolled = vi
+        .spyOn(Element.prototype, "scrollIntoView")
+        .mockImplementation(() => undefined);
+      await user.keyboard("{Escape}");
+      expect(open).toHaveFocus();
+      expect(scrolled).toHaveBeenCalledWith({ block: "nearest" });
+      expect(scrolled.mock.contexts).toEqual([row]);
+    });
+
     it("leaves the page where it is while the trigger is on screen", async () => {
       const scrolled = await closeWithTriggerAt(100, 144);
       expect(scrolled).not.toHaveBeenCalled();

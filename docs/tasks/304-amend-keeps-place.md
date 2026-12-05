@@ -60,14 +60,21 @@ Builder's decisions:
 - **D-304-12 · A Show more page in flight at the save is sent again at the patched
   length,** and the stale page is dropped (All records, `pageOut`). Team records drops the
   page and re-enables Show earlier, as nothing leaves that list. Keeps D-257-5.
-- **D-304-13 · `useModal`'s return to the opener counts the opener's bottom scroll
-  margin.** The opener is out of view when its box passes `innerHeight` minus its computed
-  `scroll-margin-bottom`, so any opener with `scroll-clear-*` is brought clear of the nav.
-  Only the bottom: the top margin is a constant the sync row needs even when it is not
-  pinned, so counting it would jump the page. Refines D-90-9.
-- **D-304-14 · Records' phone Amend covers the row's box (`size-full`, `scroll-clear-nav`).**
-  A nearest scroll then brings the row, not a corner of it, clear of the nav. The ring and
-  tap target are unchanged. Fixes device check r1's F2.
+- **D-304-13 · `useModal`'s return to the opener counts the bottom scroll margin of its
+  scroll target.** The scroll target is `scrollTarget(opener)`: the nearest
+  `[data-scroll-together]` ancestor, else the opener. It is out of view when its box passes
+  `innerHeight` minus its computed `scroll-margin-bottom`, so a target with `scroll-clear-*`
+  is brought clear of the nav, and a nearest scroll moves it, not the opener. Only the
+  bottom: the top margin is a constant the sync row needs even when it is not pinned, so
+  counting it would jump the page. An opener with no such ancestor behaves as before.
+  Refines D-90-9.
+- **D-304-14 · Records' phone row is the scroll target; its Amend stays a 1px stretched
+  link.** The `tr` carries `data-scroll-together` and `scroll-clear-nav-bottom` beside its
+  `scroll-clear-list-head`, so a moved row comes clear of the nav as a whole. Amend stays
+  `size-px` with its `::after` covering the row: a `size-full` button put its box over the
+  row's text, which the large-text layout check reads as a fault (it accepts only the
+  stretched-link pattern). Replaces the `size-full scroll-clear-nav` Amend of 89abb30,
+  which broke `large-text.spec`'s admin screens. Fixes device check r1's F2.
 - **D-304-15 · `EmptyUnderLine`: a sentence drawn above an empty line is scrolled to with
   it.** Records, with its one record gone, draws the sentence over "no records". Both sit
   in one wrapper (`data-scroll-together`, `scroll-clear-nav`), and the sentence's focus

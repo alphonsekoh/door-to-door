@@ -37,7 +37,7 @@ import { useAddressFilters } from "@/lib/hooks/use-address-filters";
 import { useLeftRow } from "@/lib/hooks/use-left-row";
 import { type LeftRow, leftRowAttr } from "@/lib/lists/left-row";
 import { useOnline } from "@/lib/hooks/use-online";
-import { usePressFocus } from "@/lib/hooks/use-press-focus";
+import { SCROLL_TOGETHER, usePressFocus } from "@/lib/hooks/use-press-focus";
 import { useSearchTerm } from "@/lib/hooks/use-search-term";
 import { loadAllUsers } from "@/lib/session/users";
 import {
@@ -739,8 +739,9 @@ function RecordRow({
   return (
     <tr
       {...leftRowAttr("records", entry.visit.id)}
+      {...{ [SCROLL_TOGETHER]: "" }}
       role="row"
-      className="relative flex min-h-14 scroll-clear-list-head flex-wrap items-center gap-x-3 gap-y-1 border-b border-border press-row-within px-4 py-2 last:border-b-0 list-table:static list-table:table-row list-table:min-h-0 list-table:p-0 list-table:has-[[data-row-action]:active]:bg-transparent"
+      className="relative flex min-h-14 scroll-clear-list-head scroll-clear-nav-bottom flex-wrap items-center gap-x-3 gap-y-1 border-b border-border press-row-within px-4 py-2 last:border-b-0 list-table:static list-table:table-row list-table:min-h-0 list-table:p-0 list-table:has-[[data-row-action]:active]:bg-transparent"
     >
       <td
         role="cell"
@@ -816,7 +817,7 @@ function RecordRow({
           data-row-action=""
           aria-label={`Amend the record at ${door}`}
           onClick={onAmend}
-          className="block size-full scroll-clear-nav after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-primary list-table:size-auto list-table:min-h-11 list-table:btn-secondary list-table:rounded-lg list-table:px-4 list-table:text-body list-table:font-medium list-table:after:hidden list-table:focus-visible:[outline-style:auto]"
+          className="block size-px after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-primary list-table:size-auto list-table:min-h-11 list-table:btn-secondary list-table:rounded-lg list-table:px-4 list-table:text-body list-table:font-medium list-table:after:hidden list-table:focus-visible:[outline-style:auto]"
         >
           <span className="sr-only list-table:not-sr-only">Amend</span>
         </button>
