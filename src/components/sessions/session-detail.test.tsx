@@ -1,8 +1,9 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SessionDetail } from "@/components/sessions/session-detail";
 import type { OutingSession, SessionBlock, SessionStatus } from "@/generated/types.gen";
+import { nextFrame } from "../../../test/next-frame";
 import { ApiRequestError } from "@/lib/api-client";
 import type * as ApiClientModule from "@/lib/api-client";
 
@@ -103,6 +104,11 @@ function serve(status: SessionStatus, blocks: SessionBlock[]) {
   );
 }
 
+const FAKE_CLOCK: { toFake: ("setTimeout" | "clearTimeout" | "setInterval" | "clearInterval")[] } =
+  {
+    toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"],
+  };
+
 /* The page's 30 s poll, on a fake clock. */
 async function poll(): Promise<void> {
   await act(async () => {
@@ -112,6 +118,14 @@ async function poll(): Promise<void> {
 
 beforeEach(() => {
   vi.clearAllMocks();
+});
+
+/* jsdom paces animation frames and the focus fixup on one interval. Left
+   faked, the page's own poll interval keeps it from going idle, and every
+   later test would get no frames (D-208-6, R-214); a tick lets it clear. */
+afterEach(() => {
+  if (vi.isFakeTimers()) vi.advanceTimersByTime(20);
+  vi.useRealTimers();
 });
 
 describe("SessionDetail", () => {
@@ -449,7 +463,7 @@ describe("SessionDetail", () => {
        now draws. */
     describe("and moves again before the poll", () => {
       it("drops the sentence once it no longer names what is shown, scrolling nothing", async () => {
-        vi.useFakeTimers({ shouldAdvanceTime: true });
+        vi.useFakeTimers({ ...FAKE_CLOCK, shouldAdvanceTime: true });
         const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
         try {
           const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
@@ -485,14 +499,13 @@ describe("SessionDetail", () => {
           expect(scrolled).toHaveBeenCalledTimes(before);
         } finally {
           scrolled.mockRestore();
-          vi.useRealTimers();
         }
       });
 
       /* Read back as it was, a draft, the clash was left armed for the next
          change: the poll drew End under it and scrolled down to it. */
       it("drops a clash's sentence once the session is started elsewhere, scrolling nothing", async () => {
-        vi.useFakeTimers({ shouldAdvanceTime: true });
+        vi.useFakeTimers({ ...FAKE_CLOCK, shouldAdvanceTime: true });
         const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
         try {
           const clash =
@@ -531,12 +544,11 @@ describe("SessionDetail", () => {
           expect(scrolled).toHaveBeenCalledTimes(before);
         } finally {
           scrolled.mockRestore();
-          vi.useRealTimers();
         }
       });
 
       it("never opens End's confirm unasked when the session runs again", async () => {
-        vi.useFakeTimers({ shouldAdvanceTime: true });
+        vi.useFakeTimers({ ...FAKE_CLOCK, shouldAdvanceTime: true });
         try {
           const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
           let status: SessionStatus = "active";
@@ -563,7 +575,6 @@ describe("SessionDetail", () => {
           expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
           expect(apiFetch).not.toHaveBeenCalledWith("/sessions/s1/end", { method: "POST" });
         } finally {
-          vi.useRealTimers();
         }
       });
     });
@@ -657,7 +668,7 @@ describe("SessionDetail", () => {
     }
 
     it("keeps the session ended when the poll's older read of it running lands last", async () => {
-      vi.useFakeTimers({ shouldAdvanceTime: true });
+      vi.useFakeTimers({ ...FAKE_CLOCK, shouldAdvanceTime: true });
       try {
         const { reads, end, alert } = await endRefusedBehindAPoll();
         await reads.answer(2, "ended");
@@ -673,14 +684,13 @@ describe("SessionDetail", () => {
         expect(screen.getByRole("alert")).toBe(alert);
         expect(alert).toHaveTextContent(ENDED);
       } finally {
-        vi.useRealTimers();
       }
     });
 
     /* Counted, the poll's answer ended End's wait for its re-read, and the
        re-read's change to Reopen then dropped "has already ended". */
     it("neither draws the poll's older read that lands first nor ends End's wait on it", async () => {
-      vi.useFakeTimers({ shouldAdvanceTime: true });
+      vi.useFakeTimers({ ...FAKE_CLOCK, shouldAdvanceTime: true });
       try {
         const { reads, end, alert } = await endRefusedBehindAPoll();
         await reads.answer(1, "active");
@@ -696,7 +706,6 @@ describe("SessionDetail", () => {
         expect(screen.getByRole("alert")).toBe(alert);
         expect(alert).toHaveTextContent(ENDED);
       } finally {
-        vi.useRealTimers();
       }
     });
 
@@ -704,7 +713,7 @@ describe("SessionDetail", () => {
        re-read ends the wait, keeping the sentence under End and in view. */
     it("skips a poll while a refused Reopen's re-read is out, and that re-read ends its wait", async () => {
       const RUNNING = "This session is already running, so it cannot be reopened.";
-      vi.useFakeTimers({ shouldAdvanceTime: true });
+      vi.useFakeTimers({ ...FAKE_CLOCK, shouldAdvanceTime: true });
       const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
       try {
         const reads = serveHeld(new Map([["/sessions/s1/reopen", RUNNING]]));
@@ -736,27 +745,22 @@ describe("SessionDetail", () => {
         expect(scrolled.mock.contexts.slice(before)).toEqual([alert, end]);
       } finally {
         scrolled.mockRestore();
-        vi.useRealTimers();
       }
     });
 
     it("skips a poll while the first read is out, and says that read's failure", async () => {
-      vi.useFakeTimers({ shouldAdvanceTime: true });
-      try {
-        const reads = serveHeld(new Map());
-        render(<SessionDetail sessionId="s1" />);
-        await waitFor(() => {
-          expect(reads.sent()).toBe(1);
-        });
-        await poll();
+      vi.useFakeTimers({ ...FAKE_CLOCK, shouldAdvanceTime: true });
+      const reads = serveHeld(new Map());
+      render(<SessionDetail sessionId="s1" />);
+      await waitFor(() => {
         expect(reads.sent()).toBe(1);
+      });
+      await poll();
+      expect(reads.sent()).toBe(1);
 
-        await reads.fail(0, new TypeError("Failed to fetch"));
+      await reads.fail(0, new TypeError("Failed to fetch"));
 
-        expect(screen.getByText(/Could not load this session\./)).toBeInTheDocument();
-      } finally {
-        vi.useRealTimers();
-      }
+      expect(screen.getByText(/Could not load this session\./)).toBeInTheDocument();
     });
   });
 
@@ -807,7 +811,7 @@ describe("SessionDetail", () => {
   });
 
   it("re-reads the team panel on the same poll as the outing", async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers(FAKE_CLOCK);
     try {
       serve("active", []);
       render(<SessionDetail sessionId="s1" />);
@@ -820,7 +824,6 @@ describe("SessionDetail", () => {
       });
       expect(screen.getByText("Teams panel: active, read 1")).toBeInTheDocument();
     } finally {
-      vi.useRealTimers();
     }
   });
 });
@@ -907,33 +910,29 @@ describe("a follow-up session", () => {
 
 describe("a read that fails after the page was shown (#301)", () => {
   it("keeps the open sheet and what is ticked in it, and says nothing, when a poll fails", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    try {
-      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-      apiFetch.mockImplementation((path: string) => {
-        if (path === "/blocks?limit=50") {
-          return Promise.resolve({
-            data: [{ id: "b1", name: "123", street: "Test Ave", postalCode: null, createdAt: AT }],
-            pagination: { limit: 50, offset: 0, total: 1, hasMore: false },
-          });
-        }
-        return Promise.resolve(path.endsWith("/blocks") ? [] : session("active"));
-      });
-      render(<SessionDetail sessionId="s1" />);
-      await user.click(await screen.findByRole("button", { name: "Add blocks" }));
-      await user.click(await screen.findByRole("button", { name: /Blk 123/ }));
-      expect(screen.getByRole("button", { name: "Attach 1 block" })).toBeInTheDocument();
+    vi.useFakeTimers({ ...FAKE_CLOCK, shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    apiFetch.mockImplementation((path: string) => {
+      if (path === "/blocks?limit=50") {
+        return Promise.resolve({
+          data: [{ id: "b1", name: "123", street: "Test Ave", postalCode: null, createdAt: AT }],
+          pagination: { limit: 50, offset: 0, total: 1, hasMore: false },
+        });
+      }
+      return Promise.resolve(path.endsWith("/blocks") ? [] : session("active"));
+    });
+    render(<SessionDetail sessionId="s1" />);
+    await user.click(await screen.findByRole("button", { name: "Add blocks" }));
+    await user.click(await screen.findByRole("button", { name: /Blk 123/ }));
+    expect(screen.getByRole("button", { name: "Attach 1 block" })).toBeInTheDocument();
 
-      apiFetch.mockRejectedValue(new TypeError("Failed to fetch"));
-      await poll();
+    apiFetch.mockRejectedValue(new TypeError("Failed to fetch"));
+    await poll();
 
-      expect(screen.getByRole("dialog", { name: "Add blocks" })).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Attach 1 block" })).toBeInTheDocument();
-      expect(screen.queryByRole("status")).toBeNull();
-      expect(screen.queryByRole("alert")).toBeNull();
-    } finally {
-      vi.useRealTimers();
-    }
+    expect(screen.getByRole("dialog", { name: "Add blocks" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Attach 1 block" })).toBeInTheDocument();
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("keeps the page when the re-read after a change fails, with Try again", async () => {
@@ -958,5 +957,22 @@ describe("a read that fails after the page was shown (#301)", () => {
     await user.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("Blk 125")).toBeInTheDocument();
     expect(screen.getByText("Loaded.")).toBeInTheDocument();
+  });
+});
+
+/* Last in the file on purpose: a fake clock left running by an earlier test
+   leaves jsdom no animation frames, so a focus test written here would hang
+   (D-208-6, R-214). */
+describe("the clocks the tests above faked", () => {
+  it("leave later tests their frames and the focus fixup", async () => {
+    const { unmount } = render(<button type="button">Probe</button>);
+    const probe = screen.getByRole("button", { name: "Probe" });
+    await nextFrame();
+    probe.focus();
+    expect(probe).toHaveFocus();
+    probe.setAttribute("disabled", "");
+    await nextFrame();
+    expect(document.body).toHaveFocus();
+    unmount();
   });
 });
