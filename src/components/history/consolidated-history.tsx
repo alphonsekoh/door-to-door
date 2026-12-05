@@ -24,7 +24,7 @@ import type {
   User,
 } from "@/generated/types.gen";
 import { apiFetch } from "@/lib/api-client";
-import { answered, failed, type Held, pickFailed, type Read } from "@/lib/lists/held";
+import { answered, failed, type Held, patched, pickFailed, type Read } from "@/lib/lists/held";
 import { failureLine } from "@/lib/failure-line";
 import { historyToCsv } from "@/lib/csv";
 import { AMENDED_GONE, afterAmend, amendTakes, type Amended } from "@/lib/history/amended";
@@ -303,9 +303,7 @@ export function ConsolidatedHistory() {
       generation.current += 1;
       setBusy(false);
       setState((previous) =>
-        previous.status === "ready"
-          ? { ...previous, data: { entries: next.entries, total: next.total } }
-          : previous,
+        patched(previous, () => ({ entries: next.entries, total: next.total })),
       );
       if (next.gone) {
         const household = from.entry.household.id;

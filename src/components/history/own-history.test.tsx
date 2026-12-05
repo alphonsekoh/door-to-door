@@ -565,7 +565,7 @@ describe("Me or My team", () => {
     );
   });
 
-  it("drops a late page that a reload after an amend has overtaken", async () => {
+  it("drops a late page that an amend has overtaken", async () => {
     const user = userEvent.setup();
     searchParams.value = new URLSearchParams("view=team");
     once(recordPage([record("#05-123")], 2));
@@ -580,8 +580,7 @@ describe("Me or My team", () => {
     );
     await user.click(await screen.findByRole("button", { name: "Show earlier records" }));
 
-    once({}); // the PATCH
-    once(recordPage([record("#05-123")], 1)); // the reload
+    once({ ...record("#05-123").visit, interestLevel: "low" }); // the PATCH
     await user.click(screen.getByRole("button", { name: "Amend #05-123" }));
     await user.click(screen.getByRole("radio", { name: "Low" }));
     await user.click(screen.getByRole("button", { name: "Save changes" }));
@@ -596,7 +595,7 @@ describe("Me or My team", () => {
     expect(screen.queryByText("#07-777")).not.toBeInTheDocument();
   });
 
-  it("drops a late failure that a newer load has overtaken", async () => {
+  it("drops a late failure that an amend has overtaken", async () => {
     const user = userEvent.setup();
     searchParams.value = new URLSearchParams("view=team");
     once(recordPage([record("#05-123")], 2));
@@ -611,8 +610,7 @@ describe("Me or My team", () => {
     );
     await user.click(await screen.findByRole("button", { name: "Show earlier records" }));
 
-    once({});
-    once(recordPage([record("#05-123")], 1));
+    once({ ...record("#05-123").visit, interestLevel: "low" });
     await user.click(screen.getByRole("button", { name: "Amend #05-123" }));
     await user.click(screen.getByRole("radio", { name: "Low" }));
     await user.click(screen.getByRole("button", { name: "Save changes" }));
@@ -626,6 +624,35 @@ describe("Me or My team", () => {
     });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.getByText("#05-123")).toBeInTheDocument();
+  });
+
+  it("keeps every loaded page and its place when a record on a later page is amended, and reads nothing", async () => {
+    const user = userEvent.setup();
+    searchParams.value = new URLSearchParams("view=team");
+    once(recordPage([record("#05-123")], 2));
+    render(<OwnHistoryScreen />);
+    once(recordPage([record("#07-777")], 2));
+    await user.click(await screen.findByRole("button", { name: "Show earlier records" }));
+    const row = (await screen.findByText("#07-777")).closest("li");
+    if (row === null) throw new Error("no row for #07-777");
+    expect(row).toHaveTextContent("High");
+
+    once({ ...record("#07-777").visit, interestLevel: "low", description: "Corrected" });
+    await user.click(screen.getByRole("button", { name: "Amend #07-777" }));
+    await user.click(screen.getByRole("radio", { name: "Low" }));
+    const before = apiFetch.mock.calls.length;
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+
+    expect(screen.getByText("#05-123")).toBeInTheDocument();
+    expect(row).toHaveTextContent("Low");
+    expect(row).toHaveTextContent("Corrected");
+    expect(
+      apiFetch.mock.calls.slice(before).filter(([path]) => String(path).startsWith("/history")),
+    ).toEqual([]);
+    expect(screen.queryByRole("button", { name: "Show earlier records" })).toBeNull();
   });
 
   it("gives the team view its own subtitle, and Me its own", async () => {
@@ -743,44 +770,5 @@ describe("a read that fails after the list was shown (#301)", () => {
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.getByText("#05-123")).toBeInTheDocument();
     expect(button).toHaveFocus();
-  });
-
-  it("keeps the team's records when the re-read after an amend fails, and Try again gives focus to Loaded.", async () => {
-    const user = userEvent.setup();
-    searchParams.value = new URLSearchParams("view=team");
-    let mode: "ok" | "fail" | "hold" = "ok";
-    let answer: (value: unknown) => void = () => undefined;
-    apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
-      if (path.startsWith("/follow-ups")) return Promise.resolve(notePage([]));
-      if (init?.method === "PATCH") return Promise.resolve({});
-      if (!path.startsWith("/history/mine?")) return Promise.resolve(sessionPage([]));
-      if (mode === "fail") return Promise.reject(new TypeError("Failed to fetch"));
-      if (mode === "hold") {
-        return new Promise((resolve) => {
-          answer = resolve;
-        });
-      }
-      return Promise.resolve(recordPage([record("#05-123")]));
-    });
-    render(<OwnHistoryScreen />);
-    await user.click(await screen.findByRole("button", { name: "Amend #05-123" }));
-    await user.click(screen.getByRole("radio", { name: "Low" }));
-    mode = "fail";
-    await user.click(screen.getByRole("button", { name: "Save changes" }));
-
-    expect(await screen.findByRole("status")).toHaveTextContent(
-      "Could not load your team's records. What is shown may be out of date.",
-    );
-    expect(screen.getByText("#05-123")).toBeInTheDocument();
-    expect(screen.queryByRole("alert")).toBeNull();
-
-    mode = "hold";
-    await pressByKey(user, screen.getByRole("button", { name: "Try again" }));
-    await focusDropped();
-    await act(async () => {
-      answer(recordPage([record("#05-123")]));
-      await Promise.resolve();
-    });
-    expect(screen.getByText("Loaded.")).toHaveFocus();
   });
 });

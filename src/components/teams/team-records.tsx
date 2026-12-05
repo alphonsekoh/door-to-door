@@ -1,12 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ListNote, PageFailure } from "@/components/ui/list-note";
+import { PageFailure } from "@/components/ui/list-note";
 import { OwnRecords, TEAM_VIEW_NOTE } from "@/components/history/own-records";
 import type { HistoryEntry, HistoryList } from "@/generated/types.gen";
 import { apiFetch } from "@/lib/api-client";
 import { failureLine } from "@/lib/failure-line";
-import { answered, failed, type Held, type Read } from "@/lib/lists/held";
+import { withAmend } from "@/lib/history/amended";
+import { useLeftRow } from "@/lib/hooks/use-left-row";
+import { answered, failed, type Held, patched, type Read } from "@/lib/lists/held";
 import { ownHistoryRequest } from "@/lib/teams/team-view";
 import { usePressFocus } from "@/lib/hooks/use-press-focus";
 
@@ -24,8 +26,10 @@ export function TeamRecords() {
      no scroll: the records just read sit above it (D-300-8). */
   const endLine = useRef<HTMLParagraphElement>(null);
   const moreButton = useRef<HTMLButtonElement>(null);
-  /* A reload after an amend can cross a "Show more"; only the newest lands. */
+  /* A page, or the first read, sent before an amend must not draw the old
+     record back; only the newest lands. */
   const generation = useRef(0);
+  const rows = useLeftRow();
 
   const load = useCallback(async (offset: number, read: Read) => {
     const mine = ++generation.current;
@@ -93,13 +97,26 @@ export function TeamRecords() {
   return (
     <div className="space-y-4">
       {note}
-      <ListNote note={state.note} onRetry={() => load(0, "retry")} />
       {entries.length === 0 ? (
         <p className="rounded-xl border border-dashed border-border bg-surface-muted p-5 text-body text-foreground-muted">
           Nothing recorded by you or your team yet.
         </p>
       ) : (
-        <OwnRecords entries={entries} showOuting onAmended={() => void load(0, "reload")} />
+        <OwnRecords
+          entries={entries}
+          showOuting
+          rows={rows}
+          onAmended={(amended) => {
+            /* The server's answer replaces the record, and the list keeps its
+               pages: nothing is read again, and every record is still its own to show. */
+            generation.current += 1;
+            setLoadingMore(false);
+            setState((previous) =>
+              patched(previous, (data) => ({ ...data, entries: withAmend(data.entries, amended) })),
+            );
+            return false;
+          }}
+        />
       )}
 
       {entries.length >= total && entries.length > PAGE_SIZE ? (

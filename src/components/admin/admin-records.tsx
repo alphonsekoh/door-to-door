@@ -22,7 +22,7 @@ import type {
   User,
 } from "@/generated/types.gen";
 import { ApiRequestError, apiFetch } from "@/lib/api-client";
-import { answered, failed, type Held, pickFailed, type Read } from "@/lib/lists/held";
+import { answered, failed, type Held, patched, pickFailed, type Read } from "@/lib/lists/held";
 import { failureLine } from "@/lib/failure-line";
 import {
   UNDO_READY,
@@ -313,12 +313,9 @@ export function AdminRecords() {
       });
       generation.current += 1;
       setState((previous) =>
-        previous.status === "ready" && previous.data !== null
-          ? {
-              ...previous,
-              data: { ...previous.data, entries: next.entries, total: next.total },
-            }
-          : previous,
+        patched(previous, (current) =>
+          current === null ? null : { ...current, entries: next.entries, total: next.total },
+        ),
       );
       if (next.gone) {
         leftRows.leave({ list: "records", id: result.visit.id, at: from.at }, AMENDED_GONE);

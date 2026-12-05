@@ -42,6 +42,12 @@ export function failed<T>(held: Held<T>, read: Read, message: string): Held<T> {
   return { status: "ready", data: held.data, note: { kind: "failed", read: kind, message, n } };
 }
 
+/* A change to what is shown, made where it stands (D-304-1): not a read, so it
+   leaves the note as it is. Nothing is shown before a first answer to change. */
+export function patched<T>(held: Held<T>, change: (data: T) => T): Held<T> {
+  return held.status === "ready" ? { ...held, data: change(held.data) } : held;
+}
+
 /* The rows are for other filters than the ones chosen: the list's place is the failure's. */
 export function pickFailed(note: HeldNote | null): boolean {
   return note?.kind === "failed" && note.read === "pick";

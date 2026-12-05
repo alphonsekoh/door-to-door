@@ -1,9 +1,10 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import { SessionRecords } from "@/components/sessions/session-records";
 import type { HistoryEntry, InterestLevel } from "@/generated/types.gen";
 import type * as ApiClientModule from "@/lib/api-client";
+import { methodOf } from "../../../test/at";
 import { focusDropped, pressByKey } from "../../../test/focus-dropped";
 
 const { apiFetch } = vi.hoisted(() => ({ apiFetch: vi.fn() }));
@@ -379,22 +380,6 @@ describe("Me or My team", () => {
     expect(within(sheet).getByRole("button", { name: "Save changes" })).toBeInTheDocument();
   });
 
-  it("reloads after an amendment is saved", async () => {
-    const user = userEvent.setup();
-    apiFetch.mockResolvedValue(page([entry("#05-123", { status: "active" })]));
-    render(<SessionRecords sessionId="s1" />);
-
-    await user.click(await screen.findByRole("button", { name: "Amend #05-123" }));
-    await user.click(screen.getByRole("radio", { name: "High" }));
-    const before = apiFetch.mock.calls.length;
-    await user.click(screen.getByRole("button", { name: "Save changes" }));
-
-    await waitFor(() => {
-      expect(apiFetch.mock.calls.length).toBeGreaterThan(before + 1);
-    });
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  });
-
   it("does not offer Amend on an outing that has ended", async () => {
     apiFetch.mockResolvedValue(page([entry("#05-123")]));
     render(<SessionRecords sessionId="s1" />);
@@ -526,24 +511,125 @@ describe("a read that fails after the records were shown (#301)", () => {
     expect(screen.getByText("Loaded.")).toHaveFocus();
     expect(screen.getByText("#05-130")).toBeInTheDocument();
   });
+});
 
-  it("keeps the rows when the re-read after an amendment fails", async () => {
-    const user = userEvent.setup();
-    apiFetch.mockResolvedValue(page([entry("#05-123", { status: "active" })]));
-    render(<SessionRecords sessionId="s1" />);
-    await user.click(await screen.findByRole("button", { name: "Amend #05-123" }));
-    await user.click(screen.getByRole("radio", { name: "High" }));
-    apiFetch.mockImplementation((_path: string, init?: { method?: string }) =>
-      init?.method === "PATCH"
-        ? Promise.resolve({})
-        : Promise.reject(new TypeError("Failed to fetch")),
-    );
+/* An amendment patches the list where it stands, and one the interest filter
+   no longer takes is replaced by a sentence (#304). */
+describe("an amendment (#304)", () => {
+  const GONE = "Amended. It no longer matches these filters.";
+  const mine = (unit: string) => entry(unit, { status: "active", interestLevel: "high" });
+
+  function serveAmend(entries: HistoryEntry[], total = entries.length, answer = {}) {
+    apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
+      if (init?.method === "PATCH") {
+        const found = entries.find((candidate) => candidate.visit.id === path.split("/")[2]);
+        return Promise.resolve({ ...found?.visit, ...answer });
+      }
+      return Promise.resolve(page(entries, total));
+    });
+  }
+  const afterPatch = () => {
+    const paths = apiFetch.mock.calls.map(([path]) => String(path));
+    return paths.slice(paths.findIndex((path) => path.startsWith("/visits/")) + 1);
+  };
+
+  async function amendTo(
+    user: ReturnType<typeof userEvent.setup>,
+    unit: string,
+    level: string,
+    byKey = true,
+  ) {
+    const opener = await screen.findByRole("button", { name: `Amend ${unit}` });
+    if (byKey) await pressByKey(user, opener);
+    else fireEvent.click(opener);
+    await user.click(screen.getByRole("radio", { name: level }));
     await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    return opener;
+  }
 
-    expect(await screen.findByRole("status")).toHaveTextContent(
-      "Could not load these records. What is shown may be out of date.",
-    );
-    expect(screen.getByText("#05-123")).toBeInTheDocument();
-    expect(screen.queryByRole("alert")).toBeNull();
+  it("shows the server's answer in the row and reads nothing again", async () => {
+    const user = userEvent.setup();
+    serveAmend([mine("#05-1"), mine("#05-2")], 2, { interestLevel: "low", description: "Fixed" });
+    render(<SessionRecords sessionId="s1" />);
+
+    const opener = await amendTo(user, "#05-1", "Low");
+
+    expect(screen.getByText("Fixed")).toBeInTheDocument();
+    expect(afterPatch()).toEqual([]);
+    await waitFor(() => {
+      expect(opener).toHaveFocus();
+    });
+  });
+
+  describe("under an interest filter", () => {
+    async function filtered(user: ReturnType<typeof userEvent.setup>, total = 3) {
+      serveAmend([mine("#05-1"), mine("#05-2"), mine("#05-3")], total, {
+        interestLevel: "medium",
+      });
+      render(<SessionRecords sessionId="s1" />);
+      await screen.findByText("#05-2");
+      await user.selectOptions(screen.getByLabelText("Filter by interest level"), "high");
+      await waitFor(() => {
+        expect(apiFetch).toHaveBeenCalledWith(expect.stringContaining("interestLevel=high"));
+      });
+    }
+
+    it("replaces a record that is no longer High by the sentence, in its place, with focus, by key", async () => {
+      const user = userEvent.setup();
+      await filtered(user, 5);
+
+      await amendTo(user, "#05-2", "Medium");
+
+      const line = await screen.findByText(GONE);
+      await waitFor(() => {
+        expect(line).toHaveFocus();
+      });
+      expect(line).toHaveAttribute("role", "status");
+      expect(line.closest("li")?.previousElementSibling).toHaveTextContent("#05-1");
+      expect(line.closest("li")?.nextElementSibling).toHaveTextContent("#05-3");
+      expect(screen.queryByText("#05-2")).toBeNull();
+      expect(screen.getByText("Showing the first 2 of 4 records.")).toBeInTheDocument();
+      expect(afterPatch()).toEqual([]);
+
+      await user.keyboard("{Enter}");
+      expect(apiFetch.mock.calls.filter((call) => methodOf(call) === "PATCH")).toHaveLength(1);
+    });
+
+    it("gives the sentence focus after a tap too", async () => {
+      const user = userEvent.setup();
+      await filtered(user);
+
+      await amendTo(user, "#05-2", "Medium", false);
+
+      const line = await screen.findByText(GONE);
+      await waitFor(() => {
+        expect(line).toHaveFocus();
+      });
+    });
+
+    it("is drawn above the empty line when the last record goes", async () => {
+      const user = userEvent.setup();
+      serveAmend([mine("#05-1")], 1, { interestLevel: "medium" });
+      render(<SessionRecords sessionId="s1" />);
+      await screen.findByText("#05-1");
+      await user.selectOptions(screen.getByLabelText("Filter by interest level"), "high");
+      await waitFor(() => {
+        expect(apiFetch).toHaveBeenCalledWith(expect.stringContaining("interestLevel=high"));
+      });
+
+      await amendTo(user, "#05-1", "Medium");
+
+      const line = await screen.findByText(GONE);
+      expect(line.parentElement?.nextElementSibling).toHaveTextContent(
+        "Nothing here matches those filters.",
+      );
+      await user.selectOptions(screen.getByLabelText("Filter by interest level"), "low");
+      await waitFor(() => {
+        expect(screen.queryByText(GONE)).toBeNull();
+      });
+    });
   });
 });

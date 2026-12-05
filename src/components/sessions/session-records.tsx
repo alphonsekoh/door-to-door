@@ -4,13 +4,16 @@ import { INTEREST_OUTCOMES } from "@/lib/visits/outcome-only";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { OwnRecords, TEAM_VIEW_NOTE } from "@/components/history/own-records";
+import { LeftLine } from "@/components/ui/left-line";
 import { ListNote } from "@/components/ui/list-note";
 import { ScopeToggle } from "@/components/ui/scope-toggle";
 import type { Block, HistoryEntry, HistoryList, InterestLevel } from "@/generated/types.gen";
 import { apiFetch } from "@/lib/api-client";
 import { failureLine } from "@/lib/failure-line";
 import { useAddressFilters } from "@/lib/hooks/use-address-filters";
-import { answered, failed, type Held, pickFailed, type Read } from "@/lib/lists/held";
+import { afterAmend } from "@/lib/history/amended";
+import { useLeftRow } from "@/lib/hooks/use-left-row";
+import { answered, failed, type Held, patched, pickFailed, type Read } from "@/lib/lists/held";
 import {
   ownHistoryRequest,
   parseScope,
@@ -46,6 +49,9 @@ export function SessionRecords({ sessionId }: { sessionId: string }) {
   /* Filters and the toggle each refetch; on a slow line only the newest
      answer may land. */
   const generation = useRef(0);
+  /* A record an amendment takes off the list is replaced by a sentence (D-304-2). */
+  const rows = useLeftRow();
+  const { clear: clearLeft } = rows;
 
   const load = useCallback(
     async (
@@ -82,12 +88,15 @@ export function SessionRecords({ sessionId }: { sessionId: string }) {
   );
 
   useEffect(() => {
-    const timer = setTimeout(() => void load(scope, { blockId, interestLevel }, "pick"), 0);
+    const timer = setTimeout(() => {
+      clearLeft();
+      void load(scope, { blockId, interestLevel }, "pick");
+    }, 0);
     return () => {
       clearTimeout(timer);
       generation.current += 1;
     };
-  }, [load, scope, blockId, interestLevel]);
+  }, [load, scope, blockId, interestLevel, clearLeft]);
 
   /* In the URL, so the choice survives opening a unit and coming back.
      Not router.replace: this page is dynamic, so that waited on the server,
@@ -130,6 +139,7 @@ export function SessionRecords({ sessionId }: { sessionId: string }) {
 
   const { entries, total } = state.data;
   const { note } = state;
+  const gone = rows.placed("records", []);
 
   return (
     <div className="space-y-4">
@@ -185,6 +195,10 @@ export function SessionRecords({ sessionId }: { sessionId: string }) {
       <ListNote note={note} onRetry={() => load(scope, { blockId, interestLevel }, "retry")} />
       {pickFailed(note) ? null : (
         <>
+          {/* A list left empty says what happened above its empty line. */}
+          {entries.length === 0 && gone !== null ? (
+            <LeftLine rows={rows} left={gone.left} as="div" />
+          ) : null}
           {entries.length === 0 ? (
             <p className="rounded-xl border border-dashed border-border bg-surface-muted p-5 text-body text-foreground-muted">
               {blockId !== "" || interestLevel !== ""
@@ -196,7 +210,24 @@ export function SessionRecords({ sessionId }: { sessionId: string }) {
           ) : (
             <OwnRecords
               entries={entries}
-              onAmended={() => void load(scope, { blockId, interestLevel }, "reload")}
+              rows={rows}
+              onAmended={(amended) => {
+                /* The server's answer replaces the record; one the interest
+                   filter no longer takes is removed and the total drops. Nothing
+                   is read again, and no read sent before may draw it back (D-304-1, D-304-3). */
+                const left = interestLevel !== "" && amended.visit.interestLevel !== interestLevel;
+                generation.current += 1;
+                setState((previous) =>
+                  patched(previous, (data) => {
+                    const { entries: kept, total: remaining } = afterAmend(data, amended, {
+                      taken: (entry) => !left || entry.visit.id !== amended.visit.id,
+                      shown: () => true,
+                    });
+                    return { entries: kept, total: remaining };
+                  }),
+                );
+                return left;
+              }}
             />
           )}
 
