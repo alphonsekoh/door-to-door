@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, type ReactNode, useCallback, useLayoutEffect, useRef } from "react";
+import { SCROLL_TOGETHER } from "@/lib/hooks/use-press-focus";
 import type { LeftRows, Placed } from "@/lib/hooks/use-left-row";
 import type { LeftRow } from "@/lib/lists/left-row";
 
@@ -10,7 +11,6 @@ const LEFT_LINE_KEY = "left-line";
 const CLEAR = {
   nav: "scroll-clear-nav",
   chrome: "scroll-clear-chrome",
-  empty: "scroll-clear-nav-empty",
 };
 
 /*
@@ -36,7 +36,7 @@ export function LeftLine({
   as?: "li" | "tr" | "div";
   colSpan?: number;
   tone?: "success" | "info";
-  clear?: "nav" | "chrome" | "empty";
+  clear?: "nav" | "chrome";
 }) {
   const { arrived, line: place } = rows;
   const held = useRef<HTMLElement | null>(null);
@@ -78,6 +78,19 @@ export function LeftLine({
     );
   }
   return as === "li" ? <li ref={hold}>{line}</li> : <div ref={hold}>{line}</div>;
+}
+
+/*
+ * An empty list's line, with the sentence that may be drawn above it. The
+ * focus scroll takes the pair into view together (`SCROLL_TOGETHER`), clear of
+ * the nav and any banner, whatever the text size makes of the line's height.
+ */
+export function EmptyUnderLine({ children }: { children: ReactNode }) {
+  return (
+    <div {...{ [SCROLL_TOGETHER]: "" }} className="scroll-clear-nav space-y-4">
+      {children}
+    </div>
+  );
 }
 
 /*

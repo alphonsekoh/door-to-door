@@ -6,7 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { AmendVisitSheet } from "@/components/visits/amend-visit-sheet";
 import { UndoMarkedButton } from "@/components/follow-ups/undo-marked-button";
 import { HouseholdHistorySheet } from "@/components/households/household-history-sheet";
-import { LeftLine, withLeftLine } from "@/components/ui/left-line";
+import { EmptyUnderLine, LeftLine, withLeftLine } from "@/components/ui/left-line";
 import { ListNote, PanelNote } from "@/components/ui/list-note";
 import { InterestChip } from "@/components/ui/interest-chip";
 import { LIST_HEAD_CELL, SortHeader } from "@/components/ui/sort-header";
@@ -548,16 +548,16 @@ export function AdminRecords() {
       <ListNote note={note} onRetry={() => load(filters, "retry")} />
       {pickFailed(note) ? null : (
         <>
-          {/* A list left empty says what happened above its empty line. */}
-          {visible.length === 0 && gone !== null ? (
-            <LeftLine rows={leftRows} left={gone.left} as="div" clear="empty" />
-          ) : null}
           {visible.length === 0 ? (
-            <p className="rounded-xl border border-dashed border-border bg-surface-muted p-5 text-body text-foreground-muted">
-              {entries.length === 0 && !hasServerFilter(filters)
-                ? "Nothing has been recorded in this session yet."
-                : "Nothing here matches those filters."}
-            </p>
+            /* A list left empty says what happened above its empty line. */
+            <EmptyUnderLine>
+              {gone === null ? null : <LeftLine rows={leftRows} left={gone.left} as="div" />}
+              <p className="rounded-xl border border-dashed border-border bg-surface-muted p-5 text-body text-foreground-muted">
+                {entries.length === 0 && !hasServerFilter(filters)
+                  ? "Nothing has been recorded in this session yet."
+                  : "Nothing here matches those filters."}
+              </p>
+            </EmptyUnderLine>
           ) : (
             /* A real table with its roles said outright, a table only where there
            is room for one (D-283-14); below that, the cards a phone has. */

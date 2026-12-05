@@ -359,7 +359,11 @@ describe("useModal", () => {
       return (
         <>
           <main>
-            {keepField ? <input ref={field} aria-label="Unit number" /> : null}
+            {keepField ? (
+              <div data-scroll-together="" data-testid="together">
+                <input ref={field} aria-label="Unit number" />
+              </div>
+            ) : null}
             <button
               type="button"
               onClick={() => {
@@ -396,7 +400,7 @@ describe("useModal", () => {
       );
     }
 
-    it("focuses the named field rather than what opened it, and brings it into view", async () => {
+    it("focuses the named field rather than what opened it, and brings it, and what is marked to go with it, into view", async () => {
       const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
       const user = userEvent.setup();
       render(<Form />);
@@ -406,7 +410,7 @@ describe("useModal", () => {
       await user.keyboard("{Escape}");
       const field = screen.getByLabelText("Unit number");
       expect(field).toHaveFocus();
-      expect(scrolled.mock.contexts).toEqual([field]);
+      expect(scrolled.mock.contexts).toEqual([screen.getByTestId("together")]);
       expect(scrolled).toHaveBeenCalledWith({ block: "nearest" });
       scrolled.mockRestore();
     });

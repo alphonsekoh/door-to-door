@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
+import { scrollTarget } from "@/lib/hooks/use-press-focus";
 
 /*
  * What makes a sheet or dialog a modal rather than a box drawn over the page:
@@ -126,7 +127,7 @@ function bringIntoView(field: HTMLElement): void {
     if (box.bottom <= 0 || box.top >= window.innerHeight) field.scrollIntoView({ block: "start" });
     return;
   }
-  field.scrollIntoView({ block: "nearest" });
+  scrollTarget(field).scrollIntoView({ block: "nearest" });
   const label = labelOf(field);
   if (label === undefined) return;
   const top = label.getBoundingClientRect().top;

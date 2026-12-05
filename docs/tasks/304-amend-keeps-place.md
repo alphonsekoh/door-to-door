@@ -68,10 +68,12 @@ Builder's decisions:
 - **D-304-14 · Records' phone Amend covers the row's box (`size-full`, `scroll-clear-nav`).**
   A nearest scroll then brings the row, not a corner of it, clear of the nav. The ring and
   tap target are unchanged. Fixes device check r1's F2.
-- **D-304-15 · `LeftLine clear="empty"` (`scroll-clear-nav-empty`) for a sentence drawn
-  above an empty line.** Records, with its one record gone, draws the sentence over "no
-  records". The utility leaves room for that line and a card of padding, up to the 80px the
-  Save bar takes, so the focus scroll does not hide the line behind the banner.
+- **D-304-15 · `EmptyUnderLine`: a sentence drawn above an empty line is scrolled to with
+  it.** Records, with its one record gone, draws the sentence over "no records". Both sit
+  in one wrapper (`data-scroll-together`, `scroll-clear-nav`), and the sentence's focus
+  scroll, or a tapped press's, brings that wrapper into view with a nearest scroll, so the
+  empty line is in view at any text size. This replaces the fixed-height
+  `scroll-clear-nav-empty` (5 chrome-rem), which fell short of the card at 32px (R3).
 
 ## How existing decisions are handled
 

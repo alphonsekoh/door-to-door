@@ -4,7 +4,7 @@ import { INTEREST_OUTCOMES } from "@/lib/visits/outcome-only";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { OwnRecords, TEAM_VIEW_NOTE } from "@/components/history/own-records";
-import { LeftLine } from "@/components/ui/left-line";
+import { EmptyUnderLine, LeftLine } from "@/components/ui/left-line";
 import { ListNote } from "@/components/ui/list-note";
 import { ScopeToggle } from "@/components/ui/scope-toggle";
 import type { Block, HistoryEntry, HistoryList, InterestLevel } from "@/generated/types.gen";
@@ -205,18 +205,18 @@ export function SessionRecords({ sessionId }: { sessionId: string }) {
       <ListNote note={note} onRetry={() => load(scope, { blockId, interestLevel }, "retry")} />
       {pickFailed(note) ? null : (
         <>
-          {/* A list left empty says what happened above its empty line. */}
-          {entries.length === 0 && gone !== null ? (
-            <LeftLine rows={rows} left={gone.left} as="div" clear="empty" />
-          ) : null}
           {entries.length === 0 ? (
-            <p className="rounded-xl border border-dashed border-border bg-surface-muted p-5 text-body text-foreground-muted">
-              {blockId !== "" || interestLevel !== ""
-                ? "Nothing here matches those filters."
-                : scope === "team"
-                  ? "Neither you nor your team recorded anything in this session."
-                  : "You recorded nothing in this session."}
-            </p>
+            /* A list left empty says what happened above its empty line. */
+            <EmptyUnderLine>
+              {gone === null ? null : <LeftLine rows={rows} left={gone.left} as="div" />}
+              <p className="rounded-xl border border-dashed border-border bg-surface-muted p-5 text-body text-foreground-muted">
+                {blockId !== "" || interestLevel !== ""
+                  ? "Nothing here matches those filters."
+                  : scope === "team"
+                    ? "Neither you nor your team recorded anything in this session."
+                    : "You recorded nothing in this session."}
+              </p>
+            </EmptyUnderLine>
           ) : (
             <OwnRecords
               entries={entries}

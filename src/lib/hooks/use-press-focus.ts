@@ -13,6 +13,14 @@ function keyedInControl(target: EventTarget | null, key: string): boolean {
   return key === " " && target instanceof HTMLButtonElement;
 }
 
+/* Marks what is brought into view with the fallback, when it is drawn inside it. */
+export const SCROLL_TOGETHER = "data-scroll-together";
+
+/* What the fallback's scroll brings into view: the whole of what holds it with its neighbour, if marked. */
+export function scrollTarget(fallback: HTMLElement): HTMLElement {
+  return fallback.closest<HTMLElement>(`[${SCROLL_TOGETHER}]`) ?? fallback;
+}
+
 /* A finger on a tap moves a pixel or two; a scroll moves further. */
 const TOUCH_SLOP = 10;
 
@@ -132,7 +140,7 @@ export function usePressFocus(): {
     if (button === null) {
       /* A member who scrolled on during the wait is not pulled back to it. */
       if (scroll && stayed && fallback?.isConnected) {
-        fallback.scrollIntoView({ block: "nearest", behavior: "instant" });
+        scrollTarget(fallback).scrollIntoView({ block: "nearest", behavior: "instant" });
       }
       return;
     }
@@ -140,7 +148,7 @@ export function usePressFocus(): {
       button.focus({ preventScroll: true });
     } else if (fallback?.isConnected) {
       fallback.focus({ preventScroll: true });
-      if (scroll) fallback.scrollIntoView({ block: "nearest" });
+      if (scroll) scrollTarget(fallback).scrollIntoView({ block: "nearest" });
     }
   }, [outcomes, stopWatching]);
 

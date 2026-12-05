@@ -6,7 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { HouseholdHistorySheet } from "@/components/households/household-history-sheet";
 import { AmendVisitSheet } from "@/components/visits/amend-visit-sheet";
-import { LeftLine, withLeftLine } from "@/components/ui/left-line";
+import { EmptyUnderLine, LeftLine, withLeftLine } from "@/components/ui/left-line";
 import { ListNote, PanelNote, PageFailure } from "@/components/ui/list-note";
 import { InterestChip } from "@/components/ui/interest-chip";
 import { VisitByline } from "@/components/visits/visit-byline";
@@ -624,16 +624,18 @@ export function ConsolidatedHistory() {
           <ListNote note={note} onRetry={() => load(filters, 0, "retry")} />
           {pickFailed(note) ? null : (
             <>
-              {/* A list left empty says what happened above its empty line. */}
-              {groups.length === 0 && goneHousehold !== null ? (
-                <LeftLine rows={leftRows} left={goneHousehold.left} as="div" clear="empty" />
-              ) : null}
               {groups.length === 0 ? (
-                <p className="scroll-clear-nav rounded-xl border border-dashed border-border bg-surface-muted p-5 text-body text-foreground-muted">
-                  {entries.length === 0 && search === ""
-                    ? "Nothing has been recorded yet."
-                    : "Nothing here matches those filters."}
-                </p>
+                /* A list left empty says what happened above its empty line. */
+                <EmptyUnderLine>
+                  {goneHousehold === null ? null : (
+                    <LeftLine rows={leftRows} left={goneHousehold.left} as="div" />
+                  )}
+                  <p className="rounded-xl border border-dashed border-border bg-surface-muted p-5 text-body text-foreground-muted">
+                    {entries.length === 0 && search === ""
+                      ? "Nothing has been recorded yet."
+                      : "Nothing here matches those filters."}
+                  </p>
+                </EmptyUnderLine>
               ) : (
                 <ul className="space-y-2">
                   {withLeftLine(
