@@ -121,4 +121,4 @@ D-300-5, D-300-6, D-300-15, D-301-5.
 
 ## Open questions
 
-D-304-2's words are the planner's; the owner can override.
+None. D-304-2's words, "Amended. It no longer matches these filters.", are the ones the owner chose with the ruling (2026-12-04).
