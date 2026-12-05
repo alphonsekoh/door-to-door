@@ -121,15 +121,29 @@ export function ConsolidatedHistory() {
     loaded.current = state.status === "ready" ? state.data : null;
   });
 
+  /* The first page still out, and the page whose offset the list is at while a
+     further one is out: an amendment cannot patch rows that are for other
+     filters, so it sends the first again; a page it would drop it sends at the
+     patched list's offset (D-304-3). */
+  const listRead = useRef<{ filters: HistoryFilters; read: Read } | null>(null);
+  const pageOut = useRef(false);
+
   const load = useCallback(
     async (current: HistoryFilters, at: number, read: Read) => {
       const mine = at === 0 ? ++generation.current : generation.current;
+      if (at === 0) {
+        listRead.current = { filters: current, read };
+        pageOut.current = false;
+      } else {
+        pageOut.current = true;
+      }
       setBusy(true);
       try {
         const page = await apiFetch<HistoryList>(
           `/history?${toHistoryRequest(current, { limit: PAGE_SIZE, offset: at })}`,
         );
         if (mine !== generation.current) return;
+        listRead.current = null;
         setState((previous) =>
           answered(
             previous,
@@ -145,11 +159,13 @@ export function ConsolidatedHistory() {
         );
       } catch (error) {
         if (mine !== generation.current) return;
+        listRead.current = null;
         setState((previous) =>
           failed(previous, read, failureLine(error, "Could not load the records.")),
         );
       } finally {
         if (mine === generation.current) {
+          pageOut.current = false;
           setBusy(false);
           giveBackMore(endLine, { scroll: false });
         }
@@ -293,6 +309,13 @@ export function ConsolidatedHistory() {
      newer than any read out, so none of them may draw the old record back
      (D-304-1, D-304-3). */
   function amended(from: { entry: HistoryEntry; at: number; groupAt: number }, result: Amended) {
+    const reading = listRead.current;
+    if (reading !== null) {
+      generation.current += 1;
+      void load(reading.filters, 0, reading.read);
+      setAmending(null);
+      return;
+    }
     const data = loaded.current;
     if (data !== null) {
       const next = afterAmend(data, result, {
@@ -305,6 +328,7 @@ export function ConsolidatedHistory() {
       setState((previous) =>
         patched(previous, () => ({ entries: next.entries, total: next.total })),
       );
+      if (pageOut.current) void load(filters, next.entries.length, "more");
       if (next.gone) {
         const household = from.entry.household.id;
         /* Among its household's records while the household still shows one, else among the households. */
@@ -605,7 +629,7 @@ export function ConsolidatedHistory() {
                 <LeftLine rows={leftRows} left={goneHousehold.left} as="div" />
               ) : null}
               {groups.length === 0 ? (
-                <p className="rounded-xl border border-dashed border-border bg-surface-muted p-5 text-body text-foreground-muted">
+                <p className="scroll-clear-nav rounded-xl border border-dashed border-border bg-surface-muted p-5 text-body text-foreground-muted">
                   {entries.length === 0 && search === ""
                     ? "Nothing has been recorded yet."
                     : "Nothing here matches those filters."}
@@ -718,8 +742,7 @@ export function ConsolidatedHistory() {
                 </ul>
               )}
 
-              {/* From the rows loaded, not a count of taps: a reload after an
-          amendment or Try again starts the list again from its first page. */}
+              {/* From the rows loaded, not a count of taps. */}
               {entries.length >= total && entries.length > PAGE_SIZE ? (
                 <p
                   ref={endLine}

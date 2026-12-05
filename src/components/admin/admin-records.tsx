@@ -147,9 +147,9 @@ export function AdminRecords() {
      patches is read from here. */
   const leftRows = useLeftRow();
   const { clear: clearLeft } = leftRows;
-  const shown = useRef<Records | null>(null);
+  const loaded = useRef<Records | null>(null);
   useLayoutEffect(() => {
-    shown.current = state.status === "ready" ? state.data : null;
+    loaded.current = state.status === "ready" ? state.data : null;
   });
 
   /* At large text the line landed under the nav once the sheet had gone.
@@ -160,10 +160,16 @@ export function AdminRecords() {
     if (markedId !== null) markedLine.current?.scrollIntoView({ block: "nearest" });
   }, [markedId]);
 
+  /* The first-page read still out, other than a poll: an amendment cannot
+     patch rows that are for other filters, so it sends that read again
+     (D-304-3). */
+  const listRead = useRef<{ filters: RecordFilters; read: Read } | null>(null);
+
   const load = useCallback(async (current: RecordFilters, read: Read) => {
     if (read === "poll" && out.current > 0) return;
     out.current += 1;
     const mine = ++generation.current;
+    if (read !== "poll") listRead.current = { filters: current, read };
     try {
       const session = await apiFetch<ActiveSession>("/sessions/active");
       const [page, teams] = await Promise.all([
@@ -171,6 +177,7 @@ export function AdminRecords() {
         teamsOf(session.session.id),
       ]);
       if (mine !== generation.current) return;
+      listRead.current = null;
       setState((previous) =>
         answered(
           previous,
@@ -180,6 +187,7 @@ export function AdminRecords() {
       );
     } catch (error) {
       if (mine !== generation.current) return;
+      listRead.current = null;
       if (error instanceof ApiRequestError && error.status === 404) {
         setState((previous) => answered(previous, null, read));
         return;
@@ -305,7 +313,14 @@ export function AdminRecords() {
      is newer than any read out, so none of them may draw the old record back
      (D-304-1, D-304-3). */
   function amended(from: { entry: HistoryEntry; at: number }, result: Amended): void {
-    const data = shown.current;
+    const reading = listRead.current;
+    if (reading !== null) {
+      generation.current += 1;
+      void load(reading.filters, reading.read);
+      setAmending(null);
+      return;
+    }
+    const data = loaded.current;
     if (data !== null) {
       const next = afterAmend(data, result, {
         taken: (entry) => amendTakes(entry, { interestLevel: filters.interestLevel }),
@@ -801,7 +816,7 @@ function RecordRow({
           data-row-action=""
           aria-label={`Amend the record at ${door}`}
           onClick={onAmend}
-          className="block size-px after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-primary list-table:size-auto list-table:min-h-11 list-table:btn-secondary list-table:rounded-lg list-table:px-4 list-table:text-body list-table:font-medium list-table:after:hidden list-table:focus-visible:[outline-style:auto]"
+          className="block size-full scroll-clear-nav after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-primary list-table:size-auto list-table:min-h-11 list-table:btn-secondary list-table:rounded-lg list-table:px-4 list-table:text-body list-table:font-medium list-table:after:hidden list-table:focus-visible:[outline-style:auto]"
         >
           <span className="sr-only list-table:not-sr-only">Amend</span>
         </button>

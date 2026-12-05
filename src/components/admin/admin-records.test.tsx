@@ -1256,10 +1256,56 @@ describe("an amendment (#304)", () => {
     expect(screen.queryByText(GONE)).toBeNull();
   });
 
+  it("sends a pick's read again after the amend, so the new filter's rows come from after it", async () => {
+    const user = userEvent.setup();
+    const picks: Held[] = [];
+    serveAmend([entry("#05-1"), entry("#05-2")], 2, { description: "new notes" });
+    const served: Served | undefined = apiFetch.getMockImplementation();
+    apiFetch.mockImplementation((path: string, init?: { method?: string }) =>
+      path.startsWith("/history") && path.includes("blockId=b1")
+        ? new Promise((resolve, reject) => {
+            picks.push({ resolve, reject });
+          })
+        : (served?.(path, init) ?? Promise.resolve({})),
+    );
+    render(<AdminRecords />);
+    await screen.findByText("#05-2");
+
+    await user.selectOptions(screen.getByLabelText("Filter by block"), "b1");
+    await waitFor(() => {
+      expect(picks).toHaveLength(1);
+    });
+    fireEvent.click(screen.getByRole("button", amendRow("#05-1")));
+    await user.type(screen.getByLabelText("Notes"), "x");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    expect(picks).toHaveLength(2);
+    const paths = apiFetch.mock.calls.map(([path]) => String(path));
+    const patched = paths.findIndex((path) => path.startsWith("/visits/"));
+    expect(paths.slice(patched + 1).filter((path) => path.includes("blockId=b1"))).toHaveLength(1);
+
+    await act(async () => {
+      picks[0]?.resolve(page([entry("#09-1")]));
+      await Promise.resolve();
+    });
+    expect(screen.queryByText("#09-1")).toBeNull();
+
+    await act(async () => {
+      picks[1]?.resolve(page([entry("#09-2")]));
+      await Promise.resolve();
+    });
+    expect(screen.getByText("#09-2")).toBeInTheDocument();
+    expect(screen.queryByText("#05-2")).toBeNull();
+  });
+
   it("puts the identity that was sent on every record of the household", async () => {
     const user = userEvent.setup();
     const other = {
       ...entry("#05-2"),
+      visit: { ...entry("#05-2").visit, householdId: entry("#05-1").household.id },
       household: { ...entry("#05-1").household, unitNumber: "#05-2" },
     };
     serveAmend([entry("#05-1"), other]);
@@ -1782,7 +1828,7 @@ describe("an amendment among polls (#304)", () => {
     }
   });
 
-  it("says nothing when the session ended while the sheet was open", async () => {
+  it("shows the no-session state when a poll finds the session ended under the open sheet", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
     try {
       serveAmend([entry("#05-1")]);

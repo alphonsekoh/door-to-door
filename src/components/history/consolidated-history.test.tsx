@@ -1719,17 +1719,17 @@ describe("an amendment (#304)", () => {
     expect(screen.getByRole("button", { name: "Show more (1 of 4)" })).toBeInTheDocument();
   });
 
-  it("does not let a page sent before the amend draw the old list or keep Show more waiting", async () => {
+  it("sends the page in flight again at the patched list's offset, and draws only that one", async () => {
     const user = userEvent.setup();
     const all = numbered(1, 201);
-    let page2: Held = { resolve: () => undefined, reject: () => undefined };
+    const pages: Held[] = [];
     serveAmend(all, 201, { interestLevel: "high" });
     const served: ((path: string, init?: { method?: string }) => Promise<unknown>) | undefined =
       apiFetch.getMockImplementation();
     apiFetch.mockImplementation((path: string, init?: { method?: string }) =>
       new URLSearchParams(path.split("?")[1]).get("offset") === "100"
         ? new Promise((resolve, reject) => {
-            page2 = { resolve, reject };
+            pages.push({ resolve, reject });
           })
         : served?.(path, init),
     );
@@ -1739,13 +1739,71 @@ describe("an amendment (#304)", () => {
 
     await user.click(nth(recordIn(await card("Blk 123, #01-5")), 0));
     await save(user, "High");
-    expect(screen.getByRole("button", { name: "Show more (100 of 201)" })).toBeEnabled();
+    expect(pages).toHaveLength(2);
+    expect(afterPatch().filter((path) => path.startsWith("/history"))).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Loading…" })).toBeDisabled();
 
     await act(async () => {
-      page2.resolve(list(numbered(101, 200), 201));
+      pages[0]?.resolve(list([entry("hOld", { unitNumber: "#09-1" })], 201));
       await Promise.resolve();
     });
-    expect(screen.queryByText(door("Blk 123, #01-101"))).toBeNull();
-    expect(screen.getByRole("button", { name: "Show more (100 of 201)" })).toBeEnabled();
+    expect(screen.queryByText(door("Blk 123, #09-1"))).toBeNull();
+    expect(screen.getByRole("button", { name: "Loading…" })).toBeDisabled();
+
+    await act(async () => {
+      pages[1]?.resolve(list(numbered(101, 200), 201));
+      await Promise.resolve();
+    });
+    expect(screen.getByText(door("Blk 123, #01-101"))).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Show more (200 of 201)" })).toBeEnabled();
+  });
+
+  it("sends a pick's read again after the amend, so the new filter's rows come from after it", async () => {
+    const user = userEvent.setup();
+    const all = numbered(1, 100);
+    const picks: Held[] = [];
+    serveAmend(all, 250, { description: "new notes" });
+    const served: ((path: string, init?: { method?: string }) => Promise<unknown>) | undefined =
+      apiFetch.getMockImplementation();
+    apiFetch.mockImplementation((path: string, init?: { method?: string }) =>
+      path.startsWith("/history") && path.includes("religion=hindu")
+        ? new Promise((resolve, reject) => {
+            picks.push({ resolve, reject });
+          })
+        : served?.(path, init),
+    );
+    render(<ConsolidatedHistory />);
+    await card("Blk 123, #01-5");
+
+    await user.selectOptions(screen.getByLabelText("Filter by religion"), "hindu");
+    await waitFor(() => {
+      expect(picks).toHaveLength(1);
+    });
+    await user.click(nth(recordIn(await card("Blk 123, #01-5")), 0));
+    await user.click(screen.getByLabelText("Notes"));
+    await user.type(screen.getByLabelText("Notes"), "x");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    expect(picks).toHaveLength(2);
+    expect(afterPatch().filter((path) => path.includes("religion=hindu"))).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Loading…" })).toBeDisabled();
+
+    await act(async () => {
+      picks[0]?.resolve(list([entry("hOld", { unitNumber: "#09-1" })], 1));
+      await Promise.resolve();
+    });
+    expect(screen.queryByText(door("Blk 123, #09-1"))).toBeNull();
+    expect(screen.getByRole("button", { name: "Loading…" })).toBeDisabled();
+
+    await act(async () => {
+      picks[1]?.resolve(list([entry("hNew", { unitNumber: "#09-2" })], 150));
+      await Promise.resolve();
+    });
+    expect(screen.getByText(door("Blk 123, #09-2"))).toBeInTheDocument();
+    expect(screen.queryByText(door("Blk 123, #01-5"))).toBeNull();
+    expect(screen.getByRole("button", { name: "Show more (1 of 150)" })).toBeEnabled();
   });
 });

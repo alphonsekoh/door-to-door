@@ -52,6 +52,13 @@ export function SessionRecords({ sessionId }: { sessionId: string }) {
   /* A record an amendment takes off the list is replaced by a sentence (D-304-2). */
   const rows = useLeftRow();
   const { clear: clearLeft } = rows;
+  /* The read still out: an amendment cannot patch rows that are for other
+     filters, so it sends that read again (D-304-3). */
+  const listRead = useRef<{
+    view: RecordScope;
+    filters: { blockId: string; interestLevel: InterestLevel | "" };
+    read: Read;
+  } | null>(null);
 
   const load = useCallback(
     async (
@@ -60,6 +67,7 @@ export function SessionRecords({ sessionId }: { sessionId: string }) {
       read: Read,
     ) => {
       const mine = ++generation.current;
+      listRead.current = { view, filters, read };
       const query = ownHistoryRequest(
         view,
         { sessionId, ...filters },
@@ -69,6 +77,7 @@ export function SessionRecords({ sessionId }: { sessionId: string }) {
       try {
         const page = await apiFetch<HistoryList>(`/history/mine?${query}`);
         if (mine !== generation.current) return;
+        listRead.current = null;
         setState((previous) =>
           answered(previous, { entries: page.data, total: page.pagination.total }, read),
         );
@@ -79,6 +88,7 @@ export function SessionRecords({ sessionId }: { sessionId: string }) {
         }
       } catch (error) {
         if (mine !== generation.current) return;
+        listRead.current = null;
         setState((previous) =>
           failed(previous, read, failureLine(error, "Could not load these records.")),
         );
@@ -215,7 +225,16 @@ export function SessionRecords({ sessionId }: { sessionId: string }) {
                 /* The server's answer replaces the record; one the interest
                    filter no longer takes is removed and the total drops. Nothing
                    is read again, and no read sent before may draw it back (D-304-1, D-304-3). */
-                const left = interestLevel !== "" && amended.visit.interestLevel !== interestLevel;
+                const reading = listRead.current;
+                if (reading !== null) {
+                  generation.current += 1;
+                  void load(reading.view, reading.filters, reading.read);
+                  return false;
+                }
+                const left =
+                  interestLevel !== "" &&
+                  amended.visit.interestLevel !== interestLevel &&
+                  entries.some((entry) => entry.visit.id === amended.visit.id);
                 generation.current += 1;
                 setState((previous) =>
                   patched(previous, (data) => {

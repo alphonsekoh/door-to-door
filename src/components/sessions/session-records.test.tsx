@@ -564,6 +564,46 @@ describe("an amendment (#304)", () => {
     });
   });
 
+  it("sends a pick's read again after the amend, so the new filter's rows come from after it", async () => {
+    const user = userEvent.setup();
+    const picks: { resolve: (value: unknown) => void }[] = [];
+    serveAmend([mine("#05-1"), mine("#05-2")], 2, { interestLevel: "medium" });
+    const served: ((path: string, init?: { method?: string }) => Promise<unknown>) | undefined =
+      apiFetch.getMockImplementation();
+    apiFetch.mockImplementation((path: string, init?: { method?: string }) =>
+      path.includes("interestLevel=high")
+        ? new Promise((resolve) => {
+            picks.push({ resolve });
+          })
+        : served?.(path, init),
+    );
+    render(<SessionRecords sessionId="s1" />);
+    await screen.findByText("#05-2");
+
+    await user.selectOptions(screen.getByLabelText("Filter by interest level"), "high");
+    await waitFor(() => {
+      expect(picks).toHaveLength(1);
+    });
+    await amendTo(user, "#05-1", "Medium");
+
+    expect(screen.queryByText(GONE)).toBeNull();
+    expect(picks).toHaveLength(2);
+    expect(afterPatch().filter((path) => path.includes("interestLevel=high"))).toHaveLength(1);
+
+    await act(async () => {
+      picks[0]?.resolve(page([mine("#09-1")], 1));
+      await Promise.resolve();
+    });
+    expect(screen.queryByText("#09-1")).toBeNull();
+
+    await act(async () => {
+      picks[1]?.resolve(page([mine("#09-2")], 1));
+      await Promise.resolve();
+    });
+    expect(screen.getByText("#09-2")).toBeInTheDocument();
+    expect(screen.queryByText("#05-2")).toBeNull();
+  });
+
   describe("under an interest filter", () => {
     async function filtered(user: ReturnType<typeof userEvent.setup>, total = 3) {
       serveAmend([mine("#05-1"), mine("#05-2"), mine("#05-3")], total, {
