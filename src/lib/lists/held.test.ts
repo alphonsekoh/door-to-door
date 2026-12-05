@@ -120,6 +120,15 @@ describe("patched", () => {
     });
   });
 
+  it('clears "Loaded.", which an amendment is a change to, and keeps a null note null', () => {
+    expect(patched(ready({ kind: "loaded", n: 2 }), (data) => `${data}!`)).toEqual({
+      status: "ready",
+      data: "old!",
+      note: null,
+    });
+    expect(patched(ready(null), (data) => `${data}!`).status).toBe("ready");
+  });
+
   it("leaves a screen with nothing shown yet as it is", () => {
     const loading: Held<string> = { status: "loading" };
     const error: Held<string> = { status: "error", message: "x" };

@@ -607,6 +607,7 @@ describe("AmendVisitSheet", () => {
         method: "PATCH",
         body: JSON.stringify({ interestLevel: "declined" }),
       });
+      expect(onSaved).toHaveBeenCalledWith({ visit: {}, identity: {} });
     });
 
     it("gives the notes back, and sends them, when an answered level is picked again", async () => {

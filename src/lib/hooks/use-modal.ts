@@ -151,9 +151,13 @@ function giveFocusBack(
   } else if (trigger instanceof HTMLElement && trigger.isConnected) {
     trigger.focus({ preventScroll: true });
     // Not scrolled while it is whole on screen, so a list does not jump; but
-    // a row that moved while the modal was up can have left it far off screen.
+    // a row that moved while the modal was up can have left it far off screen,
+    // or under the nav. The screen's edge is where its scroll margins put it.
     const box = trigger.getBoundingClientRect();
-    if (box.top < 0 || box.bottom > window.innerHeight)
+    const style = getComputedStyle(trigger);
+    const top = Number.parseFloat(style.scrollMarginTop) || 0;
+    const bottom = Number.parseFloat(style.scrollMarginBottom) || 0;
+    if (box.top < top || box.bottom > window.innerHeight - bottom)
       trigger.scrollIntoView({ block: "nearest" });
   }
 }

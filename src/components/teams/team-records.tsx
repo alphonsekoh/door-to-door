@@ -29,6 +29,8 @@ export function TeamRecords() {
   /* A page, or the first read, sent before an amend must not draw the old
      record back; only the newest lands. */
   const generation = useRef(0);
+  /* Team records has no filters, so nothing leaves it: an amendment never
+     replaces a row with a sentence. */
   const rows = useLeftRow();
 
   const load = useCallback(async (offset: number, read: Read) => {
@@ -108,7 +110,7 @@ export function TeamRecords() {
           rows={rows}
           onAmended={(amended) => {
             /* The server's answer replaces the record, and the list keeps its
-               pages: nothing is read again, and every record is still its own to show. */
+               pages: nothing is read again. With no filters nothing leaves. */
             generation.current += 1;
             setLoadingMore(false);
             setState((previous) =>

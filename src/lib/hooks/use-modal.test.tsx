@@ -183,11 +183,28 @@ describe("useModal", () => {
   });
 
   describe("when what opened it has moved", () => {
-    async function closeWithTriggerAt(top: number, bottom: number) {
+    async function closeWithTriggerAt(
+      top: number,
+      bottom: number,
+      margins: { top?: string; bottom?: string } = {},
+    ) {
       const user = userEvent.setup();
       render(<Page />);
       const open = screen.getByRole("button", { name: "Open" });
       await user.click(open);
+      const real = window.getComputedStyle.bind(window);
+      vi.spyOn(window, "getComputedStyle").mockImplementation((element, pseudo) => {
+        const style = real(element, pseudo);
+        if (element !== open) return style;
+        return new Proxy(style, {
+          get: (target, key) => {
+            if (key === "scrollMarginTop") return margins.top ?? "0px";
+            if (key === "scrollMarginBottom") return margins.bottom ?? "0px";
+            const value: unknown = Reflect.get(target, key);
+            return typeof value === "function" ? (value.bind(target) as unknown) : value;
+          },
+        });
+      });
       vi.spyOn(open, "getBoundingClientRect").mockImplementation(() =>
         DOMRect.fromRect({ y: top, height: bottom - top, width: 80 }),
       );
@@ -212,6 +229,21 @@ describe("useModal", () => {
     it("scrolls it into view when it is above the screen", async () => {
       const scrolled = await closeWithTriggerAt(-80, -36);
       expect(scrolled).toHaveBeenCalledOnce();
+    });
+
+    it("scrolls it into view when it is on screen but under what its scroll margin keeps clear", async () => {
+      const scrolled = await closeWithTriggerAt(700, 760, { bottom: "96px" });
+      expect(scrolled).toHaveBeenCalledWith({ block: "nearest" });
+    });
+
+    it("scrolls it into view when it is under what its top margin keeps clear", async () => {
+      const scrolled = await closeWithTriggerAt(20, 64, { top: "56px" });
+      expect(scrolled).toHaveBeenCalledOnce();
+    });
+
+    it("leaves the page where it is while the trigger is clear of its margins", async () => {
+      const scrolled = await closeWithTriggerAt(100, 600, { top: "56px", bottom: "96px" });
+      expect(scrolled).not.toHaveBeenCalled();
     });
 
     it("leaves the page where it is while the trigger is on screen", async () => {

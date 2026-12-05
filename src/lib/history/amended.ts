@@ -19,7 +19,7 @@ type Page = { entries: HistoryEntry[]; total: number };
 /* The amended record replaced by its id, and the identity on every loaded record of its household. */
 export function withAmend(entries: readonly HistoryEntry[], amended: Amended): HistoryEntry[] {
   const { visit, identity } = amended;
-  const household = entries.find((entry) => entry.visit.id === visit.id)?.household.id;
+  const household = visit.householdId;
   return entries.map((entry) => {
     if (entry.visit.id === visit.id) {
       return { ...entry, visit, household: { ...entry.household, ...identity } };
@@ -47,8 +47,8 @@ export function amendTakes(
  * The list after an amendment, with its pages and order as they were. A record
  * the server's filters no longer take is removed and `total` drops by as many,
  * so the next page's offset (the rows loaded) still matches the server's list.
- * `gone` is whether the amended record is no longer drawn: removed, or hidden
- * by the search.
+ * `gone` is whether the amended record was drawn and no longer is: removed, or
+ * hidden by the search. One that was never loaded leaves nothing to replace.
  */
 export function afterAmend(
   page: Page,
@@ -61,6 +61,8 @@ export function afterAmend(
   return {
     entries,
     total: page.total - (patched.length - entries.length),
-    gone: own === undefined || !filters.shown(own),
+    gone:
+      page.entries.some((entry) => entry.visit.id === amended.visit.id) &&
+      (own === undefined || !filters.shown(own)),
   };
 }

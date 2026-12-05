@@ -4,15 +4,15 @@ import { afterAmend, amendTakes, withAmend } from "@/lib/history/amended";
 
 function entry(id: string, household: string, over: Partial<HistoryEntry["household"]> = {}) {
   return {
-    visit: { id, interestLevel: "high", description: "" },
+    visit: { id, householdId: household, interestLevel: "high", description: "" },
     household: { id: household, name: null, contact: null, religion: null, ...over },
     block: { id: "b1" },
     session: { id: "s1" },
   } as unknown as HistoryEntry;
 }
 
-const answer = (id: string, interestLevel: Visit["interestLevel"] = "medium") =>
-  ({ id, interestLevel, description: "new notes" }) as Visit;
+const answer = (id: string, interestLevel: Visit["interestLevel"] = "medium", householdId = "h2") =>
+  ({ id, householdId, interestLevel, description: "new notes" }) as Visit;
 
 const all = () => true;
 
@@ -27,7 +27,7 @@ describe("withAmend", () => {
   it("puts the identity on every record of the household and on no other", () => {
     const entries = [entry("v1", "h1"), entry("v2", "h2"), entry("v3", "h1", { name: "Old" })];
     const result = withAmend(entries, {
-      visit: answer("v1"),
+      visit: answer("v1", "medium", "h1"),
       identity: { name: "Ann", religion: "hindu" },
     });
     expect(result[0]?.household).toMatchObject({ name: "Ann", religion: "hindu", contact: null });
@@ -37,20 +37,28 @@ describe("withAmend", () => {
 
   it("leaves a household's fields alone where none was sent", () => {
     const entries = [entry("v1", "h1", { name: "Kept", contact: "123" })];
-    const result = withAmend(entries, { visit: answer("v1"), identity: { contact: "999" } });
+    const result = withAmend(entries, {
+      visit: answer("v1", "medium", "h1"),
+      identity: { contact: "999" },
+    });
     expect(result[0]?.household).toMatchObject({ name: "Kept", contact: "999" });
   });
 
   it("changes nothing in the household for an empty identity", () => {
     const entries = [entry("v1", "h1", { name: "Kept" })];
-    const result = withAmend(entries, { visit: answer("v1"), identity: {} });
+    const result = withAmend(entries, { visit: answer("v1", "medium", "h1"), identity: {} });
     expect(result[0]?.household).toEqual(entries[0]?.household);
   });
 
-  it("returns the records as they were when the visit is not loaded", () => {
-    const entries = [entry("v1", "h1")];
-    const result = withAmend(entries, { visit: answer("v9"), identity: { name: "Ann" } });
-    expect(result).toEqual(entries);
+  it("puts the identity on its household's loaded records when the visit itself is not loaded", () => {
+    const entries = [entry("v1", "h1"), entry("v2", "h2")];
+    const result = withAmend(entries, {
+      visit: answer("v9", "medium", "h1"),
+      identity: { name: "Ann" },
+    });
+    expect(result[0]?.household.name).toBe("Ann");
+    expect(result[0]?.visit.id).toBe("v1");
+    expect(result[1]).toBe(entries[1]);
   });
 });
 
@@ -108,7 +116,7 @@ describe("afterAmend", () => {
     ];
     const result = afterAmend(
       { entries, total: 10 },
-      { visit: answer("v1", "high"), identity: { religion: "christian" } },
+      { visit: answer("v1", "high", "h1"), identity: { religion: "christian" } },
       { taken: (e) => amendTakes(e, { religion: "hindu" }), shown: all },
     );
     expect(result.entries.map((e) => e.visit.id)).toEqual(["v2"]);
@@ -125,5 +133,16 @@ describe("afterAmend", () => {
     expect(result.entries).toHaveLength(3);
     expect(result.total).toBe(250);
     expect(result.gone).toBe(true);
+  });
+
+  it("is not gone when the amended record was never loaded", () => {
+    const result = afterAmend(
+      page(),
+      { visit: answer("v9", "low", "h1"), identity: { name: "Ann" } },
+      { taken: all, shown: all },
+    );
+    expect(result.gone).toBe(false);
+    expect(result.entries[0]?.household.name).toBe("Ann");
+    expect(result.total).toBe(250);
   });
 });
