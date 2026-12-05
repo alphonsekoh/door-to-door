@@ -18,6 +18,7 @@ function List({
   unpressed = false,
   slow = false,
   fails = false,
+  givesBack = false,
   held,
   inSheet = false,
   clearsAfterPress = false,
@@ -31,6 +32,8 @@ function List({
   slow?: boolean;
   /* The re-read fails: nothing is drawn, and the list says so. */
   fails?: boolean;
+  /* The failure path gives the press back, as the screens' do. */
+  givesBack?: boolean;
   held: Held;
   inSheet?: boolean;
   /* As a screen's press site does: `clear` straight after `notePress`. */
@@ -57,6 +60,7 @@ function List({
     }
     if (fails) {
       rows.failed();
+      if (givesBack) rows.giveBack();
     } else if (refuses) {
       // The re-read kept the row, and the list says so.
       rows.landed("list", ids);
@@ -153,6 +157,7 @@ function setup(
     unpressed?: boolean;
     slow?: boolean;
     fails?: boolean;
+    givesBack?: boolean;
     inSheet?: boolean;
     clearsAfterPress?: boolean;
   } = {},
@@ -555,6 +560,53 @@ describe("useLeftRow keeping the screen still", () => {
       });
       expect(remove.mock.calls.filter(([type]) => type === "wheel")).toHaveLength(1);
       remove.mockRestore();
+    });
+
+    it.each([
+      ["a tap, the press given back", false, true],
+      ["a tap, the press kept", false, false],
+      ["a key, the press given back", true, true],
+    ])(
+      "draws the sentence a later read brings with no scroll once a failed re-read spent the press: %s",
+      async (_name, byKey, givesBack) => {
+        boxes({ row: [-300, -100], line: [-300, -250] });
+        const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView");
+        const user = userEvent.setup();
+        const held = setup({ slow: true, fails: true, givesBack });
+        const done = screen.getByRole("button", { name: "Done b" });
+        if (byKey) await pressByKey(user, done);
+        else fireEvent.click(done);
+        await act(async () => {
+          held.answer();
+          await Promise.resolve();
+        });
+        await act(async () => {
+          held.reread();
+          await Promise.resolve();
+        });
+        fireEvent.click(screen.getByRole("button", { name: "Drop b" }));
+        await screen.findByRole("status");
+        expect(scrollIntoView).not.toHaveBeenCalled();
+      },
+    );
+
+    it("still scrolls to a sentence a later read brings when a keyed press kept its button", async () => {
+      boxes({ row: [-300, -100], line: [-300, -250] });
+      const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView");
+      const user = userEvent.setup();
+      const held = setup({ slow: true, fails: true });
+      await pressByKey(user, screen.getByRole("button", { name: "Done b" }));
+      await act(async () => {
+        held.answer();
+        await Promise.resolve();
+      });
+      await act(async () => {
+        held.reread();
+        await Promise.resolve();
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Drop b" }));
+      await screen.findByRole("status");
+      expect(scrollIntoView).toHaveBeenCalled();
     });
 
     it("keeps listening through the clear a press site makes right after the press", async () => {

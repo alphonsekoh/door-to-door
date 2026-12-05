@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AdminTeams } from "@/components/admin/admin-teams";
 import { BlockAttachSheet } from "@/components/blocks/block-attach-sheet";
+import { ListNote } from "@/components/ui/list-note";
 import { PageHeader } from "@/components/ui/page-header";
 import { KindBadge } from "@/components/sessions/kind-badge";
 import { SessionActionButton } from "@/components/sessions/session-action-button";
@@ -12,6 +13,7 @@ import type { OutingSession, SessionBlock } from "@/generated/types.gen";
 import { apiFetch } from "@/lib/api-client";
 import { failureLine } from "@/lib/failure-line";
 import { startBlocker } from "@/lib/follow-ups/session-households";
+import { answered, failed, type Held, type Read } from "@/lib/lists/held";
 import { sessionAction, statusLabel } from "@/lib/session/sessions";
 import { ConfirmDialog, SheetPresence } from "@/components/ui/sheet";
 
@@ -21,13 +23,10 @@ const POLL_INTERVAL_MS = 30_000;
 
 const BACK = { href: "/admin/sessions", label: "Sessions" };
 
-type State =
-  | { status: "loading" }
-  | { status: "ready"; session: OutingSession; blocks: SessionBlock[] }
-  | { status: "error"; message: string };
+type Detail = { session: OutingSession; blocks: SessionBlock[] };
 
 export function SessionDetail({ sessionId }: { sessionId: string }) {
-  const [state, setState] = useState<State>({ status: "loading" });
+  const [state, setState] = useState<Held<Detail>>({ status: "loading" });
   const [attaching, setAttaching] = useState(false);
   const [detaching, setDetaching] = useState<SessionBlock | null>(null);
   const [busy, setBusy] = useState(false);
@@ -43,30 +42,39 @@ export function SessionDetail({ sessionId }: { sessionId: string }) {
      the newest answer may land (D-28-7). An older one drew "Running now"
      over a session read since as ended. */
   const generation = useRef(0);
+  /* An interval poll waits while another read is out: it would be the
+     newest, and drop that read's answer or its failure line. */
+  const out = useRef(0);
 
-  const load = useCallback(async () => {
-    const mine = ++generation.current;
-    try {
-      const [session, blocks] = await Promise.all([
-        apiFetch<OutingSession>(`/sessions/${sessionId}`),
-        apiFetch<SessionBlock[]>(`/sessions/${sessionId}/blocks`),
-      ]);
-      if (mine !== generation.current) return;
-      setState({ status: "ready", session, blocks });
-      setReads((count) => count + 1);
-    } catch (error) {
-      if (mine !== generation.current) return;
-      setState({
-        status: "error",
-        message: failureLine(error, "Could not load this session."),
-      });
-    }
-  }, [sessionId]);
+  const load = useCallback(
+    async (read: Read) => {
+      if (read === "poll" && out.current > 0) return;
+      out.current += 1;
+      const mine = ++generation.current;
+      try {
+        const [session, blocks] = await Promise.all([
+          apiFetch<OutingSession>(`/sessions/${sessionId}`),
+          apiFetch<SessionBlock[]>(`/sessions/${sessionId}/blocks`),
+        ]);
+        if (mine !== generation.current) return;
+        setState((previous) => answered(previous, { session, blocks }, read));
+        setReads((count) => count + 1);
+      } catch (error) {
+        if (mine !== generation.current) return;
+        setState((previous) =>
+          failed(previous, read, failureLine(error, "Could not load this session.")),
+        );
+      } finally {
+        out.current -= 1;
+      }
+    },
+    [sessionId],
+  );
 
   useEffect(() => {
-    const initial = setTimeout(() => void load(), 0);
+    const initial = setTimeout(() => void load("first"), 0);
     const timer = setInterval(() => {
-      void load();
+      void load("poll");
       setTick((current) => current + 1);
     }, POLL_INTERVAL_MS);
     return () => {
@@ -87,11 +95,11 @@ export function SessionDetail({ sessionId }: { sessionId: string }) {
      * refresh, so they can tell them.
      */
     setNotice(
-      state.status === "ready" && state.session.status === "active"
+      state.status === "ready" && state.data.session.status === "active"
         ? "Added. Members will see it the next time they refresh."
         : "Added.",
     );
-    await load();
+    await load("reload");
   }
 
   async function detach(block: SessionBlock): Promise<void> {
@@ -99,8 +107,9 @@ export function SessionDetail({ sessionId }: { sessionId: string }) {
     try {
       await apiFetch(`/sessions/${sessionId}/blocks/${block.block.id}`, { method: "DELETE" });
       setDetaching(null);
-      await load();
+      await load("reload");
     } catch (error) {
+      /* Kept as it was: this one still replaces the page (D-221-2). */
       setState({
         status: "error",
         message: failureLine(error, "Could not remove that block."),
@@ -127,7 +136,7 @@ export function SessionDetail({ sessionId }: { sessionId: string }) {
           <p className="text-body">{state.message}</p>
           <button
             type="button"
-            onClick={() => void load()}
+            onClick={() => void load("first")}
             className="mt-3 min-h-11 btn-primary rounded-lg px-4 text-body font-medium"
           >
             Try again
@@ -137,7 +146,7 @@ export function SessionDetail({ sessionId }: { sessionId: string }) {
     );
   }
 
-  const { session, blocks } = state;
+  const { session, blocks } = state.data;
   const recorded = blocks.reduce((sum, entry) => sum + entry.visitCount, 0);
   /* A follow-up session's blocks follow its households: read-only here. */
   const byHand = session.kind === "regular";
@@ -156,6 +165,8 @@ export function SessionDetail({ sessionId }: { sessionId: string }) {
           </p>
         ) : null}
       </div>
+
+      <ListNote note={state.note} onRetry={() => load("retry")} />
 
       {session.status === "ended" ? (
         <div className="rounded-xl border border-border bg-surface-muted p-4">
@@ -190,8 +201,8 @@ export function SessionDetail({ sessionId }: { sessionId: string }) {
         blocked={
           action.action === "start" && session.kind === "follow_up" ? startBlocker(onList) : null
         }
-        onDone={() => void load()}
-        onStale={() => void load()}
+        onDone={() => void load("reload")}
+        onStale={() => void load("reload")}
       />
 
       <div>
@@ -282,7 +293,7 @@ export function SessionDetail({ sessionId }: { sessionId: string }) {
           session={session}
           blocks={blocks}
           tick={tick}
-          onChanged={load}
+          onChanged={() => load("reload")}
           onCounted={setOnList}
         />
       ) : null}

@@ -222,7 +222,7 @@ describe("refreshing", () => {
     expect(button).toHaveFocus();
   });
 
-  it("gives focus back to Refresh when a poll lands before the Refresh read does", async () => {
+  it("skips a poll that comes due while Refresh is out, and gives focus back when Refresh lands", async () => {
     /* jsdom's frames run on setInterval, so only the poll's is caught, not faked. */
     let poll: () => void = () => undefined;
     const realSetInterval = globalThis.setInterval;
@@ -249,19 +249,19 @@ describe("refreshing", () => {
     expect(screen.getByRole("button", { name: "Refreshing…" })).toBeDisabled();
     await focusDropped();
 
-    apiFetch.mockResolvedValueOnce(session([block("123"), block("127")]));
     await act(() => {
       poll();
       return Promise.resolve();
     });
-    await screen.findByText("Blk 127");
-    expect(button).toBeEnabled();
-    expect(button).toHaveFocus();
+    expect(apiFetch).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("button", { name: "Refreshing…" })).toBeDisabled();
 
     await act(() => {
       finish(session([block("123"), block("127")]));
       return Promise.resolve();
     });
+    await screen.findByText("Blk 127");
+    expect(button).toBeEnabled();
     expect(button).toHaveFocus();
   });
 
@@ -539,5 +539,128 @@ describe("a follow-up session", () => {
     await screen.findByText("Blk 123");
     expect(screen.queryByText("Follow-up")).toBeNull();
     expect(screen.queryByText(/revisits/)).toBeNull();
+  });
+});
+
+describe("a read that fails after the session was shown (#301)", () => {
+  it("says nothing when a poll fails, keeps the blocks and does not rewrite the offline copy", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+    apiFetch.mockResolvedValueOnce(session([block("123")]));
+    render(<ActiveSessionScreen />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(noteOuting).toHaveBeenCalledTimes(1);
+    const card = screen.getByText("Blk 123");
+
+    apiFetch.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+
+    expect(apiFetch).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("Blk 123")).toBe(card);
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(noteOuting).toHaveBeenCalledTimes(1);
+  });
+
+  it("says a failed Refresh under it, with no Try again, and gives focus back to Refresh", async () => {
+    const user = userEvent.setup();
+    apiFetch.mockResolvedValueOnce(session([block("123")]));
+    render(<ActiveSessionScreen />);
+    await screen.findByText("Blk 123");
+    let fail: (reason: unknown) => void = () => undefined;
+    apiFetch.mockReturnValueOnce(
+      new Promise((_, reject) => {
+        fail = reject;
+      }),
+    );
+    const button = screen.getByRole("button", { name: "Refresh" });
+    await pressByKey(user, button);
+    await focusDropped();
+
+    await act(async () => {
+      fail(new TypeError("Failed to fetch"));
+      await Promise.resolve();
+    });
+
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Could not load the session. What is shown may be out of date.",
+    );
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(screen.getByText("Blk 123")).toBeInTheDocument();
+    expect(button).toBeEnabled();
+    expect(button).toHaveFocus();
+    // A failure says nothing about the session, so the copy keeps what it had.
+    expect(noteOuting).toHaveBeenCalledTimes(1);
+
+    // Refresh is the retry.
+    apiFetch.mockResolvedValueOnce(session([block("123"), block("127")]));
+    await user.click(button);
+    expect(await screen.findByText("Blk 127")).toBeInTheDocument();
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  /* A Refresh out, then the poll's tick; the test answers by hand. */
+  async function refreshOutAcrossATick() {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+    apiFetch.mockResolvedValueOnce(session([block("123")]));
+    render(<ActiveSessionScreen />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    const answers: {
+      ok: (value: unknown) => void;
+      fail: (reason: unknown) => void;
+    }[] = [];
+    apiFetch.mockImplementation(
+      () =>
+        new Promise((ok, fail) => {
+          answers.push({ ok, fail });
+        }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+    return answers;
+  }
+
+  it("skips a poll that comes due while Refresh is out, and draws Refresh's answer", async () => {
+    const answers = await refreshOutAcrossATick();
+    expect(answers).toHaveLength(1);
+    await act(async () => {
+      answers[0]?.ok(session([block("123"), block("127")]));
+      await Promise.resolve();
+    });
+    expect(screen.getByText("Blk 127")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled();
+  });
+
+  it("says a failed Refresh's line although a poll came due meanwhile", async () => {
+    const answers = await refreshOutAcrossATick();
+    expect(answers).toHaveLength(1);
+    await act(async () => {
+      answers[0]?.fail(new TypeError("Failed to fetch"));
+      await Promise.resolve();
+    });
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Could not load the session. What is shown may be out of date.",
+    );
+    expect(screen.getByText("Blk 123")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled();
+  });
+
+  it("polls again once the read that held it back has ended", async () => {
+    const answers = await refreshOutAcrossATick();
+    await act(async () => {
+      answers[0]?.ok(session([block("123")]));
+      await Promise.resolve();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+    expect(answers).toHaveLength(2);
   });
 });

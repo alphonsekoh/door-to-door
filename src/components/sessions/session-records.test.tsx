@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } fr
 import { SessionRecords } from "@/components/sessions/session-records";
 import type { HistoryEntry, InterestLevel } from "@/generated/types.gen";
 import type * as ApiClientModule from "@/lib/api-client";
+import { focusDropped, pressByKey } from "../../../test/focus-dropped";
 
 const { apiFetch } = vi.hoisted(() => ({ apiFetch: vi.fn() }));
 vi.mock("@/lib/api-client", async () => {
@@ -462,5 +463,87 @@ describe("Me or My team", () => {
       await Promise.resolve();
     });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+});
+
+describe("a read that fails after the records were shown (#301)", () => {
+  /* The next read of the list, held for the test to answer or refuse. */
+  function hold() {
+    const next: { answer: (value: unknown) => void; refuse: (reason: unknown) => void } = {
+      answer: () => undefined,
+      refuse: () => undefined,
+    };
+    apiFetch.mockImplementation(
+      () =>
+        new Promise((resolve, reject) => {
+          next.answer = resolve;
+          next.refuse = reject;
+        }),
+    );
+    return next;
+  }
+
+  it("offers Try again on the first failure, with the toggle kept", async () => {
+    const user = userEvent.setup();
+    apiFetch.mockRejectedValue(new TypeError("Failed to fetch"));
+    render(<SessionRecords sessionId="s1" />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load these records.");
+    expect(screen.getByRole("button", { name: "Me" })).toBeInTheDocument();
+
+    apiFetch.mockResolvedValue(page([entry("#05-123")]));
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("#05-123")).toBeInTheDocument();
+  });
+
+  it("keeps the filters and says the failure in the rows' place when a pick fails", async () => {
+    const user = userEvent.setup();
+    apiFetch.mockResolvedValue(page([entry("#05-123")]));
+    render(<SessionRecords sessionId="s1" />);
+    await screen.findByText("#05-123");
+
+    const next = hold();
+    await user.selectOptions(screen.getByLabelText("Filter by interest level"), "high");
+    await waitFor(() => {
+      expect(apiFetch).toHaveBeenCalledTimes(2);
+    });
+    await act(async () => {
+      next.refuse(new TypeError("Failed to fetch"));
+      await Promise.resolve();
+    });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load these records.");
+    expect(screen.getByLabelText("Filter by interest level")).toHaveValue("high");
+    expect(screen.getByRole("button", { name: "Me" })).toBeInTheDocument();
+    expect(screen.queryByText("#05-123")).toBeNull();
+
+    const again = hold();
+    await pressByKey(user, screen.getByRole("button", { name: "Try again" }));
+    await focusDropped();
+    await act(async () => {
+      again.answer(page([entry("#05-130")]));
+      await Promise.resolve();
+    });
+    expect(screen.getByText("Loaded.")).toHaveFocus();
+    expect(screen.getByText("#05-130")).toBeInTheDocument();
+  });
+
+  it("keeps the rows when the re-read after an amendment fails", async () => {
+    const user = userEvent.setup();
+    apiFetch.mockResolvedValue(page([entry("#05-123", { status: "active" })]));
+    render(<SessionRecords sessionId="s1" />);
+    await user.click(await screen.findByRole("button", { name: "Amend #05-123" }));
+    await user.click(screen.getByRole("radio", { name: "High" }));
+    apiFetch.mockImplementation((_path: string, init?: { method?: string }) =>
+      init?.method === "PATCH"
+        ? Promise.resolve({})
+        : Promise.reject(new TypeError("Failed to fetch")),
+    );
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Could not load these records. What is shown may be out of date.",
+    );
+    expect(screen.getByText("#05-123")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });

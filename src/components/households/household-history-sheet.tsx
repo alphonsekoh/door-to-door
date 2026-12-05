@@ -1,6 +1,6 @@
 "use client";
 
-import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { HouseholdHistoryPanel } from "@/components/households/household-history";
 import { Sheet } from "@/components/ui/sheet";
 import type { HouseholdHistory } from "@/generated/types.gen";
@@ -23,6 +23,7 @@ export function HouseholdHistorySheet({
   onClose,
   onChanged,
   returnFocus,
+  above,
 }: {
   householdId: string;
   /* "Blk 123 · #05-12", what the panel is named for. */
@@ -31,6 +32,8 @@ export function HouseholdHistorySheet({
   onChanged: () => void;
   /* Where focus goes on close, if that is still on the page. */
   returnFocus?: RefObject<HTMLElement | null> | undefined;
+  /* The screen's own note about its list, which the panel covers or locks out of reach. */
+  above?: ReactNode;
 }) {
   const [state, setState] = useState<State>({ status: "loading" });
   const active = useActiveSession();
@@ -65,6 +68,7 @@ export function HouseholdHistorySheet({
       onClose={onClose}
     >
       <div className="mt-3">
+        {above}
         {state.status === "loading" ? (
           <p className="text-body text-foreground-muted">Loading…</p>
         ) : state.status === "error" ? (

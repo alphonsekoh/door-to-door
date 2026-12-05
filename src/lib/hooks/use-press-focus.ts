@@ -21,7 +21,7 @@ const TOUCH_SLOP = 10;
  * scroll key, or a drag on the page's own scrollbar. The page's position is
  * not a witness: WebKit moves it itself as a row is removed (#300).
  */
-function watchScrolling(onScroll: () => void): () => void {
+export function watchScrolling(onScroll: () => void): () => void {
   const options = { passive: true, capture: true } as const;
   const key = (event: KeyboardEvent) => {
     if (SCROLL_KEYS.has(event.key) && !keyedInControl(event.target, event.key)) onScroll();

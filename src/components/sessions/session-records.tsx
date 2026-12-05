@@ -4,11 +4,13 @@ import { INTEREST_OUTCOMES } from "@/lib/visits/outcome-only";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { OwnRecords, TEAM_VIEW_NOTE } from "@/components/history/own-records";
+import { ListNote } from "@/components/ui/list-note";
 import { ScopeToggle } from "@/components/ui/scope-toggle";
 import type { Block, HistoryEntry, HistoryList, InterestLevel } from "@/generated/types.gen";
 import { apiFetch } from "@/lib/api-client";
 import { failureLine } from "@/lib/failure-line";
 import { useAddressFilters } from "@/lib/hooks/use-address-filters";
+import { answered, failed, type Held, pickFailed, type Read } from "@/lib/lists/held";
 import {
   ownHistoryRequest,
   parseScope,
@@ -18,10 +20,7 @@ import {
 
 const PAGE_SIZE = 50;
 
-type State =
-  | { status: "loading" }
-  | { status: "ready"; entries: HistoryEntry[]; total: number }
-  | { status: "error"; message: string };
+type Records = { entries: HistoryEntry[]; total: number };
 
 /* Derived from the records themselves rather than fetched: the only blocks
    worth offering are the ones this member actually worked that evening. */
@@ -40,7 +39,7 @@ export function SessionRecords({ sessionId }: { sessionId: string }) {
     scopeSearch(parseScope(new URLSearchParams(params.toString()))),
   );
   const scope = parseScope(new URLSearchParams(search));
-  const [state, setState] = useState<State>({ status: "loading" });
+  const [state, setState] = useState<Held<Records>>({ status: "loading" });
   const [blocks, setBlocks] = useState<Block[]>([]);
   const [blockId, setBlockId] = useState("");
   const [interestLevel, setInterestLevel] = useState<InterestLevel | "">("");
@@ -49,7 +48,11 @@ export function SessionRecords({ sessionId }: { sessionId: string }) {
   const generation = useRef(0);
 
   const load = useCallback(
-    async (view: RecordScope, filters: { blockId: string; interestLevel: InterestLevel | "" }) => {
+    async (
+      view: RecordScope,
+      filters: { blockId: string; interestLevel: InterestLevel | "" },
+      read: Read,
+    ) => {
       const mine = ++generation.current;
       const query = ownHistoryRequest(
         view,
@@ -60,7 +63,9 @@ export function SessionRecords({ sessionId }: { sessionId: string }) {
       try {
         const page = await apiFetch<HistoryList>(`/history/mine?${query}`);
         if (mine !== generation.current) return;
-        setState({ status: "ready", entries: page.data, total: page.pagination.total });
+        setState((previous) =>
+          answered(previous, { entries: page.data, total: page.pagination.total }, read),
+        );
         /* Only an unfiltered load can see every block; a filtered one would
            narrow the picker to whatever is already selected. */
         if (filters.blockId === "" && filters.interestLevel === "") {
@@ -68,17 +73,16 @@ export function SessionRecords({ sessionId }: { sessionId: string }) {
         }
       } catch (error) {
         if (mine !== generation.current) return;
-        setState({
-          status: "error",
-          message: failureLine(error, "Could not load these records."),
-        });
+        setState((previous) =>
+          failed(previous, read, failureLine(error, "Could not load these records.")),
+        );
       }
     },
     [sessionId],
   );
 
   useEffect(() => {
-    const timer = setTimeout(() => void load(scope, { blockId, interestLevel }), 0);
+    const timer = setTimeout(() => void load(scope, { blockId, interestLevel }, "pick"), 0);
     return () => {
       clearTimeout(timer);
       generation.current += 1;
@@ -110,17 +114,22 @@ export function SessionRecords({ sessionId }: { sessionId: string }) {
     return (
       <div className="space-y-4">
         {toggle}
-        <p
-          role="alert"
-          className="rounded-lg border border-border bg-surface-muted px-3 py-2 text-body"
-        >
-          {state.message}
-        </p>
+        <div role="alert" className="rounded-xl border border-border bg-surface-muted p-4">
+          <p className="text-body">{state.message}</p>
+          <button
+            type="button"
+            onClick={() => void load(scope, { blockId, interestLevel }, "first")}
+            className="mt-3 min-h-11 btn-primary rounded-lg px-4 text-body font-medium"
+          >
+            Try again
+          </button>
+        </div>
       </div>
     );
   }
 
-  const { entries, total } = state;
+  const { entries, total } = state.data;
+  const { note } = state;
 
   return (
     <div className="space-y-4">
@@ -173,26 +182,31 @@ export function SessionRecords({ sessionId }: { sessionId: string }) {
         </div>
       </div>
 
-      {entries.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-border bg-surface-muted p-5 text-body text-foreground-muted">
-          {blockId !== "" || interestLevel !== ""
-            ? "Nothing here matches those filters."
-            : scope === "team"
-              ? "Neither you nor your team recorded anything in this session."
-              : "You recorded nothing in this session."}
-        </p>
-      ) : (
-        <OwnRecords
-          entries={entries}
-          onAmended={() => void load(scope, { blockId, interestLevel })}
-        />
-      )}
+      <ListNote note={note} onRetry={() => load(scope, { blockId, interestLevel }, "retry")} />
+      {pickFailed(note) ? null : (
+        <>
+          {entries.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-border bg-surface-muted p-5 text-body text-foreground-muted">
+              {blockId !== "" || interestLevel !== ""
+                ? "Nothing here matches those filters."
+                : scope === "team"
+                  ? "Neither you nor your team recorded anything in this session."
+                  : "You recorded nothing in this session."}
+            </p>
+          ) : (
+            <OwnRecords
+              entries={entries}
+              onAmended={() => void load(scope, { blockId, interestLevel }, "reload")}
+            />
+          )}
 
-      {total > entries.length ? (
-        <p className="text-caption text-foreground-muted">
-          Showing the first {entries.length} of {total} records.
-        </p>
-      ) : null}
+          {total > entries.length ? (
+            <p className="text-caption text-foreground-muted">
+              Showing the first {entries.length} of {total} records.
+            </p>
+          ) : null}
+        </>
+      )}
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { type ReactElement, useRef } from "react";
+import { type ReactElement, type ReactNode, useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import {
   AttentionList,
@@ -11,6 +11,7 @@ import {
 import type { HouseholdAttention, InterestLevel } from "@/generated/types.gen";
 import type * as ApiClientModule from "@/lib/api-client";
 import { focusDropped, pressByKey } from "../../../test/focus-dropped";
+import { nextFrame } from "../../../test/next-frame";
 import { at, methodOf } from "../../../test/at";
 
 /* A door's label, drawn in pieces so its unit number never breaks: the
@@ -45,21 +46,25 @@ vi.mock("@/components/households/household-history-sheet", () => ({
     returnFocus,
     onClose,
     onChanged,
+    above,
   }: {
     householdId: string;
     door: string;
     returnFocus?: { current: HTMLElement | null };
     onClose: () => void;
     onChanged: () => void;
+    above?: ReactNode;
   }) => {
     /* As the real panel gives focus back: to what opened it, or to the element
        named when that has gone. */
     const opener = useRef(document.activeElement);
     return (
       <div role="dialog" aria-label={`History of ${door}`} data-household={householdId}>
+        {above}
         <button type="button" onClick={onChanged}>
           Change something
         </button>
+        <input aria-label="Typed in the panel" />
         <button
           type="button"
           onClick={() => {
@@ -854,23 +859,150 @@ describe("Show more", () => {
     expect(doors()).toEqual(["#09-99"]);
   });
 
-  it("replaces the list with its failure and a retry from the top when a page fails", async () => {
+  it("keeps the rows and Show more when a page fails, says so under it and gives focus back", async () => {
     const user = userEvent.setup();
-    serve((query) =>
-      query.get("offset") === "0"
-        ? page([row("#05-12")], 2)
-        : Promise.reject(new TypeError("Failed to fetch")),
-    );
+    let next = held();
+    serve((query) => (query.get("offset") === "0" ? page([row("#05-12")], 2) : next.promise));
     render(<AttentionList />);
     await screen.findByText(door("Blk 123, #05-12"));
 
-    await user.click(screen.getByRole("button", { name: "Show more (1 of 2)" }));
+    const button = screen.getByRole("button", { name: "Show more (1 of 2)" });
+    await pressByKey(user, button);
+    await focusDropped();
     expect(listRequests().at(-1)).toBe("/households/attention?limit=50&offset=1");
-    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load the list.");
+    await next.refuse(new TypeError("Failed to fetch"));
+    expect(await screen.findByText("Could not load more.")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(doors()).toEqual(["#05-12"]);
+    expect(button).toBeEnabled();
+    expect(button).toHaveFocus();
 
-    await user.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findByText(door("Blk 123, #05-12"))).toBeInTheDocument();
+    // Show more is the retry, for the same page.
+    next = held();
+    await pressByKey(user, button);
+    await focusDropped();
+    expect(listRequests().at(-1)).toBe("/households/attention?limit=50&offset=1");
+    await next.answer(page([row("#05-13")], 2));
+    expect(doors()).toEqual(["#05-12", "#05-13"]);
+    expect(screen.queryByText("Could not load more.")).not.toBeInTheDocument();
+  });
+});
+
+describe("a read that fails after the list was shown (#301)", () => {
+  /* The panel's change re-reads from the first page; `read` is the next answer, held. */
+  function reloading() {
+    const state = { read: null as ReturnType<typeof held> | null };
+    serve(() => (state.read === null ? page([row("#05-12")]) : state.read.promise));
+    return state;
+  }
+
+  it("keeps the panel, what is typed in it and its focus when the re-read fails", async () => {
+    const user = userEvent.setup();
+    const state = reloading();
+    render(<AttentionList />);
+    await screen.findByText(door("Blk 123, #05-12"));
+    await user.click(screen.getByRole("button", { name: "History for Blk 123 · #05-12" }));
+
+    const read = held();
+    state.read = read;
+    await user.click(screen.getByRole("button", { name: "Change something" }));
+    const field = screen.getByLabelText("Typed in the panel");
+    await user.type(field, "call back after six");
+    expect(field).toHaveFocus();
+
+    await read.refuse(new TypeError("Failed to fetch"));
+    await nextFrame();
+
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(field).toHaveValue("call back after six");
+    expect(field).toHaveFocus();
+    /* Behind the panel, where a locked page cannot reach it, and in the panel. */
+    expect(screen.getAllByRole("status")).toHaveLength(2);
+    expect(within(screen.getByRole("dialog")).getByRole("status")).toHaveTextContent(
+      "The list behind this panel could not be read again.",
+    );
+    expect(doors()).toEqual(["#05-12"]);
+  });
+
+  it("offers Try again inside the panel, which reads the list and gives focus to Loaded. there", async () => {
+    const user = userEvent.setup();
+    const state = reloading();
+    render(<AttentionList />);
+    await screen.findByText(door("Blk 123, #05-12"));
+    await user.click(screen.getByRole("button", { name: "History for Blk 123 · #05-12" }));
+    state.read = held();
+    await user.click(screen.getByRole("button", { name: "Change something" }));
+    await state.read.refuse(new TypeError("Failed to fetch"));
+    const panel = screen.getByRole("dialog");
+
+    state.read = held();
+    await pressByKey(user, within(panel).getByRole("button", { name: "Try again" }));
+    await focusDropped();
+    await state.read.answer(page([row("#05-12")]));
+    expect(within(panel).getByText("Loaded.")).toHaveFocus();
+    expect(screen.getByRole("dialog")).toBe(panel);
+  });
+
+  it("offers Try again, which gives focus to Loaded. when the read answers", async () => {
+    const user = userEvent.setup();
+    const state = reloading();
+    render(<AttentionList />);
+    await screen.findByText(door("Blk 123, #05-12"));
+    await user.click(screen.getByRole("button", { name: "History for Blk 123 · #05-12" }));
+    state.read = held();
+    await user.click(screen.getByRole("button", { name: "Change something" }));
+    await state.read.refuse(new TypeError("Failed to fetch"));
+    await user.click(screen.getByRole("button", { name: "Close the panel" }));
+    expect(await screen.findByText(/What is shown may be out of date/)).toBeInTheDocument();
+
+    // Still down: focus goes back to Try again and the line is a new node.
+    const line = screen.getByRole("status");
+    state.read = held();
+    await pressByKey(user, screen.getByRole("button", { name: "Try again" }));
+    expect(screen.getByRole("button", { name: "Loading…" })).toBeDisabled();
+    await focusDropped();
+    await state.read.refuse(new TypeError("Failed to fetch"));
+    expect(screen.getByRole("status")).not.toBe(line);
+    expect(screen.getByRole("button", { name: "Try again" })).toHaveFocus();
+
+    state.read = held();
+    await pressByKey(user, screen.getByRole("button", { name: "Try again" }));
+    await focusDropped();
+    await state.read.answer(page([row("#05-12")]));
+    expect(screen.getByText("Loaded.")).toHaveFocus();
     expect(listRequests().at(-1)).toBe("/households/attention?limit=50&offset=0");
+    expect(doors()).toEqual(["#05-12"]);
+  });
+
+  it("keeps the filters and says the list's failure in the rows' place when a pick fails", async () => {
+    const user = userEvent.setup();
+    let next: ReturnType<typeof held> | null = null;
+    serve((query) =>
+      next !== null && query.get("blockId") === BLOCK_B ? next.promise : page([row("#05-12")]),
+    );
+    const { rerender } = render(<AttentionList />);
+    await screen.findByText(door("Blk 123, #05-12"));
+    await blocksListed();
+
+    next = held();
+    searchParams.value = new URLSearchParams(`blockId=${BLOCK_B}`);
+    rerender(<AttentionList />);
+    await waitFor(() => {
+      expect(listRequests()).toHaveLength(2);
+    });
+    await next.refuse(new TypeError("Failed to fetch"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load the list.");
+    expect(blockPicker()).toHaveValue(BLOCK_B);
+    expect(searchBox()).toBeInTheDocument();
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+
+    next = held();
+    await pressByKey(user, screen.getByRole("button", { name: "Try again" }));
+    await focusDropped();
+    await next.answer(page([row("#05-12")]));
+    expect(screen.getByText("Loaded.")).toHaveFocus();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(doors()).toEqual(["#05-12"]);
   });
 });
 

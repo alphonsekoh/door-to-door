@@ -709,10 +709,9 @@ describe("SessionDetail", () => {
       }
     });
 
-    /* Sent after Reopen's refusal, the poll shows the state "already
-       running" names, or a later one: it ends Reopen's wait as Reopen's own
-       re-read would, keeping the sentence under End and in view. */
-    it("lets a poll sent after a refused Reopen's re-read end its wait", async () => {
+    /* A poll that comes due while Reopen's re-read is out is skipped; that
+       re-read ends the wait, keeping the sentence under End and in view. */
+    it("skips a poll while a refused Reopen's re-read is out, and that re-read ends its wait", async () => {
       const RUNNING = "This session is already running, so it cannot be reopened.";
       vi.useFakeTimers({ ...FAKE_CLOCK, shouldAdvanceTime: true });
       const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
@@ -731,51 +730,37 @@ describe("SessionDetail", () => {
         const alert = await screen.findByRole("alert");
         expect(alert).toHaveTextContent(RUNNING);
         expect(reads.sent()).toBe(2);
-        reads.visits(3);
         await poll();
-        expect(reads.sent()).toBe(3);
+        expect(reads.sent()).toBe(2);
         const before = scrolled.mock.calls.length;
 
-        await reads.answer(2, "active");
+        await reads.answer(1, "active");
 
         expect(screen.getByText("Running now")).toBeInTheDocument();
-        expect(screen.getByText("3 visited")).toBeInTheDocument();
+        expect(screen.getByText("2 visited")).toBeInTheDocument();
         const end = screen.getByRole("button", { name: "End session" });
         expect(end).toBe(reopen);
         expect(screen.getByRole("alert")).toBe(alert);
         expect(alert).toHaveTextContent(RUNNING);
-        expect(scrolled.mock.contexts.slice(before)).toEqual([alert, end]);
-
-        await reads.answer(1, "active");
-
-        expect(screen.getByText("3 visited")).toBeInTheDocument();
-        expect(screen.queryByText("2 visited")).toBeNull();
-        expect(screen.getByRole("alert")).toBe(alert);
         expect(scrolled.mock.contexts.slice(before)).toEqual([alert, end]);
       } finally {
         scrolled.mockRestore();
       }
     });
 
-    it("drops the first read's failure once the poll, sent after it, has drawn the page", async () => {
+    it("skips a poll while the first read is out, and says that read's failure", async () => {
       vi.useFakeTimers({ ...FAKE_CLOCK, shouldAdvanceTime: true });
-      try {
-        const reads = serveHeld(new Map());
-        render(<SessionDetail sessionId="s1" />);
-        await waitFor(() => {
-          expect(reads.sent()).toBe(1);
-        });
-        await poll();
-        expect(reads.sent()).toBe(2);
-        await reads.answer(1, "active");
-        expect(screen.getByText("Running now")).toBeInTheDocument();
+      const reads = serveHeld(new Map());
+      render(<SessionDetail sessionId="s1" />);
+      await waitFor(() => {
+        expect(reads.sent()).toBe(1);
+      });
+      await poll();
+      expect(reads.sent()).toBe(1);
 
-        await reads.fail(0, new TypeError("Failed to fetch"));
+      await reads.fail(0, new TypeError("Failed to fetch"));
 
-        expect(screen.queryByText("Could not load this session.")).toBeNull();
-        expect(screen.getByText("Running now")).toBeInTheDocument();
-      } finally {
-      }
+      expect(screen.getByText(/Could not load this session\./)).toBeInTheDocument();
     });
   });
 
@@ -920,6 +905,58 @@ describe("a follow-up session", () => {
     expect(screen.queryByText(/Households panel/)).toBeNull();
     expect(screen.queryByText("Blocks follow the households in this session.")).toBeNull();
     expect(screen.getByRole("button", { name: "Add blocks" })).toBeInTheDocument();
+  });
+});
+
+describe("a read that fails after the page was shown (#301)", () => {
+  it("keeps the open sheet and what is ticked in it, and says nothing, when a poll fails", async () => {
+    vi.useFakeTimers({ ...FAKE_CLOCK, shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    apiFetch.mockImplementation((path: string) => {
+      if (path === "/blocks?limit=50") {
+        return Promise.resolve({
+          data: [{ id: "b1", name: "123", street: "Test Ave", postalCode: null, createdAt: AT }],
+          pagination: { limit: 50, offset: 0, total: 1, hasMore: false },
+        });
+      }
+      return Promise.resolve(path.endsWith("/blocks") ? [] : session("active"));
+    });
+    render(<SessionDetail sessionId="s1" />);
+    await user.click(await screen.findByRole("button", { name: "Add blocks" }));
+    await user.click(await screen.findByRole("button", { name: /Blk 123/ }));
+    expect(screen.getByRole("button", { name: "Attach 1 block" })).toBeInTheDocument();
+
+    apiFetch.mockRejectedValue(new TypeError("Failed to fetch"));
+    await poll();
+
+    expect(screen.getByRole("dialog", { name: "Add blocks" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Attach 1 block" })).toBeInTheDocument();
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("keeps the page when the re-read after a change fails, with Try again", async () => {
+    const user = userEvent.setup();
+    serve("ended", [sessionBlock("b1", "123")]);
+    render(<SessionDetail sessionId="s1" />);
+    await screen.findByRole("button", { name: "Reopen session" });
+    apiFetch.mockImplementation((path: string, init?: { method?: string }) =>
+      init?.method === "POST"
+        ? Promise.resolve(session("active"))
+        : Promise.reject(new TypeError("Failed to fetch")),
+    );
+    await user.click(screen.getByRole("button", { name: "Reopen session" }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Could not load this session. What is shown may be out of date.",
+    );
+    expect(screen.getByText("Blk 123")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    serve("active", [sessionBlock("b1", "123"), sessionBlock("b2", "125")]);
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Blk 125")).toBeInTheDocument();
+    expect(screen.getByText("Loaded.")).toBeInTheDocument();
   });
 });
 

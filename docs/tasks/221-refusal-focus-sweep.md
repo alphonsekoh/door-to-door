@@ -29,7 +29,9 @@ and 862ec8a.
   with its failure and Try again); `ConfirmDialog`, as none of its ten callers keeps it
   open after a failure, and session detail's Remove the block replaces the whole screen.
   _Why:_ there is no button left to give focus back to. The verifier saw Refresh and
-  Show more do this on both phones.
+  Show more do this on both phones. _Superseded in part by D-301-6:_ Refresh, Show more
+  and Show earlier no longer take the button away; the `ConfirmDialog` and Remove the
+  block parts stand.
 - **D-221-3 · Fake timers narrowed first (098bc8f, unsigned with the owner's leave).**
   `block-attach-sheet.test.tsx` and `outing-team.test.tsx` fake only `setTimeout` and
   `clearTimeout`, as D-214-10. _Why:_ a bare fake clock stops jsdom's frames and focus

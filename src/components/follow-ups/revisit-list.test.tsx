@@ -510,7 +510,7 @@ describe("RevisitList", () => {
     expect(noteRevisits).toHaveBeenCalledTimes(1);
   });
 
-  it("re-reads with each tick, and lets only the newest answer land", async () => {
+  it("re-reads with each tick, but not while a read is out", async () => {
     let late: (value: unknown) => void = () => undefined;
     apiFetch
       .mockImplementationOnce(
@@ -525,13 +525,16 @@ describe("RevisitList", () => {
       expect(apiFetch).toHaveBeenCalledTimes(1);
     });
     rerender(<RevisitList active={ACTIVE} tick={2} isAdmin={false} />);
-    expect(await screen.findByText("No households on the list yet.")).toBeInTheDocument();
-    late(list([entry("#05-123")]));
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(screen.queryByText("#05-123")).toBeNull();
+    expect(apiFetch).toHaveBeenCalledTimes(1);
+    late(list([entry("#05-123")]));
+    expect(await screen.findByText("#05-123")).toBeInTheDocument();
+    rerender(<RevisitList active={ACTIVE} tick={3} isAdmin={false} />);
+    expect(await screen.findByText("No households on the list yet.")).toBeInTheDocument();
+    expect(apiFetch).toHaveBeenCalledTimes(2);
   });
 
-  it("ignores a late failure behind a newer answer", async () => {
+  it("says the failure of the read a tick came due behind, without a second read", async () => {
     let fail: (reason: unknown) => void = () => undefined;
     apiFetch
       .mockImplementationOnce(
@@ -546,9 +549,75 @@ describe("RevisitList", () => {
       expect(apiFetch).toHaveBeenCalledTimes(1);
     });
     rerender(<RevisitList active={ACTIVE} tick={2} isAdmin={false} />);
-    await screen.findByText("No households on the list yet.");
-    fail(new TypeError("late"));
     await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(apiFetch).toHaveBeenCalledTimes(1);
+    fail(new TypeError("late"));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(apiFetch).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a read that fails after the list was shown (#301)", () => {
+  it("keeps the rows and says nothing when a tick's read fails", async () => {
+    apiFetch.mockResolvedValueOnce(list([entry("#05-123")])).mockRejectedValue(new TypeError("x"));
+    const { rerender } = render(<RevisitList active={ACTIVE} tick={1} isAdmin={false} />);
+    const unit = await screen.findByText("#05-123");
+
+    rerender(<RevisitList active={ACTIVE} tick={2} isAdmin={false} />);
+    await waitFor(() => {
+      expect(apiFetch).toHaveBeenCalledTimes(2);
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(screen.getByText("#05-123")).toBe(unit);
+    expect(screen.queryByRole("status")).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("keeps the row after a Mark done whose re-read fails, says so and gives focus back to Mark done", async () => {
+    const user = userEvent.setup();
+    let finish: (value: unknown) => void = () => undefined;
+    let failRead = false;
+    apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
+      if (init?.method === "PATCH") {
+        return new Promise((resolve) => {
+          finish = resolve;
+        });
+      }
+      return failRead
+        ? Promise.reject(new TypeError("offline"))
+        : Promise.resolve(list([entry("#05-123")]));
+    });
+    render(<RevisitList active={ACTIVE} tick={1} isAdmin={false} />);
+    const button = await screen.findByRole("button", { name: "Mark done, #05-123" });
+    await pressByKey(user, button);
+    await focusDropped();
+
+    failRead = true;
+    await act(async () => {
+      finish({});
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Could not load the follow-up list. Check your signal. What is shown may be out of date.",
+    );
+    expect(screen.getByText("#05-123")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Mark done, #05-123" })).toHaveFocus();
+
+    let answer: (value: unknown) => void = () => undefined;
+    apiFetch.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    await pressByKey(user, screen.getByRole("button", { name: "Try again" }));
+    await focusDropped();
+    await act(async () => {
+      answer(list([entry("#05-123")]));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(screen.getByText("Loaded.")).toHaveFocus();
   });
 });

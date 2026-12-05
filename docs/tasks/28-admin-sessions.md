@@ -20,4 +20,4 @@ Outing list and detail: create, attach blocks, start, end, reopen.
   Affordance only; D-16-2 still applies. _Refined by D-125-17:_ a request with no live
   sign-in is sent to `/sign-in?reason=signed-out`; members still get the `404`.
 - **D-28-6 · No `window.confirm`; an in-page `alertdialog`.**
-- **D-28-7 · Async lists guard against stale responses** with a generation counter.
+- **D-28-7 · Async lists guard against stale responses** with a generation counter. _Extended to Home by D-301-21._

@@ -6,6 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { AmendVisitSheet } from "@/components/visits/amend-visit-sheet";
 import { UndoMarkedButton } from "@/components/follow-ups/undo-marked-button";
 import { HouseholdHistorySheet } from "@/components/households/household-history-sheet";
+import { ListNote, PanelNote } from "@/components/ui/list-note";
 import { InterestChip } from "@/components/ui/interest-chip";
 import { LIST_HEAD_CELL, SortHeader } from "@/components/ui/sort-header";
 import { RecordOnBehalfForm } from "@/components/visits/record-on-behalf-form";
@@ -20,6 +21,7 @@ import type {
   User,
 } from "@/generated/types.gen";
 import { ApiRequestError, apiFetch } from "@/lib/api-client";
+import { answered, failed, type Held, pickFailed, type Read } from "@/lib/lists/held";
 import { failureLine } from "@/lib/failure-line";
 import {
   UNDO_READY,
@@ -65,19 +67,14 @@ const SORTED_BY: Record<RecordSortKey, Record<SortDirection, string>> = {
   member: { ascending: "member, A to Z", descending: "member, Z to A" },
 };
 
-type State =
-  | { status: "loading" }
-  | { status: "none" }
-  | {
-      status: "ready";
-      session: ActiveSession;
-      /* Null when the list could not be read: then nothing is known about
-         which team ids are real. */
-      teams: Team[] | null;
-      entries: HistoryEntry[];
-      total: number;
-    }
-  | { status: "error"; message: string };
+type Records = {
+  session: ActiveSession;
+  /* Null when the list could not be read: then nothing is known about
+     which team ids are real. */
+  teams: Team[] | null;
+  entries: HistoryEntry[];
+  total: number;
+};
 
 /*
  * A record entered for a member that marked follow-ups done: in a follow-up
@@ -112,7 +109,8 @@ export function AdminRecords() {
   const [q, setQ] = useSearchTerm("/admin/records", search);
   const filters: RecordFilters = { ...parseFilters(new URLSearchParams(search)), q };
 
-  const [state, setState] = useState<State>({ status: "loading" });
+  /* Null data is a session that is not running: an ordinary state, not a failure. */
+  const [state, setState] = useState<Held<Records | null>>({ status: "loading" });
   const [members, setMembers] = useState<User[]>([]);
   const [amending, setAmending] = useState<HistoryEntry | null>(null);
   const [viewing, setViewing] = useState<HistoryEntry | null>(null);
@@ -136,6 +134,9 @@ export function AdminRecords() {
   /* Each pick loads at once, and the poll reads on its own, so on a slow line
      an older answer can land last (D-28-7). */
   const generation = useRef(0);
+  /* An interval poll waits while another read is out: it would be the
+     newest, and drop that read's answer or its failure line. */
+  const out = useRef(0);
 
   /* At large text the line landed under the nav once the sheet had gone.
      Each record that marks something done brings it into view, clear of the
@@ -145,7 +146,9 @@ export function AdminRecords() {
     if (markedId !== null) markedLine.current?.scrollIntoView({ block: "nearest" });
   }, [markedId]);
 
-  const load = useCallback(async (current: RecordFilters) => {
+  const load = useCallback(async (current: RecordFilters, read: Read) => {
+    if (read === "poll" && out.current > 0) return;
+    out.current += 1;
     const mine = ++generation.current;
     try {
       const session = await apiFetch<ActiveSession>("/sessions/active");
@@ -154,24 +157,24 @@ export function AdminRecords() {
         teamsOf(session.session.id),
       ]);
       if (mine !== generation.current) return;
-      setState({
-        status: "ready",
-        session,
-        teams,
-        entries: page.data,
-        total: page.pagination.total,
-      });
+      setState((previous) =>
+        answered(
+          previous,
+          { session, teams, entries: page.data, total: page.pagination.total },
+          read,
+        ),
+      );
     } catch (error) {
       if (mine !== generation.current) return;
       if (error instanceof ApiRequestError && error.status === 404) {
-        // No session is running: an ordinary state, not a failure.
-        setState({ status: "none" });
+        setState((previous) => answered(previous, null, read));
         return;
       }
-      setState({
-        status: "error",
-        message: failureLine(error, "Could not load the records."),
-      });
+      setState((previous) =>
+        failed(previous, read, failureLine(error, "Could not load the records.")),
+      );
+    } finally {
+      out.current -= 1;
     }
   }, []);
 
@@ -188,10 +191,10 @@ export function AdminRecords() {
   useEffect(() => {
     const current = parseFilters(new URLSearchParams(search));
     const initial = setTimeout(() => {
-      void load(current);
+      void load(current, "pick");
       void loadMembers();
     }, 0);
-    const timer = setInterval(() => void load(current), POLL_INTERVAL_MS);
+    const timer = setInterval(() => void load(current, "poll"), POLL_INTERVAL_MS);
     return () => {
       clearTimeout(initial);
       clearInterval(timer);
@@ -207,7 +210,7 @@ export function AdminRecords() {
    * are dropped rather than forwarded (D-29-4). Kept, it would filter to
    * nothing while the picker claimed "Any team".
    */
-  const knownTeams = state.status === "ready" ? state.teams : null;
+  const knownTeams = state.status === "ready" ? (state.data?.teams ?? null) : null;
   const unknownTeam =
     knownTeams !== null &&
     filters.teamId !== "" &&
@@ -233,7 +236,8 @@ export function AdminRecords() {
   const stillShown =
     viewing === null ||
     state.status !== "ready" ||
-    state.entries.some(
+    state.data === null ||
+    state.data.entries.some(
       (entry) => entry.household.id === viewing.household.id && matchesSearch(entry, filters.q),
     );
   useEffect(() => {
@@ -248,20 +252,6 @@ export function AdminRecords() {
     );
   }
 
-  if (state.status === "none") {
-    return (
-      <div
-        data-wide=""
-        className="rounded-xl border border-dashed border-border bg-surface-muted p-5"
-      >
-        <p className="text-body font-medium">No session is running.</p>
-        <p className="mt-1 text-body text-foreground-muted">
-          Start one from Sessions, then the records will appear here as members knock.
-        </p>
-      </div>
-    );
-  }
-
   if (state.status === "error") {
     return (
       <div
@@ -272,11 +262,25 @@ export function AdminRecords() {
         <p className="text-body">{state.message}</p>
         <button
           type="button"
-          onClick={() => void load(filters)}
+          onClick={() => void load(filters, "first")}
           className="mt-3 min-h-11 btn-primary rounded-lg px-4 text-body font-medium"
         >
           Try again
         </button>
+      </div>
+    );
+  }
+
+  if (state.data === null) {
+    return (
+      <div
+        data-wide=""
+        className="rounded-xl border border-dashed border-border bg-surface-muted p-5"
+      >
+        <p className="text-body font-medium">No session is running.</p>
+        <p className="mt-1 text-body text-foreground-muted">
+          Start one from Sessions, then the records will appear here as members knock.
+        </p>
       </div>
     );
   }
@@ -302,8 +306,9 @@ export function AdminRecords() {
     if (newest) undoFocus.giveBack(markedWords);
   }
 
-  const { session, entries, total } = state;
-  const teams = state.teams ?? [];
+  const { session, entries, total } = state.data;
+  const teams = state.data.teams ?? [];
+  const { note } = state;
   const visible = sortRecords(
     entries.filter((entry) => matchesSearch(entry, filters.q)),
     filters.sort,
@@ -478,109 +483,119 @@ export function AdminRecords() {
         ) : null}
       </div>
 
-      {visible.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-border bg-surface-muted p-5 text-body text-foreground-muted">
-          {entries.length === 0 && !hasServerFilter(filters)
-            ? "Nothing has been recorded in this session yet."
-            : "Nothing here matches those filters."}
-        </p>
-      ) : (
-        /* A real table with its roles said outright, a table only where there
-           is room for one (D-283-14); below that, the cards a phone has. */
-        <div className="@container/data-table">
-          {isDefaultSort(filters.sort) ? null : (
-            <p className="mb-4 text-caption text-foreground-muted list-table:hidden">
-              Sorted by {SORTED_BY[filters.sort.key][filters.sort.direction]}.{" "}
-              <button
-                type="button"
-                onClick={() => {
-                  setFilter("sort", DEFAULT_RECORD_SORT);
-                }}
-                className="min-h-11 font-medium btn-text"
-              >
-                Newest first
-              </button>
+      <ListNote note={note} onRetry={() => load(filters, "retry")} />
+      {pickFailed(note) ? null : (
+        <>
+          {visible.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-border bg-surface-muted p-5 text-body text-foreground-muted">
+              {entries.length === 0 && !hasServerFilter(filters)
+                ? "Nothing has been recorded in this session yet."
+                : "Nothing here matches those filters."}
             </p>
-          )}
-          <table
-            role="table"
-            aria-label="Records of this session"
-            className="block w-full overflow-hidden rounded-xl border border-border bg-surface list-table:table list-table:border-collapse list-table:overflow-visible list-table:rounded-none list-table:border-0 list-table:bg-transparent"
-          >
-            <thead role="rowgroup" className="hidden list-table:table-header-group">
-              <tr role="row" className="list-table:table-row">
-                <SortHeader
-                  cell={LIST_HEAD_CELL}
-                  label="Recorded"
-                  sortKey="recorded"
-                  sort={filters.sort}
-                  onSort={sortBy}
-                />
-                <SortHeader
-                  cell={LIST_HEAD_CELL}
-                  label="Door"
-                  sortKey="door"
-                  sort={filters.sort}
-                  onSort={sortBy}
-                />
-                <SortHeader
-                  cell={LIST_HEAD_CELL}
-                  label="Interest"
-                  sortKey="interest"
-                  sort={filters.sort}
-                  onSort={sortBy}
-                />
-                <SortHeader
-                  cell={LIST_HEAD_CELL}
-                  label="Member"
-                  sortKey="member"
-                  sort={filters.sort}
-                  onSort={sortBy}
-                />
-                <th role="columnheader" scope="col" className={`${LIST_HEAD_CELL} list-table:py-2`}>
-                  Description
-                </th>
-                <th role="columnheader" scope="col" className={LIST_HEAD_CELL}>
-                  <span className="sr-only">Amend</span>
-                </th>
-              </tr>
-            </thead>
-            {/* One body whatever the first row is: a key that moved with it
+          ) : (
+            /* A real table with its roles said outright, a table only where there
+           is room for one (D-283-14); below that, the cards a phone has. */
+            <div className="@container/data-table">
+              {isDefaultSort(filters.sort) ? null : (
+                <p className="mb-4 text-caption text-foreground-muted list-table:hidden">
+                  Sorted by {SORTED_BY[filters.sort.key][filters.sort.direction]}.{" "}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFilter("sort", DEFAULT_RECORD_SORT);
+                    }}
+                    className="min-h-11 font-medium btn-text"
+                  >
+                    Newest first
+                  </button>
+                </p>
+              )}
+              <table
+                role="table"
+                aria-label="Records of this session"
+                className="block w-full overflow-hidden rounded-xl border border-border bg-surface list-table:table list-table:border-collapse list-table:overflow-visible list-table:rounded-none list-table:border-0 list-table:bg-transparent"
+              >
+                <thead role="rowgroup" className="hidden list-table:table-header-group">
+                  <tr role="row" className="list-table:table-row">
+                    <SortHeader
+                      cell={LIST_HEAD_CELL}
+                      label="Recorded"
+                      sortKey="recorded"
+                      sort={filters.sort}
+                      onSort={sortBy}
+                    />
+                    <SortHeader
+                      cell={LIST_HEAD_CELL}
+                      label="Door"
+                      sortKey="door"
+                      sort={filters.sort}
+                      onSort={sortBy}
+                    />
+                    <SortHeader
+                      cell={LIST_HEAD_CELL}
+                      label="Interest"
+                      sortKey="interest"
+                      sort={filters.sort}
+                      onSort={sortBy}
+                    />
+                    <SortHeader
+                      cell={LIST_HEAD_CELL}
+                      label="Member"
+                      sortKey="member"
+                      sort={filters.sort}
+                      onSort={sortBy}
+                    />
+                    <th
+                      role="columnheader"
+                      scope="col"
+                      className={`${LIST_HEAD_CELL} list-table:py-2`}
+                    >
+                      Description
+                    </th>
+                    <th role="columnheader" scope="col" className={LIST_HEAD_CELL}>
+                      <span className="sr-only">Amend</span>
+                    </th>
+                  </tr>
+                </thead>
+                {/* One body whatever the first row is: a key that moved with it
                 would remount the table and drop focus. */}
-            <tbody role="rowgroup" className="block list-table:table-row-group">
-              {visible.map((entry) => (
-                <RecordRow
-                  key={entry.visit.id}
-                  entry={entry}
-                  onAmend={() => {
-                    setAmending(entry);
-                  }}
-                  onHistory={() => {
-                    setViewing(entry);
-                  }}
-                />
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+                <tbody role="rowgroup" className="block list-table:table-row-group">
+                  {visible.map((entry) => (
+                    <RecordRow
+                      key={entry.visit.id}
+                      entry={entry}
+                      onAmend={() => {
+                        setAmending(entry);
+                      }}
+                      onHistory={() => {
+                        setViewing(entry);
+                      }}
+                    />
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
 
-      {total > entries.length ? (
-        <p className="text-caption text-foreground-muted">
-          Showing the first {entries.length} of {total} records.
-        </p>
-      ) : null}
+          {total > entries.length ? (
+            <p className="text-caption text-foreground-muted">
+              Showing the first {entries.length} of {total} records.
+            </p>
+          ) : null}
+        </>
+      )}
 
       <SheetPresence>
         {viewing === null ? null : (
           <HouseholdHistorySheet
             householdId={viewing.household.id}
             door={`Blk ${viewing.block.name} · ${viewing.household.unitNumber}`}
+            above={<PanelNote note={note} onRetry={() => load(filters, "retry")} />}
             returnFocus={returnTo}
             onClose={() => {
               setViewing(null);
             }}
-            onChanged={() => void load(filters)}
+            onChanged={() => void load(filters, "reload")}
           />
         )}
       </SheetPresence>
@@ -594,7 +609,7 @@ export function AdminRecords() {
             }}
             onSaved={() => {
               setAmending(null);
-              void load(filters);
+              void load(filters, "reload");
             }}
           />
         )}
@@ -618,7 +633,7 @@ export function AdminRecords() {
                       undo: UNDO_READY,
                     },
               );
-              void load(filters);
+              void load(filters, "reload");
             }}
             onClose={() => {
               setRecording(false);

@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { HouseholdHistorySheet } from "@/components/households/household-history-sheet";
 import { AmendVisitSheet } from "@/components/visits/amend-visit-sheet";
+import { ListNote, PanelNote, PageFailure } from "@/components/ui/list-note";
 import { InterestChip } from "@/components/ui/interest-chip";
 import { VisitByline } from "@/components/visits/visit-byline";
 import type {
@@ -22,6 +23,7 @@ import type {
   User,
 } from "@/generated/types.gen";
 import { apiFetch } from "@/lib/api-client";
+import { answered, failed, type Held, pickFailed, type Read } from "@/lib/lists/held";
 import { failureLine } from "@/lib/failure-line";
 import { historyToCsv } from "@/lib/csv";
 import { asHouseholdSummary } from "@/lib/history/history";
@@ -58,10 +60,7 @@ const RELIGIONS: { value: Religion; label: string }[] = [
   { value: "others", label: "Others" },
 ];
 
-type State =
-  | { status: "loading" }
-  | { status: "ready"; entries: HistoryEntry[]; total: number }
-  | { status: "error"; message: string };
+type Records = { entries: HistoryEntry[]; total: number };
 
 export function ConsolidatedHistory() {
   const params = useSearchParams();
@@ -73,7 +72,7 @@ export function ConsolidatedHistory() {
   const [q, setQ] = useSearchTerm("/admin/history", search);
   const filters: HistoryFilters = { ...parseHistoryFilters(new URLSearchParams(search)), q };
 
-  const [state, setState] = useState<State>({ status: "loading" });
+  const [state, setState] = useState<Held<Records>>({ status: "loading" });
   /* A read of the list is out. Show more waits for it: tapped while a pick's
      first page loaded, its page went onto the old list. */
   const [busy, setBusy] = useState(false);
@@ -98,13 +97,14 @@ export function ConsolidatedHistory() {
   /* Replaces Show more on the last page, and takes its focus with no scroll:
      the records just read sit above it (D-300-8). */
   const endLine = useRef<HTMLParagraphElement>(null);
+  const moreButton = useRef<HTMLButtonElement>(null);
   /* Each pick loads at once, so on a slow line an older answer can land last
      (D-28-7). A first page supersedes every load before it; a further page
      belongs to the list it extends. */
   const generation = useRef(0);
 
   const load = useCallback(
-    async (current: HistoryFilters, at: number) => {
+    async (current: HistoryFilters, at: number, read: Read) => {
       const mine = at === 0 ? ++generation.current : generation.current;
       setBusy(true);
       try {
@@ -112,20 +112,24 @@ export function ConsolidatedHistory() {
           `/history?${toHistoryRequest(current, { limit: PAGE_SIZE, offset: at })}`,
         );
         if (mine !== generation.current) return;
-        setState((previous) => ({
-          status: "ready",
-          entries:
-            at === 0 || previous.status !== "ready"
-              ? page.data
-              : [...previous.entries, ...page.data],
-          total: page.pagination.total,
-        }));
+        setState((previous) =>
+          answered(
+            previous,
+            {
+              entries:
+                at === 0 || previous.status !== "ready"
+                  ? page.data
+                  : [...previous.data.entries, ...page.data],
+              total: page.pagination.total,
+            },
+            read,
+          ),
+        );
       } catch (error) {
         if (mine !== generation.current) return;
-        setState({
-          status: "error",
-          message: failureLine(error, "Could not load the records."),
-        });
+        setState((previous) =>
+          failed(previous, read, failureLine(error, "Could not load the records.")),
+        );
       } finally {
         if (mine === generation.current) {
           setBusy(false);
@@ -161,7 +165,7 @@ export function ConsolidatedHistory() {
     /* Deferred with the loads rather than run inline: React warns that setting
        state synchronously in an effect triggers a cascading render. */
     const timer = setTimeout(() => {
-      void load(current, 0);
+      void load(current, 0, "pick");
       void loadPickers();
     }, 0);
     return () => {
@@ -268,7 +272,7 @@ export function ConsolidatedHistory() {
   const stillShown =
     viewing === null ||
     state.status !== "ready" ||
-    state.entries.some(
+    state.data.entries.some(
       (entry) =>
         entry.household.id === viewing.householdId && matchesHistorySearch(entry, filters.q),
     );
@@ -294,7 +298,7 @@ export function ConsolidatedHistory() {
         <p className="text-body">{state.message}</p>
         <button
           type="button"
-          onClick={() => void load(filters, 0)}
+          onClick={() => void load(filters, 0, "first")}
           className="mt-3 min-h-11 btn-primary rounded-lg px-4 text-body font-medium"
         >
           Try again
@@ -303,7 +307,8 @@ export function ConsolidatedHistory() {
     );
   }
 
-  const { entries, total } = state;
+  const { entries, total } = state.data;
+  const { note } = state;
   const visible = entries.filter((entry) => matchesHistorySearch(entry, filters.q));
   const groups = groupByHousehold(visible);
 
@@ -530,119 +535,129 @@ export function ConsolidatedHistory() {
         </div>
 
         <div className="min-w-0 space-y-4">
-          {groups.length === 0 ? (
-            <p className="rounded-xl border border-dashed border-border bg-surface-muted p-5 text-body text-foreground-muted">
-              {entries.length === 0 && search === ""
-                ? "Nothing has been recorded yet."
-                : "Nothing here matches those filters."}
-            </p>
-          ) : (
-            <ul className="space-y-2">
-              {groups.map((group) => {
-                const { household, block } = group;
-                return (
-                  <li key={group.key} className="rounded-xl border border-border bg-surface p-4">
-                    {/* The count drops under, on the right, once the door would
+          <ListNote note={note} onRetry={() => load(filters, 0, "retry")} />
+          {pickFailed(note) ? null : (
+            <>
+              {groups.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-border bg-surface-muted p-5 text-body text-foreground-muted">
+                  {entries.length === 0 && search === ""
+                    ? "Nothing has been recorded yet."
+                    : "Nothing here matches those filters."}
+                </p>
+              ) : (
+                <ul className="space-y-2">
+                  {groups.map((group) => {
+                    const { household, block } = group;
+                    return (
+                      <li
+                        key={group.key}
+                        className="rounded-xl border border-border bg-surface p-4"
+                      >
+                        {/* The count drops under, on the right, once the door would
                     have under 12ch: squeezed, the name was cut to a few
                     letters at the largest text. */}
-                    <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-                      <Link
-                        href={`/households/${household.id}`}
-                        className="flex min-h-11 min-w-0 flex-[1_1_12ch] flex-col justify-center lg:hidden"
-                      >
-                        <span className="block text-body font-semibold tabular-nums">
-                          Blk {block.name}, <UnitNumber value={household.unitNumber} />
-                        </span>
-                        {household.name === null ? null : (
-                          <span className="block truncate text-caption text-foreground-muted">
-                            {household.name}
-                          </span>
-                        )}
-                      </Link>
-                      {/* From lg the door opens its history beside the list
+                        <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                          <Link
+                            href={`/households/${household.id}`}
+                            className="flex min-h-11 min-w-0 flex-[1_1_12ch] flex-col justify-center lg:hidden"
+                          >
+                            <span className="block text-body font-semibold tabular-nums">
+                              Blk {block.name}, <UnitNumber value={household.unitNumber} />
+                            </span>
+                            {household.name === null ? null : (
+                              <span className="block truncate text-caption text-foreground-muted">
+                                {household.name}
+                              </span>
+                            )}
+                          </Link>
+                          {/* From lg the door opens its history beside the list
                       (D-283-23), and is a link to its page below that. */}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setViewing({
-                            householdId: household.id,
-                            door: `Blk ${block.name} · ${household.unitNumber}`,
-                          });
-                        }}
-                        className="hidden min-h-11 min-w-0 flex-[1_1_12ch] flex-col justify-center text-left lg:flex"
-                      >
-                        <span className="block text-body font-semibold tabular-nums">
-                          <span className="sr-only">History for</span>{" "}
-                          {`Blk ${block.name}, ${household.unitNumber}`}
-                        </span>
-                        {household.name === null ? null : (
-                          <span className="block truncate text-caption text-foreground-muted">
-                            {household.name}
-                          </span>
-                        )}
-                      </button>
-                      <span className="ml-auto shrink-0 text-caption text-foreground-muted">
-                        {group.entries.length} {group.entries.length === 1 ? "visit" : "visits"}
-                      </span>
-                    </div>
-
-                    {/* Oldest first, so the trajectory reads left to right. */}
-                    <ol className="mt-3 space-y-2">
-                      {group.entries.map((entry) => (
-                        <li key={entry.visit.id}>
                           <button
                             type="button"
                             onClick={() => {
-                              setAmending(entry);
+                              setViewing({
+                                householdId: household.id,
+                                door: `Blk ${block.name} · ${household.unitNumber}`,
+                              });
                             }}
-                            className="flex min-h-11 w-full flex-wrap items-center gap-x-3 gap-y-1 press-row py-1 text-left"
+                            className="hidden min-h-11 min-w-0 flex-[1_1_12ch] flex-col justify-center text-left lg:flex"
                           >
-                            <span className="min-w-0 flex-[1_1_12ch]">
-                              <span className="block text-caption break-words text-foreground-muted">
-                                {formatDay(entry.visit.createdAt)} · {entry.session.title}
-                              </span>
-                              <VisitByline visit={entry.visit} prefix="By " />
-                              {entry.visit.description === "" ? null : (
-                                <span className="block truncate text-caption">
-                                  {entry.visit.description}
-                                </span>
-                              )}
+                            <span className="block text-body font-semibold tabular-nums">
+                              <span className="sr-only">History for</span>{" "}
+                              {`Blk ${block.name}, ${household.unitNumber}`}
                             </span>
-                            <InterestChip level={entry.visit.interestLevel} />
+                            {household.name === null ? null : (
+                              <span className="block truncate text-caption text-foreground-muted">
+                                {household.name}
+                              </span>
+                            )}
                           </button>
-                        </li>
-                      ))}
-                    </ol>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
+                          <span className="ml-auto shrink-0 text-caption text-foreground-muted">
+                            {group.entries.length} {group.entries.length === 1 ? "visit" : "visits"}
+                          </span>
+                        </div>
 
-          {/* From the rows loaded, not a count of taps: a reload after an
+                        {/* Oldest first, so the trajectory reads left to right. */}
+                        <ol className="mt-3 space-y-2">
+                          {group.entries.map((entry) => (
+                            <li key={entry.visit.id}>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setAmending(entry);
+                                }}
+                                className="flex min-h-11 w-full flex-wrap items-center gap-x-3 gap-y-1 press-row py-1 text-left"
+                              >
+                                <span className="min-w-0 flex-[1_1_12ch]">
+                                  <span className="block text-caption break-words text-foreground-muted">
+                                    {formatDay(entry.visit.createdAt)} · {entry.session.title}
+                                  </span>
+                                  <VisitByline visit={entry.visit} prefix="By " />
+                                  {entry.visit.description === "" ? null : (
+                                    <span className="block truncate text-caption">
+                                      {entry.visit.description}
+                                    </span>
+                                  )}
+                                </span>
+                                <InterestChip level={entry.visit.interestLevel} />
+                              </button>
+                            </li>
+                          ))}
+                        </ol>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+
+              {/* From the rows loaded, not a count of taps: a reload after an
           amendment or Try again starts the list again from its first page. */}
-          {entries.length >= total && entries.length > PAGE_SIZE ? (
-            <p
-              ref={endLine}
-              tabIndex={-1}
-              className="scroll-clear-nav text-body text-foreground-muted"
-            >
-              All {total} are shown.
-            </p>
-          ) : null}
-          {entries.length < total ? (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => {
-                notePressMore();
-                void load(filters, entries.length);
-              }}
-              className="min-h-12 w-full btn-secondary rounded-xl text-body font-medium"
-            >
-              {busy ? "Loading…" : `Show more (${String(entries.length)} of ${String(total)})`}
-            </button>
-          ) : null}
+              {entries.length >= total && entries.length > PAGE_SIZE ? (
+                <p
+                  ref={endLine}
+                  tabIndex={-1}
+                  className="scroll-clear-nav text-body text-foreground-muted"
+                >
+                  All {total} are shown.
+                </p>
+              ) : null}
+              {entries.length < total ? (
+                <button
+                  ref={moreButton}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    notePressMore();
+                    void load(filters, entries.length, "more");
+                  }}
+                  className="min-h-12 w-full btn-secondary rounded-xl text-body font-medium"
+                >
+                  {busy ? "Loading…" : `Show more (${String(entries.length)} of ${String(total)})`}
+                </button>
+              ) : null}
+              <PageFailure note={note} control={moreButton} />
+            </>
+          )}
         </div>
       </div>
 
@@ -651,11 +666,12 @@ export function ConsolidatedHistory() {
           <HouseholdHistorySheet
             householdId={viewing.householdId}
             door={viewing.door}
+            above={<PanelNote note={note} onRetry={() => load(filters, 0, "retry")} />}
             returnFocus={returnTo}
             onClose={() => {
               setViewing(null);
             }}
-            onChanged={() => void load(filters, 0)}
+            onChanged={() => void load(filters, 0, "reload")}
           />
         )}
       </SheetPresence>
@@ -669,7 +685,7 @@ export function ConsolidatedHistory() {
             }}
             onSaved={() => {
               setAmending(null);
-              void load(filters, 0);
+              void load(filters, 0, "reload");
             }}
           />
         )}
