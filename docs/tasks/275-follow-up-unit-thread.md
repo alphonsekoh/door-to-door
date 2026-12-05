@@ -97,7 +97,8 @@ question (2026-11-24) is D-275-5.
   the Session screen shows "Loading the list…" rather than the ended session's. A unit whose thread
   the copy did not take (no list for that session yet, or the write failed) is read again
   once, then only when the copy's own list names it, so a copy that cannot be written
-  costs no read per poll. Threads are written only into the signed-in member's own copy
+  costs no read per poll. _Noted by D-313-1:_ that retry is the fallback for a failed write; on
+  first load the list write now comes before the preload. Threads are written only into the signed-in member's own copy
   (in the offline shell, the member of the copy it was given), and only for units on its
   list. When a screen reads the copy, it merges with what memory holds for the same
   member and session: per household the newer thread still within its 12 hours stands,

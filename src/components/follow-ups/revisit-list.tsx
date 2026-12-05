@@ -64,15 +64,23 @@ export function RevisitList({
         const list = await apiFetch<List>(`/sessions/${sessionId}/revisits`);
         if (mine !== generation.current) return;
         setState((previous) => answered(previous, list.data, read));
-        noteRevisits(latest.current, list.data);
       } catch {
         if (mine === generation.current) setState((previous) => failed(previous, read, FAILED));
       } finally {
         out.current -= 1;
       }
     },
-    [sessionId, noteRevisits],
+    [sessionId],
   );
+
+  /* Its own effect, not part of the read: the writer changes once the member
+     has loaded (it writes nothing before), and a read made then would be
+     skipped while the first is out, leaving the copy with no list and the
+     threads with nowhere to be kept (#313). */
+  const entries = state.status === "ready" ? state.data : null;
+  useEffect(() => {
+    if (entries !== null) noteRevisits(latest.current, entries);
+  }, [entries, noteRevisits]);
 
   /* Each read of the list fills the phone's threads of its units, so they
      open at once in the field, offline too. */

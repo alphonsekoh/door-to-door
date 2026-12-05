@@ -182,7 +182,6 @@ export function BlockScreen({
         startTransition(() => {
           setListRead({ sessionId: followUpSession.session.id, list: list.data });
         });
-        noteRevisits(followUpSession, list.data);
       }
       return list.data;
     } catch {
@@ -197,7 +196,20 @@ export function BlockScreen({
       }
       return null;
     }
-  }, [followUpSession, noteRevisits]);
+  }, [followUpSession]);
+
+  /* Its own effect, not part of the read: the writer is a no-op until the
+     member is known, and a read that wrote through it only reached the live
+     writer by being made again, which a weak signal can fail. */
+  useEffect(() => {
+    if (
+      followUpSession !== null &&
+      listRead?.sessionId === followUpSession.session.id &&
+      listRead.list !== null
+    ) {
+      noteRevisits(followUpSession, listRead.list);
+    }
+  }, [listRead, followUpSession, noteRevisits]);
 
   /* The kind another screen learnt counts until this one's own answer. */
   const heard = useKnownSessionKind();
