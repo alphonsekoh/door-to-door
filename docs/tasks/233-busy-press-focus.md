@@ -56,8 +56,8 @@ its form or is replaced. UI and tests only: no contract, schema or server change
 - **D-233-7 · Save and next gives focus back to Save, not the unit field.** _Why:_ the
   rule; focusing a field raises the phone's keyboard unasked (D-90-2's reason). D-111-69
   unchanged.
-- **D-233-8 · Refresh and the paged lists join the hook for success; their failure still
-  takes the button away (D-221-2 unchanged).** Refresh notes the press and gives focus
+- **D-233-8 · Refresh and the paged lists join the hook for success; ~~their failure still
+  takes the button away (D-221-2 unchanged)~~ Superseded by D-301-6.** Refresh notes the press and gives focus
   back in `load()`'s `finally`, so a poll that lands before Refresh's own read also
   re-enables it and gives focus back (a poll alone noted nothing, so it moves nothing).
   Show more keeps focus on its button with no scroll, even when the rows read in push it
@@ -86,18 +86,18 @@ its form or is replaced. UI and tests only: no contract, schema or server change
 
 ## How existing decisions are handled
 
-| Decision                     | Effect                                                                   | By                |
-| ---------------------------- | ------------------------------------------------------------------------ | ----------------- |
-| D-214-8                      | Superseded: success gives focus back too                                 | D-233-2           |
-| D-214-3                      | Refined: renamed, and called on every outcome                            | D-233-3           |
-| D-213-3, D-164-2             | Refined for a fallback only: it is scrolled into view                    | D-233-4           |
-| D-221-9                      | Refined: the refused Undo's words take focus; still only the newest Undo | D-233-6           |
-| D-221-2                      | Kept: a failure still replaces Refresh and Show more                     | D-233-8           |
-| D-221-5, D-221-6             | Kept: same tick, inside the transition that re-enables the button        | D-233-3           |
-| D-226 known limit            | Closed: "after a successful Reopen by key focus falls to the page"       | D-233-2           |
-| D-221 follow-up              | Closed: "success presses" (the places in #300 excepted)                  | D-233-2, D-233-11 |
-| D-208-3, -4, -7, D-214-4, -5 | Kept: `<body>` check, `preventScroll`, press noted at its own control    | D-233-3           |
-| D-90-9, D-111-69             | Kept: a closing sheet returns focus; Save and next's scroll unmoved      | D-233-5, D-233-7  |
+| Decision                     | Effect                                                                         | By                |
+| ---------------------------- | ------------------------------------------------------------------------------ | ----------------- |
+| D-214-8                      | Superseded: success gives focus back too                                       | D-233-2           |
+| D-214-3                      | Refined: renamed, and called on every outcome                                  | D-233-3           |
+| D-213-3, D-164-2             | Refined for a fallback only: it is scrolled into view                          | D-233-4           |
+| D-221-9                      | Refined: the refused Undo's words take focus; still only the newest Undo       | D-233-6           |
+| D-221-2                      | ~~Kept: a failure still replaces Refresh and Show more~~ Superseded by D-301-6 | D-233-8           |
+| D-221-5, D-221-6             | Kept: same tick, inside the transition that re-enables the button              | D-233-3           |
+| D-226 known limit            | Closed: "after a successful Reopen by key focus falls to the page"             | D-233-2           |
+| D-221 follow-up              | Closed: "success presses" (the places in #300 excepted)                        | D-233-2, D-233-11 |
+| D-208-3, -4, -7, D-214-4, -5 | Kept: `<body>` check, `preventScroll`, press noted at its own control          | D-233-3           |
+| D-90-9, D-111-69             | Kept: a closing sheet returns focus; Save and next's scroll unmoved            | D-233-5, D-233-7  |
 
 ## Evidence
 
