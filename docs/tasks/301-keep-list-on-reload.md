@@ -56,7 +56,8 @@ reviews and two device checks added (D-301-13 on).
   control gets focus back if it fell to the page** (D-208-3). #300's sentence is drawn when
   a later read drops the row. Refines D-300-14's known limit; see D-301-13, D-301-22.
 - **D-301-9 · Home's offline copy is written only from an answer** (`noteOuting` keyed on
-  the data, not the state). _Why:_ a failure says nothing about the session (D-279).
+  the data, not the state). _Why:_ a failure says nothing about the session (D-279). _Extended by D-313-1:_ the revisit list
+  and the block screen write from an effect keyed on their data, not from a read.
 - **D-301-10 · Scope: the twelve places that hold a panel across a re-read, a poll or a
   page:** Needs a return visit, Records, All records, Team records, My history, a session's
   records, Follow-ups, Admin follow-ups, Home with its revisit list, a session's page with
@@ -88,7 +89,8 @@ reviews and two device checks added (D-301-13 on).
 - **D-301-20 · An interval poll is skipped while a read is out** (an `out` counter beside
   the newest-read guard) on Home, Records, a session's page, its households and the revisit
   list. _Why:_ a poll would otherwise be the newest read and drop Refresh's or Try again's
-  answer or its line.
+  answer or its line. _Refined by D-313-1:_ a changed callback re-running a read is not
+  reliable under this skip; what writes the copy runs from an effect, not a read.
 - **D-301-21 · Home has a newest-read guard.** Each read takes a generation; a slow read
   that is overtaken sets nothing and does not end Refresh's wait. Extends D-28-7 and
   D-246-8 to Home. _Why:_ a failed Refresh would show its line under fresh data, or an older

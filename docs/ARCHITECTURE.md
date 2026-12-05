@@ -726,7 +726,8 @@ offline: SW fallback /offline ─► OfflineShell ─► loadLocalCopy, usableCo
   and unit the failed address named (`shell-target.ts`, D-117-48, D-278-2). The copy is cleared
   on sign-in, sign-out and by `LocalCopyKeeper` on a member mismatch; that clear never
   touches the queue (D-77-2, D-77-6). `loadLocalCopy` deletes a copy past its 12 h
-  (D-129-8).
+  (D-129-8). A screen writes the copy from an effect keyed on its data and the writer,
+  never from inside a read (D-313-1).
 - While the shell is shown, `shellState` (not the path or session) decides the queue
   owner, the sync bar and the hidden nav (D-77-10, D-77-12). The chrome reads the route
   through `useRoutePathname`, which is `/offline` there on server and client alike,
