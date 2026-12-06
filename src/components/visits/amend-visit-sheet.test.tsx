@@ -139,6 +139,41 @@ describe("AmendVisitSheet", () => {
     });
   });
 
+  it("hands over the server's visit and the identity that was sent", async () => {
+    const user = userEvent.setup();
+    const onSaved = vi.fn();
+    const answer = { id: "v1", interestLevel: "high", description: "From the server" };
+    apiFetch.mockResolvedValue(answer);
+
+    render(<AmendVisitSheet entry={entryFor()} onClose={vi.fn()} onSaved={onSaved} />);
+    await user.click(screen.getByRole("button", { name: "Add details" }));
+    await user.type(screen.getByLabelText("Name"), "Mr Tan");
+    await user.type(screen.getByLabelText("Contact"), "91234567");
+    await user.selectOptions(screen.getByLabelText("Religion"), "buddhist");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => {
+      expect(onSaved).toHaveBeenCalledWith({
+        visit: answer,
+        identity: { name: "Mr Tan", contact: "91234567", religion: "buddhist" },
+      });
+    });
+  });
+
+  it("hands over no identity for a change that sent none", async () => {
+    const user = userEvent.setup();
+    const onSaved = vi.fn();
+    apiFetch.mockResolvedValue({ id: "v1" });
+
+    render(<AmendVisitSheet entry={entryFor()} onClose={vi.fn()} onSaved={onSaved} />);
+    await user.click(screen.getByRole("radio", { name: "High" }));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => {
+      expect(onSaved).toHaveBeenCalledWith({ visit: { id: "v1" }, identity: {} });
+    });
+  });
+
   it("sends the identity fields a member fills in", async () => {
     const user = userEvent.setup();
     apiFetch.mockResolvedValue({});
@@ -572,6 +607,7 @@ describe("AmendVisitSheet", () => {
         method: "PATCH",
         body: JSON.stringify({ interestLevel: "declined" }),
       });
+      expect(onSaved).toHaveBeenCalledWith({ visit: {}, identity: {} });
     });
 
     it("gives the notes back, and sends them, when an answered level is picked again", async () => {

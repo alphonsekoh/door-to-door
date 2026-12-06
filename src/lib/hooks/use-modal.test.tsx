@@ -183,11 +183,28 @@ describe("useModal", () => {
   });
 
   describe("when what opened it has moved", () => {
-    async function closeWithTriggerAt(top: number, bottom: number) {
+    async function closeWithTriggerAt(
+      top: number,
+      bottom: number,
+      margins: { top?: string; bottom?: string } = {},
+    ) {
       const user = userEvent.setup();
       render(<Page />);
       const open = screen.getByRole("button", { name: "Open" });
       await user.click(open);
+      const real = window.getComputedStyle.bind(window);
+      vi.spyOn(window, "getComputedStyle").mockImplementation((element, pseudo) => {
+        const style = real(element, pseudo);
+        if (element !== open) return style;
+        return new Proxy(style, {
+          get: (target, key) => {
+            if (key === "scrollMarginTop") return margins.top ?? "0px";
+            if (key === "scrollMarginBottom") return margins.bottom ?? "0px";
+            const value: unknown = Reflect.get(target, key);
+            return typeof value === "function" ? (value.bind(target) as unknown) : value;
+          },
+        });
+      });
       vi.spyOn(open, "getBoundingClientRect").mockImplementation(() =>
         DOMRect.fromRect({ y: top, height: bottom - top, width: 80 }),
       );
@@ -212,6 +229,56 @@ describe("useModal", () => {
     it("scrolls it into view when it is above the screen", async () => {
       const scrolled = await closeWithTriggerAt(-80, -36);
       expect(scrolled).toHaveBeenCalledOnce();
+    });
+
+    it("scrolls it into view when it is on screen but under what its scroll margin keeps clear", async () => {
+      const scrolled = await closeWithTriggerAt(700, 760, { bottom: "96px" });
+      expect(scrolled).toHaveBeenCalledWith({ block: "nearest" });
+    });
+
+    it("ignores its top margin while it is whole on screen", async () => {
+      const scrolled = await closeWithTriggerAt(20, 64, { top: "56px" });
+      expect(scrolled).not.toHaveBeenCalled();
+    });
+
+    it("leaves the page where it is while the trigger is clear of its margins", async () => {
+      const scrolled = await closeWithTriggerAt(100, 600, { top: "56px", bottom: "96px" });
+      expect(scrolled).not.toHaveBeenCalled();
+    });
+
+    it("judges and scrolls the row a 1px opener scrolls together with, not the opener", async () => {
+      const user = userEvent.setup();
+      render(<Page />);
+      const row = screen.getByRole("main");
+      row.setAttribute("data-scroll-together", "");
+      const open = screen.getByRole("button", { name: "Open" });
+      await user.click(open);
+      const real = window.getComputedStyle.bind(window);
+      vi.spyOn(window, "getComputedStyle").mockImplementation((element, pseudo) => {
+        const style = real(element, pseudo);
+        if (element !== row) return style;
+        return new Proxy(style, {
+          get: (target, key) => {
+            if (key === "scrollMarginBottom") return "96px";
+            const value: unknown = Reflect.get(target, key);
+            return typeof value === "function" ? (value.bind(target) as unknown) : value;
+          },
+        });
+      });
+      // The 1px opener sits well clear; its row's foot is under the nav's room.
+      vi.spyOn(open, "getBoundingClientRect").mockImplementation(() =>
+        DOMRect.fromRect({ y: 100, height: 1, width: 1 }),
+      );
+      vi.spyOn(row, "getBoundingClientRect").mockImplementation(() =>
+        DOMRect.fromRect({ y: 700, height: 100, width: 300 }),
+      );
+      const scrolled = vi
+        .spyOn(Element.prototype, "scrollIntoView")
+        .mockImplementation(() => undefined);
+      await user.keyboard("{Escape}");
+      expect(open).toHaveFocus();
+      expect(scrolled).toHaveBeenCalledWith({ block: "nearest" });
+      expect(scrolled.mock.contexts).toEqual([row]);
     });
 
     it("leaves the page where it is while the trigger is on screen", async () => {
@@ -327,7 +394,11 @@ describe("useModal", () => {
       return (
         <>
           <main>
-            {keepField ? <input ref={field} aria-label="Unit number" /> : null}
+            {keepField ? (
+              <div data-scroll-together="" data-testid="together">
+                <input ref={field} aria-label="Unit number" />
+              </div>
+            ) : null}
             <button
               type="button"
               onClick={() => {
@@ -364,7 +435,7 @@ describe("useModal", () => {
       );
     }
 
-    it("focuses the named field rather than what opened it, and brings it into view", async () => {
+    it("focuses the named field rather than what opened it, and brings it, and what is marked to go with it, into view", async () => {
       const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
       const user = userEvent.setup();
       render(<Form />);
@@ -374,7 +445,7 @@ describe("useModal", () => {
       await user.keyboard("{Escape}");
       const field = screen.getByLabelText("Unit number");
       expect(field).toHaveFocus();
-      expect(scrolled.mock.contexts).toEqual([field]);
+      expect(scrolled.mock.contexts).toEqual([screen.getByTestId("together")]);
       expect(scrolled).toHaveBeenCalledWith({ block: "nearest" });
       scrolled.mockRestore();
     });

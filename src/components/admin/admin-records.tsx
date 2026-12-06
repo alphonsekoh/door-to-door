@@ -6,6 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { AmendVisitSheet } from "@/components/visits/amend-visit-sheet";
 import { UndoMarkedButton } from "@/components/follow-ups/undo-marked-button";
 import { HouseholdHistorySheet } from "@/components/households/household-history-sheet";
+import { EmptyUnderLine, LeftLine, withLeftLine } from "@/components/ui/left-line";
 import { ListNote, PanelNote } from "@/components/ui/list-note";
 import { InterestChip } from "@/components/ui/interest-chip";
 import { LIST_HEAD_CELL, SortHeader } from "@/components/ui/sort-header";
@@ -21,7 +22,7 @@ import type {
   User,
 } from "@/generated/types.gen";
 import { ApiRequestError, apiFetch } from "@/lib/api-client";
-import { answered, failed, type Held, pickFailed, type Read } from "@/lib/lists/held";
+import { answered, failed, type Held, patched, pickFailed, type Read } from "@/lib/lists/held";
 import { failureLine } from "@/lib/failure-line";
 import {
   UNDO_READY,
@@ -30,10 +31,13 @@ import {
   undoMarkedDone,
 } from "@/lib/follow-ups/marked-done";
 import { formatDay, formatTime } from "@/lib/history/dates";
+import { AMENDED_GONE, afterAmend, amendTakes, type Amended } from "@/lib/history/amended";
 import { asHouseholdSummary } from "@/lib/history/history";
 import { useAddressFilters } from "@/lib/hooks/use-address-filters";
+import { useLeftRow } from "@/lib/hooks/use-left-row";
+import { type LeftRow, leftRowAttr } from "@/lib/lists/left-row";
 import { useOnline } from "@/lib/hooks/use-online";
-import { usePressFocus } from "@/lib/hooks/use-press-focus";
+import { SCROLL_TOGETHER, usePressFocus } from "@/lib/hooks/use-press-focus";
 import { useSearchTerm } from "@/lib/hooks/use-search-term";
 import { loadAllUsers } from "@/lib/session/users";
 import {
@@ -112,7 +116,8 @@ export function AdminRecords() {
   /* Null data is a session that is not running: an ordinary state, not a failure. */
   const [state, setState] = useState<Held<Records | null>>({ status: "loading" });
   const [members, setMembers] = useState<User[]>([]);
-  const [amending, setAmending] = useState<HistoryEntry | null>(null);
+  /* With where the row was among those drawn, for the sentence that replaces it. */
+  const [amending, setAmending] = useState<{ entry: HistoryEntry; at: number } | null>(null);
   const [viewing, setViewing] = useState<HistoryEntry | null>(null);
   const [recording, setRecording] = useState(false);
   /* Where focus goes as the panel closes on a household whose rows have gone
@@ -137,6 +142,15 @@ export function AdminRecords() {
   /* An interval poll waits while another read is out: it would be the
      newest, and drop that read's answer or its failure line. */
   const out = useRef(0);
+  /* A row an amendment takes off the list is replaced by a sentence (D-304-2).
+     Its sheet's save lands in the render it was pressed in, so the list it
+     patches is read from here. */
+  const leftRows = useLeftRow();
+  const { clear: clearLeft } = leftRows;
+  const loaded = useRef<Records | null>(null);
+  useLayoutEffect(() => {
+    loaded.current = state.status === "ready" ? state.data : null;
+  });
 
   /* At large text the line landed under the nav once the sheet had gone.
      Each record that marks something done brings it into view, clear of the
@@ -146,10 +160,16 @@ export function AdminRecords() {
     if (markedId !== null) markedLine.current?.scrollIntoView({ block: "nearest" });
   }, [markedId]);
 
+  /* The first-page read still out, other than a poll: an amendment cannot
+     patch rows that are for other filters, so it sends that read again
+     (D-304-3). */
+  const listRead = useRef<{ filters: RecordFilters; read: Read } | null>(null);
+
   const load = useCallback(async (current: RecordFilters, read: Read) => {
     if (read === "poll" && out.current > 0) return;
     out.current += 1;
     const mine = ++generation.current;
+    if (read !== "poll") listRead.current = { filters: current, read };
     try {
       const session = await apiFetch<ActiveSession>("/sessions/active");
       const [page, teams] = await Promise.all([
@@ -157,6 +177,7 @@ export function AdminRecords() {
         teamsOf(session.session.id),
       ]);
       if (mine !== generation.current) return;
+      listRead.current = null;
       setState((previous) =>
         answered(
           previous,
@@ -166,6 +187,7 @@ export function AdminRecords() {
       );
     } catch (error) {
       if (mine !== generation.current) return;
+      listRead.current = null;
       if (error instanceof ApiRequestError && error.status === 404) {
         setState((previous) => answered(previous, null, read));
         return;
@@ -191,6 +213,7 @@ export function AdminRecords() {
   useEffect(() => {
     const current = parseFilters(new URLSearchParams(search));
     const initial = setTimeout(() => {
+      clearLeft();
       void load(current, "pick");
       void loadMembers();
     }, 0);
@@ -202,7 +225,7 @@ export function AdminRecords() {
          that lands in it must not be drawn (D-246-13). */
       generation.current += 1;
     };
-  }, [load, loadMembers, search]);
+  }, [load, loadMembers, search, clearLeft]);
 
   /*
    * A team id that is not one of this session's teams - the session changed, the
@@ -285,6 +308,37 @@ export function AdminRecords() {
     );
   }
 
+  /* The server's answer replaces the record and the identity sent goes onto its
+     household's; nothing is re-read, so the order and the place stay. The patch
+     is newer than any read out, so none of them may draw the old record back
+     (D-304-1, D-304-3). */
+  function amended(from: { entry: HistoryEntry; at: number }, result: Amended): void {
+    const reading = listRead.current;
+    if (reading !== null) {
+      generation.current += 1;
+      void load(reading.filters, reading.read);
+      setAmending(null);
+      return;
+    }
+    const data = loaded.current;
+    if (data !== null) {
+      const next = afterAmend(data, result, {
+        taken: (entry) => amendTakes(entry, { interestLevel: filters.interestLevel }),
+        shown: (entry) => matchesSearch(entry, filters.q),
+      });
+      generation.current += 1;
+      setState((previous) =>
+        patched(previous, (current) =>
+          current === null ? null : { ...current, entries: next.entries, total: next.total },
+        ),
+      );
+      if (next.gone) {
+        leftRows.leave({ list: "records", id: result.visit.id, at: from.at }, AMENDED_GONE);
+      }
+    }
+    setAmending(null);
+  }
+
   /* Reopens exactly what that record marked done; the record stays. An
      answer for a record no longer shown is dropped. */
   async function undoMarked(current: Marked, ids: string[]): Promise<void> {
@@ -314,6 +368,11 @@ export function AdminRecords() {
     filters.sort,
   );
   const blocks = session.blocks.map((entry) => entry.block);
+  const gone = leftRows.placed(
+    "records",
+    visible.map((entry) => entry.visit.id),
+  );
+  const leftLine = (left: LeftRow) => <LeftLine rows={leftRows} left={left} as="tr" colSpan={6} />;
   const markedText = marked === null ? null : markedDoneLine(0, marked.ids, marked.undo);
   const undoIds = markedText?.undo ?? null;
 
@@ -328,6 +387,7 @@ export function AdminRecords() {
         <button
           type="button"
           onClick={() => {
+            clearLeft();
             setRecording(true);
           }}
           className="min-h-11 btn-secondary rounded-lg px-3 text-body font-medium"
@@ -376,6 +436,7 @@ export function AdminRecords() {
             type="search"
             value={q}
             onChange={(event) => {
+              clearLeft();
               setQ(event.target.value);
             }}
             placeholder="Unit, name or contact"
@@ -473,6 +534,7 @@ export function AdminRecords() {
           <button
             type="button"
             onClick={() => {
+              clearLeft();
               setQ("");
               chooseFilters(toSearchParams({ ...EMPTY_FILTERS, sort: filters.sort }));
             }}
@@ -487,11 +549,15 @@ export function AdminRecords() {
       {pickFailed(note) ? null : (
         <>
           {visible.length === 0 ? (
-            <p className="rounded-xl border border-dashed border-border bg-surface-muted p-5 text-body text-foreground-muted">
-              {entries.length === 0 && !hasServerFilter(filters)
-                ? "Nothing has been recorded in this session yet."
-                : "Nothing here matches those filters."}
-            </p>
+            /* A list left empty says what happened above its empty line. */
+            <EmptyUnderLine>
+              {gone === null ? null : <LeftLine rows={leftRows} left={gone.left} as="div" />}
+              <p className="rounded-xl border border-dashed border-border bg-surface-muted p-5 text-body text-foreground-muted">
+                {entries.length === 0 && !hasServerFilter(filters)
+                  ? "Nothing has been recorded in this session yet."
+                  : "Nothing here matches those filters."}
+              </p>
+            </EmptyUnderLine>
           ) : (
             /* A real table with its roles said outright, a table only where there
            is room for one (D-283-14); below that, the cards a phone has. */
@@ -560,18 +626,25 @@ export function AdminRecords() {
                 {/* One body whatever the first row is: a key that moved with it
                 would remount the table and drop focus. */}
                 <tbody role="rowgroup" className="block list-table:table-row-group">
-                  {visible.map((entry) => (
-                    <RecordRow
-                      key={entry.visit.id}
-                      entry={entry}
-                      onAmend={() => {
-                        setAmending(entry);
-                      }}
-                      onHistory={() => {
-                        setViewing(entry);
-                      }}
-                    />
-                  ))}
+                  {withLeftLine(
+                    visible,
+                    gone,
+                    (entry) => entry.visit.id,
+                    (entry, index) => (
+                      <RecordRow
+                        entry={entry}
+                        onAmend={() => {
+                          leftRows.notePress();
+                          leftRows.clear();
+                          setAmending({ entry, at: index });
+                        }}
+                        onHistory={() => {
+                          setViewing(entry);
+                        }}
+                      />
+                    ),
+                    leftLine,
+                  )}
                 </tbody>
               </table>
             </div>
@@ -603,13 +676,13 @@ export function AdminRecords() {
       <SheetPresence>
         {amending === null ? null : (
           <AmendVisitSheet
-            entry={asHouseholdSummary(amending)}
+            entry={asHouseholdSummary(amending.entry)}
+            returnFocus={leftRows.line}
             onClose={() => {
               setAmending(null);
             }}
-            onSaved={() => {
-              setAmending(null);
-              void load(filters, "reload");
+            onSaved={(result) => {
+              amended(amending, result);
             }}
           />
         )}
@@ -665,8 +738,10 @@ function RecordRow({
   const door = `Blk ${block.name} · ${household.unitNumber}`;
   return (
     <tr
+      {...leftRowAttr("records", entry.visit.id)}
+      {...{ [SCROLL_TOGETHER]: "" }}
       role="row"
-      className="relative flex min-h-14 scroll-clear-list-head flex-wrap items-center gap-x-3 gap-y-1 border-b border-border press-row-within px-4 py-2 last:border-b-0 list-table:static list-table:table-row list-table:min-h-0 list-table:p-0 list-table:has-[[data-row-action]:active]:bg-transparent"
+      className="relative flex min-h-14 scroll-clear-list-head scroll-clear-nav-bottom flex-wrap items-center gap-x-3 gap-y-1 border-b border-border press-row-within px-4 py-2 last:border-b-0 list-table:static list-table:table-row list-table:min-h-0 list-table:p-0 list-table:has-[[data-row-action]:active]:bg-transparent"
     >
       <td
         role="cell"

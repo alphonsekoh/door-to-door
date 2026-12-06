@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { answered, failed, type Held, type HeldNote, pickFailed } from "@/lib/lists/held";
+import { answered, failed, type Held, type HeldNote, patched, pickFailed } from "@/lib/lists/held";
 
 const ready = (note: HeldNote | null): Held<string> => ({ status: "ready", data: "old", note });
 
@@ -107,6 +107,33 @@ describe("failed", () => {
     expect(failed(ready({ kind: "loaded", n: 2 }), "retry", "B")).toMatchObject({
       note: { kind: "failed", read: "reload", n: 3 },
     });
+  });
+});
+
+describe("patched", () => {
+  it("changes what is shown and keeps the note", () => {
+    const note: HeldNote = { kind: "failed", read: "reload", message: "x", n: 1 };
+    expect(patched(ready(note), (data) => `${data}!`)).toEqual({
+      status: "ready",
+      data: "old!",
+      note,
+    });
+  });
+
+  it('clears "Loaded.", which an amendment is a change to, and keeps a null note null', () => {
+    expect(patched(ready({ kind: "loaded", n: 2 }), (data) => `${data}!`)).toEqual({
+      status: "ready",
+      data: "old!",
+      note: null,
+    });
+    expect(patched(ready(null), (data) => `${data}!`).status).toBe("ready");
+  });
+
+  it("leaves a screen with nothing shown yet as it is", () => {
+    const loading: Held<string> = { status: "loading" };
+    const error: Held<string> = { status: "error", message: "x" };
+    expect(patched<string>(loading, (data) => `${data}!`)).toBe(loading);
+    expect(patched<string>(error, (data) => `${data}!`)).toBe(error);
   });
 });
 

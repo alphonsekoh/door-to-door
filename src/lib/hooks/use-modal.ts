@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
+import { scrollTarget } from "@/lib/hooks/use-press-focus";
 
 /*
  * What makes a sheet or dialog a modal rather than a box drawn over the page:
@@ -126,7 +127,7 @@ function bringIntoView(field: HTMLElement): void {
     if (box.bottom <= 0 || box.top >= window.innerHeight) field.scrollIntoView({ block: "start" });
     return;
   }
-  field.scrollIntoView({ block: "nearest" });
+  scrollTarget(field).scrollIntoView({ block: "nearest" });
   const label = labelOf(field);
   if (label === undefined) return;
   const top = label.getBoundingClientRect().top;
@@ -151,10 +152,16 @@ function giveFocusBack(
   } else if (trigger instanceof HTMLElement && trigger.isConnected) {
     trigger.focus({ preventScroll: true });
     // Not scrolled while it is whole on screen, so a list does not jump; but
-    // a row that moved while the modal was up can have left it far off screen.
-    const box = trigger.getBoundingClientRect();
-    if (box.top < 0 || box.bottom > window.innerHeight)
-      trigger.scrollIntoView({ block: "nearest" });
+    // a row that moved while the modal was up can have left it far off screen,
+    // or under the nav. Only the bottom margin counts: the top one is a constant
+    // the sync row needs even when it is not pinned, so it would jump the page.
+    // The scroll target, not the trigger: a stretched-link button is 1px, and
+    // its row is what must clear the nav (D-304-14).
+    const target = scrollTarget(trigger);
+    const box = target.getBoundingClientRect();
+    const bottom = Number.parseFloat(getComputedStyle(target).scrollMarginBottom) || 0;
+    if (box.top < 0 || box.bottom > window.innerHeight - bottom)
+      target.scrollIntoView({ block: "nearest" });
   }
 }
 

@@ -1,8 +1,8 @@
 # #301 · A failed re-read keeps the list, its open panel and its sheets
 
 - **Status:** In progress (branch `fix/301-keep-list-on-reload`, PR pending). Slice 1 of the
-  #301/#304 plan; slice 2 (#304, an amendment keeps its place, D-304-*) is not built and not
-  recorded here.
+  #301/#304 plan; slice 2 (#304, an amendment keeps its place, D-304-*) is recorded in
+  [304-amend-keeps-place.md](304-amend-keeps-place.md).
 - **Phase:** 7 - Hardening
 - **Depends on:** #283, #300
 
@@ -41,7 +41,7 @@ reviews and two device checks added (D-301-13 on).
   date.", "Loaded.", "Could not load more.", and each screen's lead sentence.
 - **D-301-5 · Try again gives focus back on failure (D-214-2); on success "Loaded." takes
   its place and its focus (D-233-6, D-300-7).** "Loaded." stays until the next pick, change
-  or failure; only a poll or a page keeps it.
+  or failure; only a poll or a page keeps it. _Refined by D-304-7:_ an amend clears it too.
 - **D-301-6 · A failed page keeps the rows and Show more, with "Could not load more."
   under it (D-160-10 applied).** Show more or Show earlier is the retry and gets focus
   back. The line is scrolled into view with `nearest` only while the member is still at
@@ -63,7 +63,8 @@ reviews and two device checks added (D-301-13 on).
   records, Follow-ups, Admin follow-ups, Home with its revisit list, a session's page with
   its households. Out, as a proposed follow-up sweep onto `held.ts`: the Sessions list,
   erasure requests, approvals, Team, the member page, Overdue. Kept: a session page's
-  failed Remove the block (D-221-2, D-234).
+  failed Remove the block (D-221-2, D-234). _Refined by D-304-1, D-304-10:_ an amend no
+  longer reloads, so Team records and a session's records have no amend reload line.
 - **D-301-11 · A session's records (member) offers Try again on its first failure** and
   keeps its toggle and filters outside the list region.
 - **D-301-12 · Vitest per screen; no new E2E (D-37-6).** `attention-filters.spec` (D-246-17)

@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ConsolidatedHistory } from "@/components/history/consolidated-history";
 import type { HistoryEntry, InterestLevel } from "@/generated/types.gen";
 import type * as ApiClientModule from "@/lib/api-client";
+import { at as nth } from "../../../test/at";
 import { focusDropped, pressByKey } from "../../../test/focus-dropped";
 import { nextFrame } from "../../../test/next-frame";
 
@@ -680,33 +681,6 @@ describe("ConsolidatedHistory", () => {
     } finally {
       vi.useRealTimers();
     }
-  });
-
-  it("reloads after amending, so the row is not stale", async () => {
-    const user = userEvent.setup();
-    serve([entry("h1", { interestLevel: "low" })]);
-    render(<ConsolidatedHistory />);
-    const row = await card("Blk 123, #05-123");
-
-    await user.click(within(within(row).getByRole("list")).getByRole("button"));
-    await user.click(screen.getByRole("radio", { name: "High" }));
-
-    apiFetch.mockImplementation((path: string) => {
-      if (path.startsWith("/blocks")) return Promise.resolve(pickers.blocks);
-      if (path.startsWith("/sessions")) return Promise.resolve(pickers.sessions);
-      if (path.startsWith("/users")) return Promise.resolve(pickers.users);
-      if (path.startsWith("/visits/")) return Promise.resolve({});
-      return Promise.resolve({
-        data: [entry("h1", { interestLevel: "high" })],
-        pagination: { limit: 100, offset: 0, total: 1, hasMore: false },
-      });
-    });
-    await user.click(screen.getByRole("button", { name: "Save changes" }));
-
-    await waitFor(() => {
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    });
-    expect(within(await card("Blk 123, #05-123")).getByText("High")).toBeInTheDocument();
   });
 
   it("closes the amend sheet without reloading when abandoned", async () => {
@@ -1512,5 +1486,324 @@ describe("a read that fails after the records were shown (#301)", () => {
     await again.answer("0", list([entry("h3", { unitNumber: "#05-130" })]));
     expect(screen.getByText("Loaded.")).toHaveFocus();
     expect(screen.getByText(door("Blk 123, #05-130"))).toBeInTheDocument();
+  });
+});
+
+/* An amendment patches the list where it stands: no re-read, so the loaded
+   pages and the place stay, and a record the filters no longer take is
+   replaced by a sentence (#304). */
+describe("an amendment (#304)", () => {
+  const GONE = "Amended. It no longer matches these filters.";
+  const numbered = (from: number, to: number) =>
+    Array.from({ length: to - from + 1 }, (_, i) =>
+      entry(`h${String(from + i)}`, { unitNumber: `#01-${String(from + i)}` }),
+    );
+  const hindu = (value: HistoryEntry): HistoryEntry => ({
+    ...value,
+    household: { ...value.household, religion: "hindu" },
+  });
+  const later = "2026-03-15T11:00:00.000Z";
+
+  /* Pages of 100 from `all`; the amend is answered with the visit as stored. */
+  function serveAmend(all: HistoryEntry[], total = all.length, answer = {}) {
+    apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
+      if (path.startsWith("/blocks")) return Promise.resolve(pickers.blocks);
+      if (path.startsWith("/sessions")) return Promise.resolve(pickers.sessions);
+      if (path.startsWith("/users")) return Promise.resolve(pickers.users);
+      if (init?.method === "PATCH") {
+        const id = path.split("/")[2];
+        const found = all.find((candidate) => candidate.visit.id === id);
+        return Promise.resolve({ ...found?.visit, ...answer });
+      }
+      const offset = Number(new URLSearchParams(path.split("?")[1]).get("offset"));
+      return Promise.resolve(list(all.slice(offset, offset + 100), total));
+    });
+  }
+  const historyOffsets = () =>
+    apiFetch.mock.calls
+      .map(([path]) => String(path))
+      .filter((path) => path.startsWith("/history"))
+      .map((path) => new URLSearchParams(path.split("?")[1]).get("offset"));
+  const afterPatch = () => {
+    const paths = apiFetch.mock.calls.map(([path]) => String(path));
+    return paths.slice(paths.findIndex((path) => path.startsWith("/visits/")) + 1);
+  };
+  const recordIn = (row: HTMLElement) =>
+    within(within(row).getByRole("list")).getAllByRole("button");
+
+  async function save(user: ReturnType<typeof userEvent.setup>, level: string) {
+    await user.click(screen.getByRole("radio", { name: level }));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+  }
+
+  it("keeps every loaded page and the place, with nothing read after it, and the next page from the rows loaded", async () => {
+    const user = userEvent.setup();
+    serveAmend(numbered(1, 201), 201, { interestLevel: "high" });
+    render(<ConsolidatedHistory />);
+    await user.click(await screen.findByRole("button", { name: "Show more (100 of 201)" }));
+    const row = await card("Blk 123, #01-150");
+
+    await user.click(nth(recordIn(row), 0));
+    await save(user, "High");
+
+    expect(within(await card("Blk 123, #01-150")).getByText("High")).toBeInTheDocument();
+    expect(screen.getByText(door("Blk 123, #01-1"))).toBeInTheDocument();
+    expect(screen.getByText(door("Blk 123, #01-200"))).toBeInTheDocument();
+    expect(afterPatch()).toEqual([]);
+
+    await user.click(screen.getByRole("button", { name: "Show more (200 of 201)" }));
+    expect(historyOffsets()).toEqual(["0", "100", "200"]);
+  });
+
+  it("puts the identity that was sent on every record of the household", async () => {
+    const user = userEvent.setup();
+    serveAmend([
+      entry("h1", { createdAt: AT }),
+      entry("h1", { createdAt: later }),
+      entry("h2", { unitNumber: "#05-9" }),
+    ]);
+    render(<ConsolidatedHistory />);
+    const row = await card("Blk 123, #05-123");
+
+    await user.click(nth(recordIn(row), 0));
+    await user.click(screen.getByRole("button", { name: "Add details" }));
+    await user.type(screen.getByLabelText("Name"), "Mr Tan");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    expect(within(row).getByText("Mr Tan", { selector: "a *" })).toBeInTheDocument();
+    expect(within(await card("Blk 123, #05-9")).queryByText("Mr Tan")).toBeNull();
+    expect(afterPatch()).toEqual([]);
+  });
+
+  describe("under an interest filter", () => {
+    const two = () => [
+      entry("h1", { interestLevel: "high", createdAt: AT }),
+      entry("h1", { interestLevel: "high", createdAt: later }),
+      entry("h2", { unitNumber: "#05-9", interestLevel: "high" }),
+    ];
+    beforeEach(() => {
+      at("interestLevel=high");
+    });
+
+    it("replaces the record by the sentence among its household's, with focus, by key, and lowers the total", async () => {
+      const user = userEvent.setup();
+      serveAmend(two(), 5, { interestLevel: "medium" });
+      render(<ConsolidatedHistory />);
+      const row = await card("Blk 123, #05-123");
+
+      await pressByKey(user, nth(recordIn(row), 0));
+      await save(user, "Medium");
+
+      const line = await screen.findByText(GONE);
+      await waitFor(() => {
+        expect(line).toHaveFocus();
+      });
+      expect(line).toHaveAttribute("role", "status");
+      // Where the record was, in its household's list, which keeps the other.
+      expect(line.closest("ol")).toBe(row.querySelector("ol"));
+      expect(line.closest("li")?.nextElementSibling).toHaveTextContent("Mar");
+      expect(recordIn(row)).toHaveLength(1);
+      expect(row).toHaveTextContent("1 visit");
+      expect(afterPatch()).toEqual([]);
+
+      // Three were loaded of five, and one left: the next page starts at two.
+      await user.click(screen.getByRole("button", { name: "Show more (2 of 4)" }));
+      expect(historyOffsets().at(-1)).toBe("2");
+    });
+
+    it("gives the sentence focus after a tap too", async () => {
+      const user = userEvent.setup();
+      serveAmend(two(), 3, { interestLevel: "medium" });
+      render(<ConsolidatedHistory />);
+      const row = await card("Blk 123, #05-123");
+
+      fireEvent.click(nth(recordIn(row), 1));
+      await save(user, "Medium");
+
+      const line = await screen.findByText(GONE);
+      await waitFor(() => {
+        expect(line).toHaveFocus();
+      });
+    });
+
+    it("replaces the household by the sentence among the households when its last record goes", async () => {
+      const user = userEvent.setup();
+      serveAmend(two(), 3, { interestLevel: "medium" });
+      render(<ConsolidatedHistory />);
+      const row = await card("Blk 123, #05-9");
+
+      await pressByKey(user, nth(recordIn(row), 0));
+      await save(user, "Medium");
+
+      const line = await screen.findByText(GONE);
+      await waitFor(() => {
+        expect(line).toHaveFocus();
+      });
+      expect(line.closest("ul")).toBe((await card("Blk 123, #05-123")).closest("ul"));
+      expect(line.closest("li")?.previousElementSibling).toBe(await card("Blk 123, #05-123"));
+      expect(screen.queryByText(door("Blk 123, #05-9"))).toBeNull();
+    });
+
+    it("is drawn above the empty line when the last household goes, and goes with the next filter", async () => {
+      const user = userEvent.setup();
+      serveAmend([entry("h1", { interestLevel: "high" })], 1, { interestLevel: "medium" });
+      render(<ConsolidatedHistory />);
+      const row = await card("Blk 123, #05-123");
+
+      await user.click(nth(recordIn(row), 0));
+      await save(user, "Medium");
+
+      const line = await screen.findByText(GONE);
+      expect(line.parentElement?.nextElementSibling).toHaveTextContent(
+        "Nothing here matches those filters.",
+      );
+      await user.selectOptions(screen.getByLabelText("Filter by interest level"), "low");
+      await waitFor(() => {
+        expect(screen.queryByText(GONE)).toBeNull();
+      });
+    });
+
+    it("keeps a record that is still High, with focus on its button", async () => {
+      const user = userEvent.setup();
+      serveAmend(two(), 3, { interestLevel: "high", description: "Better notes" });
+      render(<ConsolidatedHistory />);
+      const row = await card("Blk 123, #05-123");
+      const opener = nth(recordIn(row), 0);
+
+      await pressByKey(user, opener);
+      await save(user, "Medium");
+
+      await waitFor(() => {
+        expect(opener).toHaveFocus();
+      });
+      expect(screen.queryByText(GONE)).toBeNull();
+      expect(screen.getByText("Better notes")).toBeInTheDocument();
+    });
+  });
+
+  it("takes the whole household off a religion filter its amendment left", async () => {
+    const user = userEvent.setup();
+    at("religion=hindu");
+    serveAmend(
+      [
+        hindu(entry("h1", { createdAt: AT })),
+        hindu(entry("h1", { createdAt: later })),
+        hindu(entry("h2", { unitNumber: "#05-9" })),
+      ],
+      6,
+    );
+    render(<ConsolidatedHistory />);
+    const row = await card("Blk 123, #05-123");
+
+    await pressByKey(user, nth(recordIn(row), 0));
+    await user.click(screen.getByRole("button", { name: "Add details" }));
+    await user.selectOptions(screen.getByLabelText("Religion"), "christian");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    const line = await screen.findByText(GONE);
+    await waitFor(() => {
+      expect(line).toHaveFocus();
+    });
+    expect(screen.queryByText(door("Blk 123, #05-123"))).toBeNull();
+    expect(line.closest("li")?.nextElementSibling).toBe(await card("Blk 123, #05-9"));
+    // Both loaded records of the household left, so the total drops by two.
+    expect(screen.getByRole("button", { name: "Show more (1 of 4)" })).toBeInTheDocument();
+  });
+
+  it("sends the page in flight again at the patched list's offset, and draws only that one", async () => {
+    const user = userEvent.setup();
+    const all = numbered(1, 201);
+    const pages: Held[] = [];
+    serveAmend(all, 201, { interestLevel: "high" });
+    const served: ((path: string, init?: { method?: string }) => Promise<unknown>) | undefined =
+      apiFetch.getMockImplementation();
+    apiFetch.mockImplementation((path: string, init?: { method?: string }) =>
+      new URLSearchParams(path.split("?")[1]).get("offset") === "100"
+        ? new Promise((resolve, reject) => {
+            pages.push({ resolve, reject });
+          })
+        : served?.(path, init),
+    );
+    render(<ConsolidatedHistory />);
+    await user.click(await screen.findByRole("button", { name: "Show more (100 of 201)" }));
+    expect(screen.getByRole("button", { name: "Loading…" })).toBeDisabled();
+
+    await user.click(nth(recordIn(await card("Blk 123, #01-5")), 0));
+    await save(user, "High");
+    expect(pages).toHaveLength(2);
+    expect(afterPatch().filter((path) => path.startsWith("/history"))).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Loading…" })).toBeDisabled();
+
+    await act(async () => {
+      pages[0]?.resolve(list([entry("hOld", { unitNumber: "#09-1" })], 201));
+      await Promise.resolve();
+    });
+    expect(screen.queryByText(door("Blk 123, #09-1"))).toBeNull();
+    expect(screen.getByRole("button", { name: "Loading…" })).toBeDisabled();
+
+    await act(async () => {
+      pages[1]?.resolve(list(numbered(101, 200), 201));
+      await Promise.resolve();
+    });
+    expect(screen.getByText(door("Blk 123, #01-101"))).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Show more (200 of 201)" })).toBeEnabled();
+  });
+
+  it("sends a pick's read again after the amend, so the new filter's rows come from after it", async () => {
+    const user = userEvent.setup();
+    const all = numbered(1, 100);
+    const picks: Held[] = [];
+    serveAmend(all, 250, { description: "new notes" });
+    const served: ((path: string, init?: { method?: string }) => Promise<unknown>) | undefined =
+      apiFetch.getMockImplementation();
+    apiFetch.mockImplementation((path: string, init?: { method?: string }) =>
+      path.startsWith("/history") && path.includes("religion=hindu")
+        ? new Promise((resolve, reject) => {
+            picks.push({ resolve, reject });
+          })
+        : served?.(path, init),
+    );
+    render(<ConsolidatedHistory />);
+    await card("Blk 123, #01-5");
+
+    await user.selectOptions(screen.getByLabelText("Filter by religion"), "hindu");
+    await waitFor(() => {
+      expect(picks).toHaveLength(1);
+    });
+    await user.click(nth(recordIn(await card("Blk 123, #01-5")), 0));
+    await user.click(screen.getByLabelText("Notes"));
+    await user.type(screen.getByLabelText("Notes"), "x");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    expect(picks).toHaveLength(2);
+    expect(afterPatch().filter((path) => path.includes("religion=hindu"))).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Loading…" })).toBeDisabled();
+
+    await act(async () => {
+      picks[0]?.resolve(list([entry("hOld", { unitNumber: "#09-1" })], 1));
+      await Promise.resolve();
+    });
+    expect(screen.queryByText(door("Blk 123, #09-1"))).toBeNull();
+    expect(screen.getByRole("button", { name: "Loading…" })).toBeDisabled();
+
+    await act(async () => {
+      picks[1]?.resolve(list([entry("hNew", { unitNumber: "#09-2" })], 150));
+      await Promise.resolve();
+    });
+    expect(screen.getByText(door("Blk 123, #09-2"))).toBeInTheDocument();
+    expect(screen.queryByText(door("Blk 123, #01-5"))).toBeNull();
+    expect(screen.getByRole("button", { name: "Show more (1 of 150)" })).toBeEnabled();
   });
 });

@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { useLayoutEffect, useRef, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
-import { usePressFocus } from "@/lib/hooks/use-press-focus";
+import { SCROLL_TOGETHER, usePressFocus } from "@/lib/hooks/use-press-focus";
 import { nextFrame } from "../../../test/next-frame";
 import { focusDropped, pressByKey } from "../../../test/focus-dropped";
 
@@ -18,6 +18,7 @@ function Attempt({
   stillDisabled = false,
   noSentence = false,
   noScroll = false,
+  together = false,
   onDrawn = () => undefined,
 }: {
   attempt: () => Promise<boolean>;
@@ -31,6 +32,8 @@ function Attempt({
   noSentence?: boolean;
   /* An end line takes focus where it is: the rows above it were just read. */
   noScroll?: boolean;
+  /* The sentence is drawn in a wrapper that is scrolled to with it. */
+  together?: boolean;
   onDrawn?: (focused: Element | null) => void;
 }) {
   const { notePress, forget, giveBack } = usePressFocus();
@@ -82,9 +85,11 @@ function Attempt({
       </button>
       {failed ? <p role="alert">Refused.</p> : null}
       {accepted && !noSentence ? (
-        <p ref={sentence} tabIndex={-1}>
-          Done.
-        </p>
+        <div {...(together ? { [SCROLL_TOGETHER]: "", "data-testid": "together" } : {})}>
+          <p ref={sentence} tabIndex={-1}>
+            Done.
+          </p>
+        </div>
       ) : null}
     </div>
   );
@@ -321,6 +326,32 @@ describe("usePressFocus", () => {
       expect(focused).toHaveBeenCalledWith({ preventScroll: true });
       expect(scrolled).toHaveBeenCalledExactlyOnceWith({ block: "nearest" });
       expect(scrolled.mock.contexts).toEqual([sentence]);
+      scrolled.mockRestore();
+    });
+
+    it("scrolls the wrapper marked to go with the fallback, whether it took focus or not", async () => {
+      const scrolled = vi
+        .spyOn(Element.prototype, "scrollIntoView")
+        .mockImplementation(() => undefined);
+      const keyed = held();
+      const user = userEvent.setup();
+      const { unmount } = render(<Attempt attempt={keyed.attempt} leaves together />);
+      const acceptKeyed = await acceptedAfterADrop(() => user.click(go()), keyed.answer);
+      await acceptKeyed();
+      expect(screen.getByText("Done.")).toHaveFocus();
+      expect(scrolled).toHaveBeenCalledExactlyOnceWith({ block: "nearest" });
+      expect(scrolled.mock.contexts).toEqual([screen.getByTestId("together")]);
+      unmount();
+      scrolled.mockClear();
+
+      const tapped = held();
+      render(<Attempt attempt={tapped.attempt} leaves together />);
+      const acceptTapped = await acceptedAfterADrop(() => {
+        fireEvent.click(go());
+      }, tapped.answer);
+      await acceptTapped();
+      expect(scrolled).toHaveBeenCalledExactlyOnceWith({ block: "nearest", behavior: "instant" });
+      expect(scrolled.mock.contexts).toEqual([screen.getByTestId("together")]);
       scrolled.mockRestore();
     });
 

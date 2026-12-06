@@ -1,11 +1,12 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState } from "react";
+import { type RefObject, useLayoutEffect, useRef, useState } from "react";
 import { InterestPicker } from "@/components/ui/interest-picker";
 import { OutcomeOnlyNote } from "@/components/visits/outcome-only-note";
 import { VisitByline } from "@/components/visits/visit-byline";
 import type { HouseholdSummary, InterestLevel, Religion, Visit } from "@/generated/types.gen";
 import { amendRoute, describeAmendFailure } from "@/lib/history/amend";
+import type { Amended } from "@/lib/history/amended";
 import { apiFetch } from "@/lib/api-client";
 import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import { useRole } from "@/lib/hooks/use-role";
@@ -80,11 +81,15 @@ type Props = {
   /* Teams the server has said the viewer is on now (D-74-17); never read off
      the visit's own snapshot, which is display-only. */
   teamIds?: readonly string[];
+  /* Where focus goes as the sheet closes, when it names one that is drawn
+     (D-90-9, D-300-6). One stable ref for the sheet's life. */
+  returnFocus?: RefObject<HTMLElement | null> | undefined;
   onClose: () => void;
-  onSaved: () => void;
+  /* The server's answer, and the identity sent: what a list needs to patch itself. */
+  onSaved: (amended: Amended) => void;
 };
 
-export function AmendVisitSheet({ entry, teamIds = [], onClose, onSaved }: Props) {
+export function AmendVisitSheet({ entry, teamIds = [], returnFocus, onClose, onSaved }: Props) {
   const { userId, isAdmin } = useRole();
   const original = draftFrom(entry);
   const [draft, setDraft] = useState<Draft>(original);
@@ -151,11 +156,19 @@ export function AmendVisitSheet({ entry, teamIds = [], onClose, onSaved }: Props
     setFailure(null);
     setSaving(true);
     try {
-      await apiFetch(`/visits/${target.id}`, {
+      const visit = await apiFetch<Visit>(`/visits/${target.id}`, {
         method: "PATCH",
         body: JSON.stringify(changes),
       });
-      onSaved();
+      const { name, contact, religion } = changes;
+      onSaved({
+        visit,
+        identity: {
+          ...(name === undefined ? {} : { name }),
+          ...(contact === undefined ? {} : { contact }),
+          ...(religion === undefined ? {} : { religion }),
+        },
+      });
     } catch (error) {
       setFailure(describeAmendFailure(error, route));
       giveBack();
@@ -171,6 +184,7 @@ export function AmendVisitSheet({ entry, teamIds = [], onClose, onSaved }: Props
       title={<UnitNumber value={entry.household.unitNumber} />}
       onClose={onClose}
       discard={discard}
+      returnFocus={returnFocus}
     >
       {visit === null ? (
         <p className="py-6 text-body text-foreground-muted">

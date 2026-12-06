@@ -1,11 +1,17 @@
 "use client";
 
 import { Fragment, type ReactNode, useCallback, useLayoutEffect, useRef } from "react";
+import { SCROLL_TOGETHER } from "@/lib/hooks/use-press-focus";
 import type { LeftRows, Placed } from "@/lib/hooks/use-left-row";
 import type { LeftRow } from "@/lib/lists/left-row";
 
 /* A key no row id can be: the sentence keeps its node as rows shift around it. */
 const LEFT_LINE_KEY = "left-line";
+
+const CLEAR = {
+  nav: "scroll-clear-nav",
+  chrome: "scroll-clear-chrome",
+};
 
 /*
  * The sentence that replaces a row which left its list (D-300-2). Only a
@@ -47,7 +53,7 @@ export function LeftLine({
       ref={place}
       tabIndex={-1}
       role="status"
-      className={`${as === "tr" ? "scroll-clear-list-head scroll-clear-nav-bottom" : clear === "nav" ? "scroll-clear-nav" : "scroll-clear-chrome"} ${(left.tone ?? tone) === "info" ? "notice-info" : "notice-success"}`}
+      className={`${as === "tr" ? "scroll-clear-list-head scroll-clear-nav-bottom" : CLEAR[clear]} ${(left.tone ?? tone) === "info" ? "notice-info" : "notice-success"}`}
     >
       {left.words}
     </p>
@@ -72,6 +78,19 @@ export function LeftLine({
     );
   }
   return as === "li" ? <li ref={hold}>{line}</li> : <div ref={hold}>{line}</div>;
+}
+
+/*
+ * An empty list's line, with the sentence that may be drawn above it. The
+ * focus scroll takes the pair into view together (`SCROLL_TOGETHER`), clear of
+ * the nav and any banner, whatever the text size makes of the line's height.
+ */
+export function EmptyUnderLine({ children }: { children: ReactNode }) {
+  return (
+    <div {...{ [SCROLL_TOGETHER]: "" }} className="scroll-clear-nav space-y-4">
+      {children}
+    </div>
+  );
 }
 
 /*
