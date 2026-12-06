@@ -1817,7 +1817,7 @@ describe("a filter change caught by an amendment (#317)", () => {
   const patches = () => apiFetch.mock.calls.filter((call) => methodOf(call) === "PATCH");
 
   /* Everything answers at once, the amend with the visit as stored; the first-page
-     reads `hold` says to hold wait for the test. */
+     reads that `hold` picks out wait for the test. */
   function serveHeld(
     entries: HistoryEntry[],
     answer: object,
@@ -1950,8 +1950,6 @@ describe("a filter change caught by an amendment (#317)", () => {
     await pickBlock(user, picks);
 
     await amendWhileOut(user, "#05-1", "Low");
-    // A browser drops the focus of a node it moves as the rows are reordered; jsdom keeps it.
-    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     await land(
       picks[1],
       page([
@@ -2026,6 +2024,41 @@ describe("a filter change caught by an amendment (#317)", () => {
     await user.keyboard("{Enter}");
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(patches()).toHaveLength(1);
+    expect(picks).toHaveLength(2);
+  });
+
+  it("leaves another record's sheet its Amend to return to when the first record's read lands under it", async () => {
+    const user = userEvent.setup();
+    const picks = serveHeld(three(), { interestLevel: "medium" }, blockPick);
+    render(<AdminRecords />);
+    await screen.findByText("#05-2");
+    await pickBlock(user, picks);
+
+    await amendWhileOut(user, "#05-1", "Medium");
+    await pressByKey(user, screen.getByRole("button", amendRow("#05-3")));
+    await screen.findByRole("dialog");
+
+    // The read the amendment superseded neither draws nor consumes the one sent again.
+    await land(picks[0], page([entry("#05-9")]));
+    expect(doors()).toEqual(["#05-1", "#05-2", "#05-3"]);
+    await land(picks[1], page([entry("#05-2"), entry("#05-3")]));
+    expect(screen.queryByText(NOT_AMONG)).toBeNull();
+
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(screen.getByRole("button", amendRow("#05-3"))).toHaveFocus();
+    });
+
+    await pressByKey(user, screen.getByRole("button", amendRow("#05-3")));
+    await user.click(screen.getByRole("radio", { name: "Medium" }));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    await waitFor(() => {
+      expect(screen.getByRole("button", amendRow("#05-3"))).toHaveFocus();
+    });
+    expect(screen.queryByText(NOT_AMONG)).toBeNull();
   });
 
   it("says nothing when the search is typed while the read is out", async () => {

@@ -767,7 +767,7 @@ describe("a filter change caught by an amendment (#317)", () => {
     expect(picks).toHaveLength(2);
   });
 
-  it("goes at the end when fewer rows remain, and above the empty line when none do", async () => {
+  it("goes at the end when fewer rows remain", async () => {
     const user = userEvent.setup();
     const picks = serveHeld(three());
     render(<SessionRecords sessionId="s1" />);
@@ -834,6 +834,44 @@ describe("a filter change caught by an amendment (#317)", () => {
     await user.keyboard("{Enter}");
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(patches()).toHaveLength(1);
+    expect(picks).toHaveLength(2);
+  });
+
+  it("leaves another record's sheet its Amend to return to when the first record's read lands under it", async () => {
+    const user = userEvent.setup();
+    const picks = serveHeld(three(), undefined, "interestLevel=medium");
+    render(<SessionRecords sessionId="s1" />);
+    await screen.findByText("#05-2");
+    await user.selectOptions(screen.getByLabelText("Filter by interest level"), "medium");
+    await waitFor(() => {
+      expect(picks).toHaveLength(1);
+    });
+
+    await amendWhileOut(user, "#05-1");
+    await pressByKey(user, screen.getByRole("button", { name: "Amend #05-3" }));
+    await screen.findByRole("dialog");
+
+    // The read the amendment superseded neither draws nor consumes the one sent again.
+    await land(picks[0], page([mine("#05-9")]));
+    expect(screen.queryByText("#05-9")).toBeNull();
+    await land(picks[1], page([mine("#05-2"), mine("#05-3")]));
+    expect(screen.queryByText(NOT_AMONG)).toBeNull();
+
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Amend #05-3" })).toHaveFocus();
+    });
+
+    await pressByKey(user, screen.getByRole("button", { name: "Amend #05-3" }));
+    await user.click(screen.getByRole("radio", { name: "Medium" }));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Amend #05-3" })).toHaveFocus();
+    });
+    expect(screen.queryByText(NOT_AMONG)).toBeNull();
   });
 
   it("says nothing when another filter is chosen while the read is out", async () => {

@@ -87,7 +87,7 @@ export function SessionRecords({ sessionId }: { sessionId: string }) {
         if (sent !== null) {
           const row = leftAfterRead(page.data, sent);
           if (row === null) giveBackRow();
-          else leaveRow(row, sent.words);
+          else leaveRow({ ...row, replaced: true }, sent.words);
         }
         setState((previous) =>
           answered(previous, { entries: page.data, total: page.pagination.total }, read),
@@ -243,6 +243,11 @@ export function SessionRecords({ sessionId }: { sessionId: string }) {
             <OwnRecords
               entries={entries}
               rows={rows}
+              onPress={(entry) => {
+                /* A re-sent read for another record must not hand its sentence
+                   to this sheet as where focus goes on close (D-300-6). */
+                if (resent.current?.visitId !== entry.visit.id) resent.current = null;
+              }}
               onAmended={(amended, at) => {
                 /* The server's answer replaces the record; one the interest
                    filter no longer takes is removed and the total drops. Nothing

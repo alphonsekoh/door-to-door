@@ -117,9 +117,14 @@ export function ListNote({
       <div
         ref={alertBox}
         role="alert"
-        className="scroll-clear-nav rounded-xl border border-border bg-surface-muted p-4"
+        className="scroll-clear-nav rounded-xl border border-border bg-surface-muted p-2"
       >
-        <p key={note.n} ref={alertRef} tabIndex={-1} className="text-body">
+        <p
+          key={note.n}
+          ref={alertRef}
+          tabIndex={alertRef ? -1 : undefined}
+          className="px-3 py-2 text-body"
+        >
           {note.message}
         </p>
         {tryAgain}

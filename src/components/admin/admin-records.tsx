@@ -198,7 +198,7 @@ export function AdminRecords() {
         if (sent !== null) {
           const row = leftAfterRead(page.data, sent);
           if (row === null) giveBackRow();
-          else leaveRow(row, sent.words);
+          else leaveRow({ ...row, replaced: true }, sent.words);
         }
         setState((previous) =>
           answered(
@@ -337,6 +337,12 @@ export function AdminRecords() {
         </p>
       </div>
     );
+  }
+
+  /* A re-sent read that lands while another record's sheet is open must not
+     name its sentence as that sheet's returnFocus (D-300-6, D-304-4). */
+  function dropOtherResent(visitId: string): void {
+    if (resent.current?.visitId !== visitId) resent.current = null;
   }
 
   /* The server's answer replaces the record and the identity sent goes onto its
@@ -677,6 +683,7 @@ export function AdminRecords() {
                         onAmend={() => {
                           leftRows.notePress();
                           leftRows.clear();
+                          dropOtherResent(entry.visit.id);
                           setAmending({ entry, at: index });
                         }}
                         onHistory={() => {

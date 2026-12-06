@@ -64,6 +64,9 @@
      so a bar above-nav sits on the screen's edge and fills the inset with its
      own padding (dock-pb) rather than leaving a strip under it (D-111-20). */
   --nav-inset: env(safe-area-inset-bottom);
+  /* A focused line's outline (3px and its offset) falls outside its box, so
+     what scrolls it clear of a fixed edge leaves this much more. */
+  --focus-room: 4px;
   /* How far the page and its fixed banners stand clear of the left rail: set
      only from 1024px, and only while the nav is drawn (D-283-5). */
   --rail-offset: 0px;
@@ -264,6 +267,23 @@
 @utility scroll-clear-nav-bottom {
   scroll-margin-bottom: calc(
     var(--nav-height) + env(safe-area-inset-bottom) + var(--banner-bottom, 0px)
+  );
+}
+
+/* scroll-clear-nav, with room for the outline of the sentence that takes
+   focus, which a row's going leaves where the row was: flush against the nav
+   its ring would sit under it. */
+@utility scroll-clear-sentence {
+  scroll-margin-top: calc(var(--banner-top, 0px) + var(--chrome-rem) * 3.5);
+  scroll-margin-bottom: calc(
+    var(--nav-height) + env(safe-area-inset-bottom) + var(--banner-bottom, 0px) + var(--focus-room)
+  );
+}
+
+/* scroll-clear-sentence's bottom alone, beside scroll-clear-list-head. */
+@utility scroll-clear-sentence-bottom {
+  scroll-margin-bottom: calc(
+    var(--nav-height) + env(safe-area-inset-bottom) + var(--banner-bottom, 0px) + var(--focus-room)
   );
 }
 

@@ -29,19 +29,22 @@ export const TEAM_VIEW_NOTE =
  *
  * An amendment patches the list instead of reading it again, and `onAmended`
  * (given the row's index) says whether the record is no longer on it
- * (D-304-1); a sentence then takes its place and its focus. The list's parent owns `rows`, and clears it when
- * its filters or scope change.
+ * (D-304-1); a sentence then takes its place and its focus. The list's
+ * parent owns `rows`, and clears it when its filters or scope change.
  */
 export function OwnRecords({
   entries,
   showOuting = false,
   rows,
   onAmended,
+  onPress,
 }: {
   entries: HistoryEntry[];
   showOuting?: boolean;
   rows: LeftRows;
   onAmended: (amended: Amended, at: number) => boolean;
+  /* An Amend was pressed on `entry`, before its sheet opens. */
+  onPress?: (entry: HistoryEntry) => void;
 }) {
   const { userId, isAdmin } = useRole();
   /* With where the record was, for the sentence that replaces it. */
@@ -106,6 +109,7 @@ export function OwnRecords({
                     onClick={() => {
                       rows.notePress();
                       rows.clear();
+                      onPress?.(entry);
                       setAmending({ entry, at: index });
                     }}
                     className="my-1.5 ml-auto min-h-11 shrink-0 btn-secondary rounded-lg px-3 text-body font-medium"

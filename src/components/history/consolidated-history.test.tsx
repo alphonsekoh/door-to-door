@@ -1978,10 +1978,10 @@ describe("a filter change caught by an amendment (#317)", () => {
 
   it("says the amendment's own words when a retry sent again no longer draws the record, and keeps Loaded. unfocused", async () => {
     const user = userEvent.setup();
+    let holding = false;
     const { held: retries, control } = serveHeld(three(), { interestLevel: "medium" }, (path) => {
       return holding && path.startsWith("/history");
     });
-    let holding = false;
     render(<ConsolidatedHistory />);
     await card("Blk 123, #05-123");
     await user.click(nth(screen.getAllByRole("button", { name: /History for/ }), 0));
@@ -2030,6 +2030,51 @@ describe("a filter change caught by an amendment (#317)", () => {
     await user.keyboard("{Enter}");
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(patches()).toHaveLength(1);
+    expect(picks).toHaveLength(2);
+  });
+
+  it("leaves another record's sheet its button to return to when the first record's read lands under it", async () => {
+    const user = userEvent.setup();
+    const { held: picks } = serveHeld(three(), { interestLevel: "medium" }, (path) =>
+      path.includes("interestLevel=medium"),
+    );
+    render(<ConsolidatedHistory />);
+    await card("Blk 123, #05-9");
+    await user.selectOptions(screen.getByLabelText("Filter by interest level"), "medium");
+    await waitFor(() => {
+      expect(picks).toHaveLength(1);
+    });
+
+    await amendWhileOut(user, nth(recordIn(await card("Blk 123, #05-123")), 0), "Medium");
+    await pressByKey(user, nth(recordIn(await card("Blk 123, #05-9")), 0));
+    await screen.findByRole("dialog");
+
+    // The read the amendment superseded neither draws nor consumes the one sent again.
+    await land(picks[0], list([entry("h3", { unitNumber: "#05-30" })]));
+    expect(screen.queryByText(door("Blk 123, #05-30"))).toBeNull();
+    await land(
+      picks[1],
+      list([entry("h1", { createdAt: later }), entry("h2", { unitNumber: "#05-9" })]),
+    );
+    expect(screen.queryByText(NOT_AMONG)).toBeNull();
+
+    await user.keyboard("{Escape}");
+    const row = await card("Blk 123, #05-9");
+    await waitFor(() => {
+      expect(nth(recordIn(row), 0)).toHaveFocus();
+    });
+
+    await pressByKey(user, nth(recordIn(await card("Blk 123, #05-9")), 0));
+    await user.click(screen.getByRole("radio", { name: "Medium" }));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    const after = await card("Blk 123, #05-9");
+    await waitFor(() => {
+      expect(nth(recordIn(after), 0)).toHaveFocus();
+    });
+    expect(screen.queryByText(NOT_AMONG)).toBeNull();
   });
 
   it("says nothing when another filter is chosen while the read is out", async () => {
