@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { LINE_HEIGHT, linesPushDown } from "@/components/ui/lines-push-down";
+import { LINE_HEIGHT, linesPushDown } from "../../../test/lines-push-down";
 import userEvent from "@testing-library/user-event";
 import {
   afterEach,
@@ -1191,7 +1191,7 @@ describe("a saved Remove whose re-read fails (#315)", () => {
       name: `Remove Blk ${door} from this session`,
     });
     if (byKey) await pressByKey(user, opener);
-    else fireEvent.click(opener);
+    else fireEvent.click(opener, { detail: 1 });
     await user.click(
       within(screen.getByRole("alertdialog")).getByRole("button", { name: "Remove from session" }),
     );

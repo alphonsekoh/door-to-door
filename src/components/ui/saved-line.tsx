@@ -1,10 +1,16 @@
 "use client";
 
-import { type RefObject, useCallback, useEffect, useRef } from "react";
+import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { HoldStill } from "@/components/ui/hold-still";
 import { OUT_OF_DATE } from "@/components/ui/list-note";
 import { watchScrolling } from "@/lib/hooks/use-press-focus";
-import { onScreen, stillAt } from "@/lib/still-at";
+import { SLOT_HOST } from "@/lib/hold-still";
+import { movedToField, onScreen, stillAt } from "@/lib/still-at";
+
+/* The press the member made last, anywhere: only its row holds a control still. */
+type Press = { stop: () => void };
+let latest: Press | null = null;
 
 /*
  * What a row says when its change saved and the list's re-read then failed:
@@ -30,50 +36,100 @@ export function SavedLine({
   className?: string | undefined;
 }) {
   const pressed = useRef<HTMLElement | null>(null);
+  const current = useRef<Press | null>(null);
   const scrolled = useRef(false);
   /* A key press (a click with no pointer, detail 0) must still have focus; a tap leaves it where the sheet it opened left it. */
   const byKey = useRef(false);
+  const focusAt = useRef<Element | null>(null);
   const unwatch = useRef<(() => void) | null>(null);
+  const said = useRef(words);
+  /* Where the line is drawn: in place, above the controls, or in a host just above the pressed button. */
+  const [host, setHost] = useState<HTMLElement | null>(null);
+  const hostRef = useRef<HTMLElement | null>(null);
 
   const stop = useCallback(() => {
     unwatch.current?.();
     unwatch.current = null;
     pressed.current = null;
+    if (latest === current.current) latest = null;
+    current.current = null;
+  }, []);
+
+  const placeAbove = useCallback((button: HTMLElement | null) => {
+    if (
+      button === null ? hostRef.current === null : hostRef.current?.nextElementSibling === button
+    ) {
+      return;
+    }
+    hostRef.current?.remove();
+    hostRef.current = null;
+    if (button !== null) {
+      const made = document.createElement("div");
+      made.className = "contents";
+      made.setAttribute(SLOT_HOST, "");
+      button.before(made);
+      hostRef.current = made;
+    }
+    setHost(hostRef.current);
   }, []);
 
   // The press itself, in the capture phase: a tap on an iPhone focuses no button to read it from.
   useEffect(() => {
-    const press = (event: Event) => {
+    const onPress = (event: Event) => {
+      const row = controls.current;
       const button = event.target instanceof Element ? event.target.closest("button") : null;
-      if (button === null || !controls.current?.contains(button)) return;
+      if (button === null || !row?.contains(button)) return;
       stop();
+      // Another row's wait is over: this press is the one that holds.
+      const mine: Press = { stop };
+      latest?.stop();
+      latest = mine;
+      current.current = mine;
       pressed.current = button;
       byKey.current = (event as MouseEvent).detail === 0;
+      focusAt.current = document.activeElement;
       scrolled.current = false;
+      // Above the first button as it stands; between buttons when a later one was pressed.
+      if (said.current === null) {
+        placeAbove(row.querySelector("button") === button || row === button ? null : button);
+      }
       unwatch.current = watchScrolling(() => {
         scrolled.current = true;
       });
     };
-    document.addEventListener("click", press, { capture: true });
+    document.addEventListener("click", onPress, { capture: true });
     return () => {
-      document.removeEventListener("click", press, { capture: true });
+      document.removeEventListener("click", onPress, { capture: true });
       stop();
+      hostRef.current?.remove();
     };
-  }, [controls, stop]);
+  }, [controls, stop, placeAbove]);
   // The line is drawn: the wait is over.
-  useEffect(() => stop, [words, stop]);
+  useEffect(() => {
+    said.current = words;
+    return stop;
+  }, [words, stop]);
 
   const keep = () => {
     const row = controls.current;
-    if (row === null) return null;
+    if (row === null || current.current !== latest) return null;
     const button = pressed.current?.isConnected ? pressed.current : null;
     const control = button ?? row.querySelector("button") ?? row;
-    const still = byKey.current || pressed.current === null ? stillAt(control) : onScreen(control);
+    const still =
+      byKey.current || pressed.current === null
+        ? stillAt(control)
+        : onScreen(control) && !movedToField(focusAt.current);
     return !scrolled.current && still ? control : null;
   };
 
-  return (
-    <HoldStill watch={words} still open={words !== null} keep={keep} className={className}>
+  const slot = (
+    <HoldStill
+      watch={words}
+      still
+      open={words !== null}
+      keep={keep}
+      className={host === null ? className : "basis-full pb-1"}
+    >
       {words === null ? null : (
         <p className="scroll-clear-nav notice-info">
           {words} {OUT_OF_DATE}
@@ -81,4 +137,5 @@ export function SavedLine({
       )}
     </HoldStill>
   );
+  return host === null ? slot : createPortal(slot, host);
 }

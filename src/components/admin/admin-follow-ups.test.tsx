@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { LINE_HEIGHT, linesPushDown } from "@/components/ui/lines-push-down";
+import { LINE_HEIGHT, linesPushDown } from "../../../test/lines-push-down";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import { AdminFollowUps, parseFollowUpTab } from "@/components/admin/admin-follow-ups";
 import type { FollowUp, FollowUpList } from "@/generated/types.gen";
@@ -740,7 +740,7 @@ describe("a note that leaves its tab (#300)", () => {
         const scrollBy = boxes();
         render(<AdminFollowUps />);
         const marks = await screen.findAllByRole("button", { name: "Mark done" });
-        fireEvent.click(at(marks, 1));
+        fireEvent.click(at(marks, 1), { detail: 1 });
         change.release();
 
         await screen.findByText("Marked done.");
@@ -1045,7 +1045,7 @@ describe("a saved change whose re-read fails (#315)", () => {
   it("keeps the pressed control where it was while the member is at it", async () => {
     const control = server([listed("1")]);
     render(<AdminFollowUps />);
-    fireEvent.click(await screen.findByRole("button", { name: "Mark done" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Mark done" }), { detail: 1 });
     await land(control);
     await screen.findByText(OUT);
     expect(scrollBy).toHaveBeenCalledWith({ top: LINE_HEIGHT, behavior: "instant" });
@@ -1099,7 +1099,7 @@ describe("a saved change whose re-read fails (#315)", () => {
       const control = server([listed("1", "ha"), listed("2", "hb")]);
       render(<AdminFollowUps />);
       const marks = await screen.findAllByRole("button", { name: "Mark done" });
-      fireEvent.click(at(marks, 1));
+      fireEvent.click(at(marks, 1), { detail: 1 });
       await land(control);
 
       const line = await screen.findByText(OUT);
@@ -1111,7 +1111,7 @@ describe("a saved change whose re-read fails (#315)", () => {
       const control = server([listed("1", "ha"), listed("2", "ha"), listed("3", "hb")]);
       render(<AdminFollowUps />);
       const marks = await screen.findAllByRole("button", { name: "Mark done" });
-      fireEvent.click(at(marks, 1));
+      fireEvent.click(at(marks, 1), { detail: 1 });
       await land(control);
 
       const line = await screen.findByText(OUT);

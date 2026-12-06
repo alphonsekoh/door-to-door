@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { LINE_HEIGHT, linesPushDown } from "@/components/ui/lines-push-down";
+import { LINE_HEIGHT, linesPushDown } from "../../../test/lines-push-down";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { RevisitList } from "@/components/follow-ups/revisit-list";

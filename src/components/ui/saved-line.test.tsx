@@ -5,7 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SavedLine } from "@/components/ui/saved-line";
 
 const BANNER = 56;
+const NAV = 64;
 const LINE = 40;
+let lineHeight = LINE;
 
 /*
  * jsdom lays nothing out: every box is a stack of blocks, each as tall as its
@@ -15,7 +17,9 @@ const LINE = 40;
 let scrollY = 0;
 
 function heightOf(element: Element): number {
-  return Number(element.getAttribute("data-h") ?? (element.matches(".notice-info") ? LINE : 0));
+  return Number(
+    element.getAttribute("data-h") ?? (element.matches(".notice-info") ? lineHeight : 0),
+  );
 }
 
 function layout(start: number) {
@@ -32,7 +36,7 @@ function layout(start: number) {
     return start + above - scrollY;
   };
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
-    const own = this.firstElementChild?.matches(".notice-info") ? LINE : heightOf(this);
+    const own = this.firstElementChild?.matches(".notice-info") ? lineHeight : heightOf(this);
     const hidden = this.closest("[hidden]") !== null;
     const height = hidden ? 0 : own;
     const from = top(this);
@@ -41,7 +45,10 @@ function layout(start: number) {
   const real = window.getComputedStyle.bind(window);
   vi.spyOn(window, "getComputedStyle").mockImplementation((element, pseudo) =>
     element.classList.contains("scroll-clear-nav")
-      ? ({ scrollMarginTop: `${String(BANNER)}px` } as CSSStyleDeclaration)
+      ? ({
+          scrollMarginTop: `${String(BANNER)}px`,
+          scrollMarginBottom: `${String(NAV)}px`,
+        } as CSSStyleDeclaration)
       : real(element, pseudo),
   );
   return vi.spyOn(window, "scrollBy").mockImplementation((options?: unknown) => {
@@ -53,6 +60,7 @@ function layout(start: number) {
 
 beforeEach(() => {
   scrollY = 0;
+  lineHeight = LINE;
   Object.defineProperty(window, "scrollY", { configurable: true, get: () => scrollY });
   Object.defineProperty(window, "innerHeight", { configurable: true, value: 700 });
 });
@@ -102,15 +110,26 @@ function Row({
 
 const SAID = "Marked done.";
 
+function top(name: string) {
+  return screen.getByText(name).getBoundingClientRect().top;
+}
+
 function tops() {
-  return {
-    first: screen.getByText("Add to list").getBoundingClientRect().top,
-    later: screen.getByText("Dismiss").getBoundingClientRect().top,
-    row: screen
-      .getByText("Add to list")
-      .closest("div")
-      ?.parentElement?.firstElementChild?.getBoundingClientRect().top,
-  };
+  return { first: top("Add to list"), later: top("Dismiss") };
+}
+
+function lineBox() {
+  return screen.getByText(/What is shown/).getBoundingClientRect();
+}
+
+/* What is at a height in the viewport, among the row's controls and its line. */
+function at(y: number): string[] {
+  return [...document.querySelectorAll("button, .notice-info")]
+    .filter((element) => {
+      const { top, bottom } = element.getBoundingClientRect();
+      return top <= y && y < bottom;
+    })
+    .map((element) => element.textContent);
 }
 
 describe("SavedLine", () => {
@@ -140,34 +159,61 @@ describe("SavedLine", () => {
       fireEvent.click(button, { detail: byKey ? 0 : 1 });
     }
 
-    it.each(["Add to list", "Dismiss"])(
-      "leaves %s exactly where it was, and the rows above shift up",
-      (name) => {
-        layout(300);
-        const { rerender } = render(<Row words={null} />);
-        const before = tops();
-        press(name);
-        rerender(<Row words={SAID} />);
-        const after = tops();
-        expect(after.first).toBe(before.first);
-        expect(after.later).toBe(before.later);
-        expect(after.row).toBe((before.row ?? 0) - LINE);
-        expect(scrollY).toBe(LINE);
-      },
-    );
+    it("leaves the first button where it was, the line directly above it", () => {
+      layout(300);
+      const { rerender } = render(<Row words={null} />);
+      const before = tops();
+      press("Add to list");
+      rerender(<Row words={SAID} />);
+      expect(tops()).toEqual(before);
+      expect(lineBox().bottom).toBe(before.first);
+      expect(scrollY).toBe(LINE);
+    });
 
-    it("nudges the line into view when it would land above the top, and the control moves down by exactly that", () => {
-      layout(0);
-      scrollY = 10;
+    it("leaves a later button where it was, the line between the buttons and directly above it", () => {
+      layout(300);
       const { rerender } = render(<Row words={null} />);
       const before = tops();
       press("Dismiss");
       rerender(<Row words={SAID} />);
-      const line = screen.getByText(/What is shown/);
-      expect(line.getBoundingClientRect().top).toBe(BANNER);
-      // The line's top was the first control's, 90; held, it would be 50, 6 under the banner's foot.
-      const nudge = 6;
-      expect(tops().later - before.later).toBe(nudge);
+      const after = tops();
+      expect(after.later).toBe(before.later);
+      expect(lineBox().bottom).toBe(after.later);
+      // The first button stays above the line, and shifts up with the rows.
+      expect(after.first + 44).toBe(lineBox().top);
+      expect(after.first).toBe(before.first - LINE);
+      expect(scrollY).toBe(LINE);
+    });
+
+    it("nudges the line into view when it would land above the top, and the line is what lands under the old tap point", () => {
+      layout(0);
+      scrollY = 60;
+      const { rerender } = render(<Row words={null} />);
+      const before = tops();
+      press("Dismiss");
+      rerender(<Row words={SAID} />);
+      const line = lineBox();
+      expect(line.top).toBe(BANNER);
+      // Held, the line would begin at 44, 12 under the banner's foot.
+      expect(tops().later - before.later).toBe(12);
+      expect(line.bottom).toBe(tops().later);
+      expect(at(before.later)).toEqual([`${SAID} What is shown may be out of date.`]);
+      expect(at(before.later + 4)).not.toContain("Add to list");
+    });
+
+    it("caps the nudge so the pressed control never ends under the nav, the control's clearance winning", () => {
+      layout(0);
+      lineHeight = 600;
+      scrollY = 0;
+      const { rerender } = render(<Row words={null} />);
+      const before = tops();
+      press("Dismiss");
+      rerender(<Row words={SAID} />);
+      // Dismiss began at 144, bottom 188: 448 above the foot of the screen less the nav (636),
+      // and a line that tall wants far more than that.
+      expect(tops().later).toBe(before.later + 448);
+      expect(tops().later + 44).toBe(window.innerHeight - NAV);
+      expect(lineBox().top).toBeLessThan(BANNER);
     });
   });
 
@@ -217,6 +263,93 @@ describe("SavedLine", () => {
     rerender(<Row words={SAID} />);
     expect(tops().later).toBe(before.later);
     dialog.remove();
+  });
+
+  it("holds a tap's control still though focus is on a field in the sheet it opened", () => {
+    layout(300);
+    const dialog = document.createElement("div");
+    dialog.setAttribute("role", "dialog");
+    const notes = document.createElement("textarea");
+    dialog.append(notes);
+    document.body.append(dialog);
+    const { rerender } = render(<Row words={null} />);
+    const before = tops();
+    fireEvent.click(screen.getByText("Dismiss"), { detail: 1 });
+    notes.focus();
+    rerender(<Row words={SAID} />);
+    expect(tops().later).toBe(before.later);
+    dialog.remove();
+  });
+
+  it("scrolls nothing for a tap once focus has moved to a field outside any sheet", () => {
+    const scrollBy = layout(300);
+    const search = document.createElement("input");
+    document.body.append(search);
+    const { rerender } = render(<Row words={null} />);
+    fireEvent.click(screen.getByText("Dismiss"), { detail: 1 });
+    search.focus();
+    rerender(<Row words={SAID} />);
+    expect(scrollBy).not.toHaveBeenCalled();
+    search.remove();
+  });
+
+  it("holds a tap's control still when the field already had focus at the press", () => {
+    layout(300);
+    const search = document.createElement("input");
+    document.body.append(search);
+    search.focus();
+    const { rerender } = render(<Row words={null} />);
+    const before = tops();
+    fireEvent.click(screen.getByText("Dismiss"), { detail: 1 });
+    rerender(<Row words={SAID} />);
+    expect(tops().later).toBe(before.later);
+    search.remove();
+  });
+
+  describe("two rows", () => {
+    function Two({ upper, lower }: { upper: string | null; lower: string | null }) {
+      return (
+        <>
+          <Row words={upper} />
+          <Row words={lower} />
+        </>
+      );
+    }
+    const buttons = () => screen.getAllByText("Add to list");
+    const y = (index: number) => buttons()[index]?.getBoundingClientRect().top;
+
+    it("holds the control of the row pressed last, not the one lowest down, with one scroll", () => {
+      const scrollBy = layout(300);
+      const { rerender } = render(<Two upper={null} lower={null} />);
+      const before = [y(0), y(1)];
+      fireEvent.click(buttons()[1] ?? document.body, { detail: 1 });
+      fireEvent.click(buttons()[0] ?? document.body, { detail: 1 });
+      rerender(<Two upper={SAID} lower={SAID} />);
+      expect(y(0)).toBe(before[0]);
+      expect(scrollY).toBe(LINE);
+      expect(scrollBy).toHaveBeenCalledTimes(1);
+    });
+
+    it("holds the lower row's control when it was pressed last, with one scroll", () => {
+      const scrollBy = layout(300);
+      const { rerender } = render(<Two upper={null} lower={null} />);
+      const before = [y(0), y(1)];
+      fireEvent.click(buttons()[0] ?? document.body, { detail: 1 });
+      fireEvent.click(buttons()[1] ?? document.body, { detail: 1 });
+      rerender(<Two upper={SAID} lower={SAID} />);
+      expect(y(1)).toBe(before[1]);
+      expect(scrollY).toBe(2 * LINE);
+      expect(scrollBy).toHaveBeenCalledTimes(1);
+    });
+
+    it("stops the earlier row's watch of the member's scrolling when another press supersedes it", () => {
+      layout(300);
+      render(<Two upper={null} lower={null} />);
+      fireEvent.click(buttons()[0] ?? document.body, { detail: 1 });
+      const remove = vi.spyOn(document, "removeEventListener");
+      fireEvent.click(buttons()[1] ?? document.body, { detail: 1 });
+      expect(remove).toHaveBeenCalledWith("wheel", expect.any(Function), expect.anything());
+    });
   });
 
   it("scrolls nothing for a tap once its control has gone off the screen", () => {

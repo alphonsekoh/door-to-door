@@ -3,6 +3,7 @@
 import { Component, createRef, type ReactNode } from "react";
 import { heldForRow, holdAnchoring } from "@/lib/anchoring";
 import {
+  ceilingOf,
   clearanceOf,
   holdShift,
   keepShift,
@@ -34,7 +35,8 @@ type Snapshot = {
   before: number;
   scroll: number;
   clearance: number;
-  keeping: { control: HTMLElement; top: number } | null;
+  keeping: { control: HTMLElement; top: number; bottom: number } | null;
+  ceiling: number;
   locked: boolean;
   release: () => void;
 };
@@ -46,7 +48,8 @@ type Snapshot = {
  * too, as the page cannot be scrolled from under the member (D-315-14). It
  * takes no focus. Given a control to `keep`, it holds that one still instead
  * (D-315-13): the control goes back to its place and the rows above shift, and
- * the line is nudged into view only if that leaves it above the top.
+ * the line is nudged into view only if that leaves it above the top, and never
+ * so far that the control ends under the nav (the control's clearance wins).
  *
  * A class, for `getSnapshotBeforeUpdate`: the only lifecycle that runs before
  * the DOM changes (D-315-2). Two lines changing in one commit, on the page and
@@ -76,7 +79,15 @@ export class HoldStill extends Component<Props, Record<string, never>, Snapshot 
       before: extent,
       scroll,
       clearance,
-      keeping: control === null ? null : { control, top: control.getBoundingClientRect().top },
+      keeping:
+        control === null
+          ? null
+          : {
+              control,
+              top: control.getBoundingClientRect().top,
+              bottom: control.getBoundingClientRect().bottom,
+            },
+      ceiling: ceilingOf(slot, scroller),
       // The page behind a panel is inert: nobody can scroll it from under the member.
       locked: scroller === null && slot.closest("[inert]") !== null,
       release: holdAnchoring(scroller ?? document.documentElement, "line"),
@@ -106,9 +117,11 @@ export class HoldStill extends Component<Props, Record<string, never>, Snapshot 
             })
           : keepShift({
               controlTop: keeping.top,
+              controlBottom: keeping.bottom,
               controlNow: keeping.control.getBoundingClientRect().top,
               lineTop: (slot.firstElementChild ?? slot).getBoundingClientRect().top,
               floor: (snapshot.scroller?.getBoundingClientRect().top ?? 0) + snapshot.clearance,
+              ceiling: snapshot.ceiling,
             });
       if (shift !== 0) (snapshot.scroller ?? window).scrollBy({ top: shift, behavior: "instant" });
     }

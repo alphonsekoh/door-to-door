@@ -18,3 +18,18 @@ export function onScreen(control: Element): boolean {
   const { top, bottom } = control.getBoundingClientRect();
   return bottom > 0 && top < window.innerHeight;
 }
+
+const EDITABLE = "input, textarea, select, [contenteditable]:not([contenteditable='false'])";
+/* Where focus belongs to a sheet or a page behind one, not to the member's own going elsewhere. */
+const HELD = "[role='dialog'], [role='alertdialog'], [inert]";
+
+/*
+ * Whether focus has gone into a field since `since`: the member tapped
+ * somewhere to type, which is moving on (D-213-3) though a tap leaves focus
+ * where it was. Not a field in a dialog, a sheet or an inert subtree: a sheet
+ * that is closing keeps its own textarea focused for a moment.
+ */
+export function movedToField(since: Element | null): boolean {
+  const focused = document.activeElement;
+  return focused !== since && focused?.matches(EDITABLE) === true && focused.closest(HELD) === null;
+}

@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { LINE_HEIGHT, linesPushDown } from "@/components/ui/lines-push-down";
+import { LINE_HEIGHT, linesPushDown } from "../../../test/lines-push-down";
 import userEvent from "@testing-library/user-event";
 import { type ReactElement, type ReactNode, useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
@@ -1141,7 +1141,7 @@ describe("a door that leaves the list (#300)", () => {
     const adds = await screen.findAllByRole("button", { name: "Add to list" });
     const opener = at(adds, index);
     if (byKey) await pressByKey(user, opener);
-    else fireEvent.click(opener);
+    else fireEvent.click(opener, { detail: 1 });
     const sheet = within(screen.getByRole("dialog"));
     await user.type(sheet.getByLabelText("What should the next visit do?"), "Bring the booklet");
     const add = sheet.getByRole("button", { name: "Add to list" });
@@ -1528,7 +1528,7 @@ describe("a saved Add to list whose re-read fails (#315)", () => {
     const adds = await screen.findAllByRole("button", { name: "Add to list" });
     const opener = at(adds, index);
     if (byKey) await pressByKey(user, opener);
-    else fireEvent.click(opener);
+    else fireEvent.click(opener, { detail: 1 });
     const sheet = within(screen.getByRole("dialog"));
     await user.type(sheet.getByLabelText("What should the next visit do?"), "Bring the booklet");
     const add = sheet.getByRole("button", { name: "Add to list" });

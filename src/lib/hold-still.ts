@@ -15,6 +15,12 @@ export function scrolledBy(scroller: HTMLElement | null): number {
     : scroller.scrollTop - scroller.getBoundingClientRect().top;
 }
 
+/*
+ * A slot inside a row's controls sits in a box-less host (`display: contents`,
+ * `data-slot-host`): what follows it is what follows the host.
+ */
+export const SLOT_HOST = "data-slot-host";
+
 /* A slot that is not drawn has no box to measure from, so what follows it is the measure. */
 function nextShown(slot: HTMLElement): Element | null {
   let next = slot.nextElementSibling;
@@ -48,10 +54,15 @@ function endOfParent(slot: HTMLElement): number {
  * content ends when nothing does.
  */
 export function measureSlot(slot: HTMLElement): { top: number; extent: number } {
-  const next = nextShown(slot);
+  const parent = slot.parentElement;
+  const anchor = parent?.hasAttribute(SLOT_HOST) ? parent : slot;
+  const next = nextShown(anchor);
   const own = slot.hidden ? null : slot.getBoundingClientRect();
   if (own === null) {
-    return { top: next === null ? endOfParent(slot) : next.getBoundingClientRect().top, extent: 0 };
+    return {
+      top: next === null ? endOfParent(anchor) : next.getBoundingClientRect().top,
+      extent: 0,
+    };
   }
   return { top: own.top, extent: (next?.getBoundingClientRect().top ?? own.bottom) - own.top };
 }
@@ -59,6 +70,12 @@ export function measureSlot(slot: HTMLElement): { top: number; extent: number } 
 /* What a line must clear at the top: the banner and the sync row on the page; a sheet's body has none. */
 export function clearanceOf(slot: HTMLElement, scroller: HTMLElement | null): number {
   return scroller === null ? parseFloat(getComputedStyle(slot).scrollMarginTop) || 0 : 0;
+}
+
+/* What a control must clear at the bottom: the nav and its banner on the page; a sheet's body has none. */
+export function ceilingOf(slot: HTMLElement, scroller: HTMLElement | null): number {
+  if (scroller !== null) return scroller.getBoundingClientRect().bottom;
+  return window.innerHeight - (parseFloat(getComputedStyle(slot).scrollMarginBottom) || 0);
 }
 
 /*
@@ -96,21 +113,28 @@ export function holdShift({
  * after a line was drawn above it (D-315-13): by how far it moved down. When
  * that would leave the line's top above `floor` (the view's top and what the
  * banner covers), the smallest scroll that brings it into view, and the control
- * is left that far lower.
+ * is left that far lower, but never below `ceiling`.
  */
 export function keepShift({
   controlTop,
+  controlBottom,
   controlNow,
   lineTop,
   floor,
+  ceiling,
 }: {
   controlTop: number;
+  controlBottom: number;
   controlNow: number;
   lineTop: number;
   floor: number;
+  /* The lowest the control may end: above the nav and what sits over the bottom. */
+  ceiling: number;
 }): number {
   const back = controlNow - controlTop;
-  const nudge = Math.min(0, lineTop - back - floor);
+  // The control's clearance wins: a line that cannot then fit is left above the floor.
+  const room = Math.max(0, ceiling - controlBottom);
+  const nudge = Math.max(Math.min(0, lineTop - back - floor), -room);
   const shift = back + nudge;
   return Math.abs(shift) > 0.5 ? shift : 0;
 }

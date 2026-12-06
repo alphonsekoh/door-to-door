@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  ceilingOf,
   clearanceOf,
   holdShift,
   keepShift,
@@ -125,6 +126,23 @@ describe("measureSlot", () => {
     });
   });
 
+  it("in a host reaches to what follows the host, the row's gap and all", () => {
+    const root = mount(
+      '<div data-slot-host><div id="slot"></div></div><button id="next"></button>',
+    );
+    box(part(root, "#slot"), 100, 140);
+    box(part(root, "#next"), 152, 196);
+    expect(measureSlot(part(root, "#slot"))).toEqual({ top: 100, extent: 52 });
+  });
+
+  it("in a host, hidden, starts where what follows the host does", () => {
+    const root = mount(
+      '<div data-slot-host><div id="slot" hidden></div></div><button id="next"></button>',
+    );
+    box(part(root, "#next"), 120, 164);
+    expect(measureSlot(part(root, "#slot"))).toEqual({ top: 120, extent: 0 });
+  });
+
   it("measures against the next element that is drawn, past another hidden slot", () => {
     const root = mount('<div id="slot"></div><div id="gap" hidden></div><p id="next"></p>');
     box(part(root, "#slot"), 100, 140);
@@ -183,17 +201,54 @@ describe("holdShift", () => {
   });
 });
 
+describe("ceilingOf", () => {
+  it("is the page's foot less what the nav covers: the slot's bottom scroll margin", () => {
+    vi.spyOn(window, "getComputedStyle").mockReturnValue({
+      scrollMarginBottom: "100px",
+    } as CSSStyleDeclaration);
+    expect(ceilingOf(document.createElement("div"), null)).toBe(window.innerHeight - 100);
+  });
+
+  it("is the page's foot where the browser says nothing, and a sheet body's own foot", () => {
+    expect(ceilingOf(document.createElement("div"), null)).toBe(window.innerHeight);
+    const body = document.createElement("div");
+    box(body, 60, 600);
+    expect(ceilingOf(body, body)).toBe(600);
+  });
+});
+
 describe("keepShift", () => {
+  const held = { floor: 56, ceiling: 668 };
+
   it("is how far the control moved down, to put it back", () => {
-    expect(keepShift({ controlTop: 300, controlNow: 340, lineTop: 300, floor: 56 })).toBe(40);
+    expect(
+      keepShift({ ...held, controlTop: 300, controlBottom: 344, controlNow: 340, lineTop: 300 }),
+    ).toBe(40);
   });
 
   it("scrolls back up by the smallest amount that brings a line above the floor into view", () => {
     // Held, the line would sit at 50 and the floor is 56: 6 more, so the control ends 6 lower.
-    expect(keepShift({ controlTop: 90, controlNow: 130, lineTop: 90, floor: 56 })).toBe(34);
+    expect(
+      keepShift({ ...held, controlTop: 90, controlBottom: 134, controlNow: 130, lineTop: 90 }),
+    ).toBe(34);
+  });
+
+  it("never leaves the control under the nav: it is nudged only as far as the ceiling allows", () => {
+    // The line would need a 36px nudge, but the control (bottom 650) has only 18px above the ceiling.
+    expect(
+      keepShift({ ...held, controlTop: 606, controlBottom: 650, controlNow: 646, lineTop: 60 }),
+    ).toBe(40 - 18);
+  });
+
+  it("lets a control already under the ceiling go no lower", () => {
+    expect(
+      keepShift({ ...held, controlTop: 640, controlBottom: 684, controlNow: 680, lineTop: 90 }),
+    ).toBe(40);
   });
 
   it("is nothing for a move of half a pixel or less", () => {
-    expect(keepShift({ controlTop: 300, controlNow: 300.4, lineTop: 300, floor: 56 })).toBe(0);
+    expect(
+      keepShift({ ...held, controlTop: 300, controlBottom: 344, controlNow: 300.4, lineTop: 300 }),
+    ).toBe(0);
   });
 });

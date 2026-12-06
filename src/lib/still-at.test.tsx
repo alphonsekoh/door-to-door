@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { onScreen, stillAt } from "@/lib/still-at";
+import { movedToField, onScreen, stillAt } from "@/lib/still-at";
 
 /* jsdom lays nothing out; its screen is 768px tall. */
 function control(top: number, height = 44) {
@@ -66,5 +66,56 @@ describe("onScreen", () => {
     expect(onScreen(control(-43))).toBe(true);
     expect(onScreen(control(-44))).toBe(false);
     expect(onScreen(control(768))).toBe(false);
+  });
+});
+
+describe("movedToField", () => {
+  it("is when focus went into a field since the press", () => {
+    const button = control(400);
+    button.focus();
+    const notes = field();
+    notes.focus();
+    expect(movedToField(button)).toBe(true);
+  });
+
+  it.each(["input", "select", "div"])("counts a %s that can be typed in", (tag) => {
+    const other = document.createElement(tag);
+    if (tag === "div") other.setAttribute("contenteditable", "true");
+    document.body.append(other);
+    other.focus();
+    expect(movedToField(null)).toBe(true);
+  });
+
+  it("is not when the field already had focus at the press", () => {
+    const notes = field();
+    notes.focus();
+    expect(movedToField(notes)).toBe(false);
+  });
+
+  it("is not for focus on a button, the page, or an element that is not editable", () => {
+    const button = control(400);
+    button.focus();
+    expect(movedToField(null)).toBe(false);
+    button.blur();
+    expect(movedToField(null)).toBe(false);
+    const off = document.createElement("div");
+    off.setAttribute("contenteditable", "false");
+    off.tabIndex = -1;
+    document.body.append(off);
+    off.focus();
+    expect(movedToField(null)).toBe(false);
+  });
+
+  it.each([
+    ["a dialog", '<div role="dialog">'],
+    ["a confirmation", '<div role="alertdialog">'],
+    ["an inert page", "<div inert>"],
+  ])("is not for a field in %s, which a closing sheet keeps focused", (_name, open) => {
+    const wrap = document.createElement("div");
+    wrap.innerHTML = `${open}<textarea></textarea></div>`;
+    document.body.append(wrap);
+    wrap.querySelector("textarea")?.focus();
+    // jsdom does not refuse focus inside [inert]; the rule must hold either way.
+    expect(movedToField(null)).toBe(false);
   });
 });
