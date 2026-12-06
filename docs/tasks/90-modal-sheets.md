@@ -67,7 +67,7 @@ shared primitive fixes every one of them.
 - **D-90-11 · One keyboard E2E, on the amend sheet, in `record-visit.spec.ts`.** Every other
   sheet gets one modal component test. _Why:_ keeps E2E thin (D-37-6); jsdom does not
   enforce `inert`, so the E2E is what proves it in a real browser. _Refined by
-  D-111-32:_ sheets live on `<body>`, so it checks that the nav has an `inert` ancestor.
+  D-111-32:_ sheets live on `<body>`, so it checks that the nav has an `inert` ancestor. _Refined by D-318-2:_ component tests now enforce `inert` for `focus()`; the E2E still owns clicks, Tab order and focus leaving an element that becomes inert.
 
 Unchanged by design: backdrop behaviour (since refined by D-111-42), explicit buttons on
 destructive confirms, `role="alert"` errors, and `z-50` sheet / `z-60` confirm layering.

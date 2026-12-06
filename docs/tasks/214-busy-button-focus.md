@@ -73,7 +73,7 @@ in 9828c3c, 210bf9b and 99c37d0.
   confirms, and that focus is back before each scroll on Sessions and Team. The three
   confirm-path tests (Sign out anyway, End, Deactivate) check only where focus ends:
   jsdom has no `inert`, so taking the hook off those paths fails none of them, and the
-  device pass covers them. Sign-in's 51 tests pass unchanged. _Why:_ D-37-6; jsdom 31
+  device pass covers them (_refined by D-318-4:_ they now fail if `useModal`'s return breaks). Sign-in's 51 tests pass unchanged. _Why:_ D-37-6; jsdom 31
   runs the focus fixup (R-199).
 - ~~**D-214-8 · Refusals only.**~~ _Superseded by D-233-2._ A successful press that leaves its button on screen
   ("Save and next") can also drop focus if it takes over a frame. Not measured, not in

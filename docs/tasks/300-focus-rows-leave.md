@@ -86,7 +86,7 @@ no contract, schema or server change.
   409; a re-read that fails after a success (as D-221-2; _answered by D-301-8_). _Amendments that drop their row answered by D-304-2._
 - **D-300-15 · Vitest per place; one E2E line in `teams.spec.ts`, no new spec.** After
   Leave, "You are not on a team yet." is focused, on both engines. `test/at.ts` gives
-  `at` and `methodOf` to the new tests. _Why:_ D-90-11 (jsdom enforces no inert), D-37-6.
+  `at` and `methodOf` to the new tests. _Refined by D-318-2:_ component tests now enforce inert for `focus()`. _Why:_ D-90-11 (jsdom enforces no inert), D-37-6.
 - **D-300-16 · Words** (owner can override).
   - Notes: "Marked done.", "Reopened.", "Withdrawn.", "Dismissed.", "Removed from the
     list.", and the promote sheet's message.
