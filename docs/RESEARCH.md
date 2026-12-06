@@ -3497,7 +3497,10 @@ false`) on that date.
   sentence off screen at 32px), and `overflow-anchor: none` for the wait stops the
   browser's scroll adding to the script's. A tap that focused nothing leaves the next row
   jumping up by the row's height less the line's (400 to 576px at 32px) unless the page
-  is held.
+  is held. Chromium, too, ignored `overflow-anchor: none` set on `<html>` on some pages
+  (Home was one) while honouring it on `<body>`, so the switch
+  must be set on both.
 - **Source:** Playwright probes on a production build, Pixel 5 and iPhone 13, 16px and
-  32px (verifier, #300 rounds 1, 2, 4 and 5; `verify-300-r4.md` has the -602px trace).
-- **Used by:** D-300-17, D-300-20, D-300-21
+  32px (verifier, #300 rounds 1, 2, 4 and 5; `verify-300-r4.md` has the -602px trace; #315
+  round 1 for the `<html>` finding).
+- **Used by:** D-300-17, D-300-20, D-300-21, D-315-1, D-315-12
