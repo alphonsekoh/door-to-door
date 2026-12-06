@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { LINE_HEIGHT, linesPushDown } from "../../../test/lines-push-down";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import { FollowUpsScreen, parseFollowUpView } from "@/components/follow-ups/follow-ups-screen";
 import type { FollowUp, FollowUpList } from "@/generated/types.gen";
@@ -607,7 +608,7 @@ describe("a note that leaves the list (#300)", () => {
     const change = serve(three, [note("1"), note("3")]);
     render(<FollowUpsScreen />);
     const marks = await screen.findAllByRole("button", { name: "Mark done" });
-    fireEvent.click(at(marks, 1));
+    fireEvent.click(at(marks, 1), { detail: 1 });
     change.release();
     const line = await screen.findByText("Marked done.");
     between(line, "Note 1", "Note 3");
@@ -625,7 +626,7 @@ describe("a note that leaves the list (#300)", () => {
     change.release();
     await screen.findByText("Marked done.");
 
-    fireEvent.click(at(screen.getAllByRole("button", { name: "Mark done" }), 0));
+    fireEvent.click(at(screen.getAllByRole("button", { name: "Mark done" }), 0), { detail: 1 });
     expect(screen.queryByText("Marked done.")).not.toBeInTheDocument();
   });
 
@@ -718,7 +719,7 @@ describe("a note that leaves the list (#300)", () => {
       });
       render(<FollowUpsScreen />);
       const marks = await screen.findAllByRole("button", { name: "Mark done" });
-      fireEvent.click(at(marks, 1));
+      fireEvent.click(at(marks, 1), { detail: 1 });
       await waitFor(() => {
         expect(anchoring()).toBe("none");
       });
@@ -777,7 +778,7 @@ describe("a note that leaves the list (#300)", () => {
     await focusDropped();
     // A tap on another row's Mark done while that page is out.
     const marks = await screen.findAllByRole("button", { name: "Mark done" });
-    fireEvent.click(at(marks, 1));
+    fireEvent.click(at(marks, 1), { detail: 1 });
     await screen.findByRole("status");
 
     act(() => {
@@ -1031,7 +1032,8 @@ describe("a read that fails after the list was shown (#301)", () => {
       release({});
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
-    await screen.findByText(/What is shown may be out of date/);
+    // The list says it, and so does the row whose change saved (D-315-5).
+    expect(await screen.findAllByText(/What is shown may be out of date/)).toHaveLength(2);
 
     phase = "after";
     await pressByKey(user, screen.getByRole("button", { name: "Try again" }));
@@ -1077,7 +1079,8 @@ describe("a read that fails after the list was shown (#301)", () => {
       release({});
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
-    await screen.findByText(/What is shown may be out of date/);
+    // The list says it, and so does the row whose change saved (D-315-5).
+    expect(await screen.findAllByText(/What is shown may be out of date/)).toHaveLength(2);
 
     phase = "after";
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
@@ -1130,5 +1133,173 @@ describe("a read that fails after the list was shown (#301)", () => {
     });
     expect(screen.getByText("Loaded.")).toHaveFocus();
     expect(screen.getByText("Note 2")).toBeInTheDocument();
+  });
+});
+
+/*
+ * A change that saved, then a re-read that failed: the row says so just above
+ * its controls, and the list's own line stays the announcement (D-315-5).
+ */
+describe("a saved change whose re-read fails (#315)", () => {
+  const OUT = "What is shown may be out of date.";
+  let scrollBy: MockInstance<Window["scrollBy"]>;
+
+  beforeEach(() => {
+    scrollBy = linesPushDown();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  /* The change saves when the test says; every read after it fails, until `heal`. */
+  function server(notes: FollowUp[], refuse = false) {
+    const control = { saved: false, heal: false, keep: false, release: (): void => undefined };
+    apiFetch.mockImplementation((_path: string, init?: { method?: string }) => {
+      if (init?.method !== undefined) {
+        return new Promise((resolve, reject) => {
+          control.release = () => {
+            control.saved = true;
+            if (refuse) {
+              reject(new ApiRequestError(409, { error: { code: "conflict", message: "raw" } }));
+            } else {
+              resolve({});
+            }
+          };
+        });
+      }
+      return control.saved && !control.heal
+        ? Promise.reject(new TypeError("offline"))
+        : Promise.resolve(page(control.heal && !control.keep ? notes.slice(1) : notes));
+    });
+    return control;
+  }
+
+  async function land(control: { release: () => void }) {
+    await act(async () => {
+      control.release();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  }
+
+  const savedLine = () =>
+    screen.getAllByText(new RegExp(`^Marked done\\. ${OUT.replaceAll(".", "\\.")}$`));
+
+  it("says it just above the row's controls, a plain line with no role, focus or control", async () => {
+    const user = userEvent.setup();
+    const control = server([note("1")]);
+    render(<FollowUpsScreen />);
+    const button = await screen.findByRole("button", { name: "Mark done" });
+    await pressByKey(user, button);
+    await focusDropped();
+    await land(control);
+
+    await waitFor(() => {
+      expect(savedLine()).toHaveLength(1);
+    });
+    const [line] = savedLine();
+    if (line === undefined) throw new Error("no line");
+    expect(line).not.toHaveAttribute("role");
+    expect(line).not.toHaveAttribute("tabindex");
+    expect(line.querySelector("button, a, input")).toBeNull();
+    expect(line).toHaveClass("notice-info");
+    // Above the controls, which stay as read.
+    expect(line.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(button).toHaveFocus();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "You seem to be offline, or the list could not be read. What is shown may be out of date.",
+    );
+  });
+
+  it("keeps the pressed control where it was, and the rows above shift up, while the member is at it", async () => {
+    const control = server([note("1")]);
+    render(<FollowUpsScreen />);
+    const button = await screen.findByRole("button", { name: "Mark done" });
+    fireEvent.click(button, { detail: 1 });
+    await land(control);
+    await waitFor(() => {
+      expect(savedLine()).toHaveLength(1);
+    });
+    expect(scrollBy).toHaveBeenCalledWith({ top: LINE_HEIGHT, behavior: "instant" });
+  });
+
+  it("moves nothing once the member has moved on to something else", async () => {
+    const control = server([note("1")]);
+    render(<FollowUpsScreen />);
+    fireEvent.click(await screen.findByRole("button", { name: "Mark done" }));
+    screen.getByRole("button", { name: "Mine" }).focus();
+    await land(control);
+    await waitFor(() => {
+      expect(savedLine()).toHaveLength(1);
+    });
+    expect(scrollBy).not.toHaveBeenCalled();
+  });
+
+  it("keeps the first row's line when another row is pressed, and says both after the next failure", async () => {
+    const control = server([note("1"), note("2")]);
+    render(<FollowUpsScreen />);
+    const marks = await screen.findAllByRole("button", { name: "Mark done" });
+    fireEvent.click(at(marks, 0), { detail: 1 });
+    await land(control);
+    await waitFor(() => {
+      expect(savedLine()).toHaveLength(1);
+    });
+
+    fireEvent.click(at(screen.getAllByRole("button", { name: "Mark done" }), 1), { detail: 1 });
+    // The press itself takes nothing from the first row.
+    expect(savedLine()).toHaveLength(1);
+    await land(control);
+    await waitFor(() => {
+      expect(savedLine()).toHaveLength(2);
+    });
+  });
+
+  it("is taken away by the next whole read, and the row leaves with its sentence", async () => {
+    const control = server([note("1"), note("2")]);
+    render(<FollowUpsScreen />);
+    fireEvent.click(at(await screen.findAllByRole("button", { name: "Mark done" }), 0), {
+      detail: 1,
+    });
+    await land(control);
+    await waitFor(() => {
+      expect(savedLine()).toHaveLength(1);
+    });
+
+    control.heal = true;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Loaded.")).toBeInTheDocument();
+    expect(screen.queryAllByText(new RegExp(OUT))).toHaveLength(0);
+    expect(screen.getByText("Marked done.")).toBeInTheDocument();
+    expect(screen.queryByText("Note 1")).toBeNull();
+  });
+
+  it("is taken away by a whole read that keeps the row, which is then as read", async () => {
+    const control = server([note("1")]);
+    render(<FollowUpsScreen />);
+    fireEvent.click(await screen.findByRole("button", { name: "Mark done" }));
+    await land(control);
+    await waitFor(() => {
+      expect(savedLine()).toHaveLength(1);
+    });
+
+    control.heal = true;
+    control.keep = true;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Loaded.")).toBeInTheDocument();
+    expect(screen.queryAllByText(new RegExp(OUT))).toHaveLength(0);
+    expect(screen.getByText("Note 1")).toBeInTheDocument();
+  });
+
+  it("says nothing for a refusal, whose own sentence is the telling", async () => {
+    const control = server([note("1")], true);
+    render(<FollowUpsScreen />);
+    fireEvent.click(await screen.findByRole("button", { name: "Mark done" }));
+    await land(control);
+
+    await screen.findByRole("status");
+    expect(
+      screen.queryAllByText(new RegExp(`Marked done\\. ${OUT.replaceAll(".", "\\.")}`)),
+    ).toHaveLength(0);
+    expect(screen.getAllByText(new RegExp(OUT))).toHaveLength(1);
   });
 });

@@ -146,11 +146,11 @@ reviews and two device checks added (D-301-13 on).
 
 ## Known limits
 
-- On an iPhone (no scroll anchoring) a reload line appearing above the rows moves every row
+- ~~On an iPhone (no scroll anchoring) a reload line appearing above the rows moves every row
   in view by the line plus its gap (92px at 16px, 216px at 32px), and the line can sit far
   above the view after a row action, so a sighted member sees no message there. Pressing
   the action again is harmless. #300's keep-still does not cover this. Measured with
-  anchoring forced off; not on a real iPhone.
+  anchoring forced off; not on a real iPhone.~~ Answered by #315 (D-315-1, D-315-5).
 - ~~Home's Refresh shows "Refreshing…" on every poll (older than this; D-233-8).~~ Closed by #316.
 - A status line inserted with its text may go unread (D-196-25); not checked with a real
   screen reader.

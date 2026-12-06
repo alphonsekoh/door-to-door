@@ -17,11 +17,13 @@ afterEach(() => {
 });
 
 describe("ListNote", () => {
-  it("draws nothing for no note, or for a failed page", () => {
+  it("shows nothing for no note, or for a failed page: its slot is there, hidden", () => {
     const { container, rerender } = render(<ListNote note={null} />);
-    expect(container).toBeEmptyDOMElement();
+    expect(container.firstElementChild).toBeEmptyDOMElement();
+    expect(container.firstElementChild).not.toBeVisible();
     rerender(<ListNote note={more()} onRetry={() => Promise.resolve()} />);
-    expect(container).toBeEmptyDOMElement();
+    expect(container.firstElementChild).toBeEmptyDOMElement();
+    expect(container.firstElementChild).not.toBeVisible();
   });
 
   it("says a failed reload as a status line with Try again, and takes no focus", () => {
@@ -177,17 +179,22 @@ describe("ListNote", () => {
 describe("PanelNote", () => {
   it("says a failed reload and Loaded. at the top of a panel, and nothing else", () => {
     const { container, rerender } = render(<PanelNote note={null} onRetry={vi.fn()} />);
-    expect(container).toBeEmptyDOMElement();
+    // Mounted from the start, so the hold is there before a line arrives, but hidden.
+    const slot = container.firstElementChild;
+    expect(slot).not.toBeVisible();
+    expect(slot).not.toHaveClass("mb-3");
     rerender(<PanelNote note={pick()} onRetry={vi.fn()} />);
-    expect(container).toBeEmptyDOMElement();
+    expect(slot).not.toBeVisible();
     rerender(<PanelNote note={more()} onRetry={vi.fn()} />);
-    expect(container).toBeEmptyDOMElement();
+    expect(slot).not.toBeVisible();
     rerender(<PanelNote note={reload()} onRetry={vi.fn()} />);
     expect(screen.getByRole("status")).toHaveTextContent(
       "The list behind this panel could not be read again.",
     );
     expect(screen.getByRole("status")).not.toHaveTextContent("out of date");
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    expect(container.firstElementChild).toBe(slot);
+    expect(slot).toHaveClass("mb-3");
     rerender(<PanelNote note={{ kind: "loaded", n: 2 }} onRetry={vi.fn()} />);
     expect(screen.getByRole("status")).toHaveTextContent("Loaded.");
   });
@@ -248,5 +255,81 @@ describe("PageFailure", () => {
   it("does not scroll with no button to be at", () => {
     const { scroll } = setup(more(), false);
     expect(scroll).not.toHaveBeenCalled();
+  });
+});
+
+/* The slot above the rows scrolls the screen by its line's height (D-315-1). */
+describe("a line above the view", () => {
+  /* The slot is 200px above the view and as tall as 40px while it says something. */
+  function above() {
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: Element,
+    ) {
+      if (this.hasAttribute("data-sheet-body")) return new DOMRect(0, 0, 300, 600);
+      const slot = document.querySelector<HTMLElement>("#page > div");
+      const tall = slot !== null && !slot.hidden ? 40 : 0;
+      return this === slot ? new DOMRect(0, -200, 300, tall) : new DOMRect(0, -200 + tall, 300, 20);
+    });
+    const real = window.getComputedStyle.bind(window);
+    vi.spyOn(window, "getComputedStyle").mockImplementation((element, pseudo) =>
+      element.classList.contains("scroll-clear-nav")
+        ? ({ scrollMarginTop: "56px" } as CSSStyleDeclaration)
+        : real(element, pseudo),
+    );
+    return vi.spyOn(window, "scrollBy").mockImplementation(() => undefined);
+  }
+
+  function Page({ note, panel = false }: { note: HeldNote | null; panel?: boolean }) {
+    const line = panel ? (
+      <PanelNote note={note} onRetry={vi.fn()} />
+    ) : (
+      <ListNote note={note} onRetry={vi.fn()} />
+    );
+    return (
+      <div id="page" {...(panel ? { "data-sheet-body": "" } : {})}>
+        {line}
+        <p>rows</p>
+      </div>
+    );
+  }
+
+  afterEach(() => {
+    Reflect.deleteProperty(Element.prototype, "scrollBy");
+  });
+
+  it("scrolls the page by the reload line's height as it comes, and takes it back as the line goes", () => {
+    const scrollBy = above();
+    const { rerender } = render(<Page note={null} />);
+    rerender(<Page note={reload()} />);
+    expect(scrollBy).toHaveBeenLastCalledWith({ top: 40, behavior: "instant" });
+    rerender(<Page note={null} />);
+    expect(scrollBy).toHaveBeenLastCalledWith({ top: -40, behavior: "instant" });
+    expect(scrollBy).toHaveBeenCalledTimes(2);
+  });
+
+  it("scrolls nothing for a failed pick, which is the list's to bring into view", () => {
+    const scrollBy = above();
+    const { rerender } = render(<Page note={null} />);
+    vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => undefined);
+    rerender(<Page note={pick()} />);
+    rerender(<Page note={null} />);
+    expect(scrollBy).not.toHaveBeenCalled();
+  });
+
+  it("scrolls nothing for a failed page, which is no line here", () => {
+    const scrollBy = above();
+    const { rerender } = render(<Page note={null} />);
+    rerender(<Page note={more()} />);
+    expect(scrollBy).not.toHaveBeenCalled();
+  });
+
+  it("scrolls a panel's body, not the page, for the line at the top of the panel", () => {
+    const page = above();
+    const body = vi.fn();
+    Object.defineProperty(Element.prototype, "scrollBy", { value: body, configurable: true });
+    const { rerender } = render(<Page panel note={null} />);
+    rerender(<Page panel note={reload()} />);
+    expect(body).toHaveBeenCalledExactlyOnceWith({ top: 40, behavior: "instant" });
+    expect(page).not.toHaveBeenCalled();
   });
 });

@@ -20,6 +20,7 @@ import { useOnline } from "@/lib/hooks/use-online";
 import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import { useRole } from "@/lib/hooks/use-role";
 import { formatDay } from "@/lib/history/dates";
+import { SavedLine } from "@/components/ui/saved-line";
 import { SheetPresence } from "@/components/ui/sheet";
 import { FollowUpDoor } from "@/components/ui/unit-number";
 
@@ -54,6 +55,7 @@ export function FollowUpItem({
   onPress,
   onEdit,
   onPromoted,
+  said = null,
 }: {
   note: FollowUp;
   now: Date;
@@ -75,6 +77,8 @@ export function FollowUpItem({
   onEdit?: (note: FollowUp) => void;
   /* What to say once a suggestion is on the list, and maybe in a session. */
   onPromoted?: (message: string) => void;
+  /* What this note's saved change says once the list's re-read failed (D-315-5). */
+  said?: string | null;
 }) {
   const { userId } = useRole();
   const overdue = isOverdue(note, now);
@@ -125,6 +129,7 @@ export function FollowUpItem({
         onPress={onPress}
         onEdit={onEdit}
         onPromoted={onPromoted}
+        said={said}
       />
     </div>
   );
@@ -140,6 +145,7 @@ function FollowUpControls({
   onPress,
   onEdit,
   onPromoted,
+  said,
 }: {
   note: FollowUp;
   active: ActiveSession | null;
@@ -150,6 +156,7 @@ function FollowUpControls({
   onPress: (() => void) | undefined;
   onEdit: ((note: FollowUp) => void) | undefined;
   onPromoted: ((message: string) => void) | undefined;
+  said: string | null;
 }) {
   const online = useOnline();
   const { userId, isAdmin } = useRole();
@@ -161,6 +168,7 @@ function FollowUpControls({
   /* Synchronous, so two taps in one frame send one request (D-74-44). */
   const sending = useRef(false);
   const { notePress, giveBack } = usePressFocus();
+  const controls = useRef<HTMLDivElement>(null);
   const done = note.doneAt !== null;
 
   async function change(body: { done: boolean }): Promise<void> {
@@ -208,13 +216,14 @@ function FollowUpControls({
 
   return (
     <>
+      <SavedLine words={said} controls={controls} className="mt-2" />
       {failure === null ? null : (
         <p role="alert" className="mt-2 notice-danger">
           {failure}
         </p>
       )}
       {offers ? (
-        <div className="mt-2 flex flex-wrap gap-2">
+        <div ref={controls} className="mt-2 flex scroll-clear-nav flex-wrap gap-2">
           {rights.canPromote ? (
             <button
               type="button"

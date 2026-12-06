@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { LINE_HEIGHT, linesPushDown } from "../../../test/lines-push-down";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { RevisitList } from "@/components/follow-ups/revisit-list";
@@ -661,5 +662,179 @@ describe("a read that fails after the list was shown (#301)", () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
     expect(screen.getByText("Loaded.")).toHaveFocus();
+  });
+});
+
+/* A change that saved, then a re-read that failed: the row says so (D-315-5). */
+describe("a saved change whose re-read fails (#315)", () => {
+  const SAID = "Marked done. What is shown may be out of date.";
+
+  beforeEach(() => {
+    // jsdom lays nothing out: every box is on screen.
+    const boxes = vi
+      .spyOn(Element.prototype, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(0, 100, 100, 40));
+    onTestFinished(() => {
+      boxes.mockRestore();
+    });
+  });
+
+  /* The change saves when the test says; every read after it fails, until `heal`. */
+  function serve(entries: RevisitEntry[], healed: RevisitEntry[] = entries) {
+    const control = { saved: false, heal: false, release: (): void => undefined };
+    apiFetch.mockImplementation((_path: string, init?: { method?: string }) => {
+      if (init?.method === "PATCH") {
+        return new Promise((resolve) => {
+          control.release = () => {
+            control.saved = true;
+            resolve({});
+          };
+        });
+      }
+      return control.saved && !control.heal
+        ? Promise.reject(new TypeError("offline"))
+        : Promise.resolve(list(control.heal ? healed : entries));
+    });
+    return control;
+  }
+
+  async function land(control: { release: () => void }) {
+    await act(async () => {
+      control.release();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  }
+
+  it("says it just above Mark done, a plain line, with the row and focus where they were", async () => {
+    const user = userEvent.setup();
+    const control = serve([entry("#05-123")]);
+    render(<RevisitList active={ACTIVE} tick={1} isAdmin={false} />);
+    const button = await screen.findByRole("button", { name: "Mark done, #05-123" });
+    await pressByKey(user, button);
+    await focusDropped();
+    await land(control);
+
+    const line = await screen.findByText(SAID);
+    expect(line).not.toHaveAttribute("role");
+    expect(line).not.toHaveAttribute("tabindex");
+    expect(line.querySelector("button, a, input")).toBeNull();
+    expect(line.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText("#05-123")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Mark done, #05-123" })).toHaveFocus();
+    expect(screen.getByRole("status")).toHaveTextContent("What is shown may be out of date.");
+  });
+
+  it("says a reopen the same way, on a Done household that offers nothing else", async () => {
+    const user = userEvent.setup();
+    const done = entry("#05-123", { notes: [note("n1", { doneAt: DONE_TONIGHT })] });
+    const control = serve([done]);
+    render(<RevisitList active={PICKED} tick={1} isAdmin={false} />);
+    await pressByKey(user, await screen.findByRole("button", { name: "Reopen, #05-123" }));
+    await focusDropped();
+    await land(control);
+
+    expect(await screen.findByText("Reopened. What is shown may be out of date.")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Reopen, #05-123" })).toHaveFocus();
+  });
+
+  it("keeps the pressed control where it was, and the rows above shift up, while the member is at it", async () => {
+    const scrollBy = linesPushDown();
+    onTestFinished(() => {
+      vi.restoreAllMocks();
+    });
+    const control = serve([entry("#05-123")]);
+    render(<RevisitList active={ACTIVE} tick={1} isAdmin={false} />);
+    const button = await screen.findByRole("button", { name: "Mark done, #05-123" });
+    fireEvent.click(button);
+    await land(control);
+
+    await screen.findByText(SAID);
+    expect(scrollBy).toHaveBeenCalledWith({ top: LINE_HEIGHT, behavior: "instant" });
+  });
+
+  it("moves nothing once focus has moved on", async () => {
+    const scrollBy = linesPushDown();
+    onTestFinished(() => {
+      vi.restoreAllMocks();
+    });
+    const control = serve([entry("#05-123")]);
+    render(<RevisitList active={ACTIVE} tick={1} isAdmin={false} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Mark done, #05-123" }));
+    screen.getByRole("link", { name: "Open block" }).focus();
+    await land(control);
+
+    await screen.findByText(SAID);
+    expect(scrollBy).not.toHaveBeenCalled();
+  });
+
+  it("keeps the first row's line when another is marked done, and says both after the next failure", async () => {
+    const control = serve([entry("#05-123"), entry("#05-124")]);
+    render(<RevisitList active={ACTIVE} tick={1} isAdmin={false} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Mark done, #05-123" }));
+    await land(control);
+    await screen.findByText(SAID);
+
+    fireEvent.click(screen.getByRole("button", { name: "Mark done, #05-124" }));
+    // The press takes nothing from the first row.
+    expect(screen.getAllByText(SAID)).toHaveLength(1);
+    await land(control);
+    await waitFor(() => {
+      expect(screen.getAllByText(SAID)).toHaveLength(2);
+    });
+  });
+
+  it("is taken away by the next read of the whole list", async () => {
+    const control = serve([entry("#05-123")]);
+    render(<RevisitList active={ACTIVE} tick={1} isAdmin={false} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Mark done, #05-123" }));
+    await land(control);
+    await screen.findByText(SAID);
+
+    control.heal = true;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await screen.findByText("Loaded.");
+    expect(screen.queryByText(SAID)).toBeNull();
+  });
+
+  it("is taken away by a tick's read that lands, which is as whole a read", async () => {
+    const control = serve([entry("#05-123")]);
+    const { rerender } = render(<RevisitList active={ACTIVE} tick={1} isAdmin={false} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Mark done, #05-123" }));
+    await land(control);
+    await screen.findByText(SAID);
+
+    control.heal = true;
+    rerender(<RevisitList active={ACTIVE} tick={2} isAdmin={false} />);
+    await waitFor(() => {
+      expect(screen.queryByText(SAID)).toBeNull();
+    });
+  });
+
+  it("says nothing for a change that was refused", async () => {
+    apiFetch.mockImplementation((_path: string, init?: { method?: string }) => {
+      if (init?.method === "PATCH") {
+        return Promise.reject(
+          new ApiRequestError(409, { error: { code: "conflict", message: "raw" } }),
+        );
+      }
+      return Promise.reject(new TypeError("offline"));
+    });
+    apiFetch.mockResolvedValueOnce(list([entry("#05-123")]));
+    render(<RevisitList active={ACTIVE} tick={1} isAdmin={false} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Mark done, #05-123" }));
+
+    await screen.findByRole("status");
+    expect(screen.queryByText(SAID)).toBeNull();
+    expect(screen.getAllByText(/What is shown may be out of date/)).toHaveLength(1);
+  });
+
+  it("does not say a saved row until its re-read has failed", async () => {
+    const control = serve([entry("#05-123")]);
+    render(<RevisitList active={ACTIVE} tick={1} isAdmin={false} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Mark done, #05-123" }));
+    // Saved, its re-read still out: the row is not said yet.
+    expect(screen.queryByText(SAID)).toBeNull();
+    await land(control);
+    await screen.findByText(SAID);
   });
 });

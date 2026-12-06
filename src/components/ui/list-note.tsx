@@ -1,11 +1,21 @@
 "use client";
 
-import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { HoldStill } from "@/components/ui/hold-still";
 import { usePressFocus, watchScrolling } from "@/lib/hooks/use-press-focus";
-import type { HeldNote } from "@/lib/lists/held";
+import { type HeldNote, pickFailed } from "@/lib/lists/held";
 import { stillAt } from "@/lib/still-at";
 
 const TRY_AGAIN = "min-h-11 text-body font-medium btn-text";
+
+export const OUT_OF_DATE = "What is shown may be out of date.";
 
 /*
  * What a list says about its last read (D-301-4), at the top of the list's
@@ -22,6 +32,10 @@ const TRY_AGAIN = "min-h-11 text-body font-medium btn-text";
  * off at the top. Not if they have scrolled since they last pressed
  * anything, as a late answer must not pull them back.
  *
+ * The line's slot holds the screen still as it comes, changes and goes
+ * (D-315-1): a line above what the member can see scrolls it by its own
+ * height. Not a pick failure, which is D-301-23's.
+ *
  * Try again reads again and gives focus back, to itself on a failure and to
  * "Loaded." when the line is replaced by it (D-301-5). It stays outside the
  * keyed line so it keeps focus as the line becomes a new node. With no
@@ -31,10 +45,12 @@ export function ListNote({
   note,
   onRetry,
   words,
+  className,
   alertRef,
 }: {
   note: HeldNote | null;
   onRetry?: () => Promise<void>;
+  className?: string | undefined;
   /* The failed pick's message, for a screen that gives it focus. */
   alertRef?: RefObject<HTMLParagraphElement | null>;
   /* Said in place of a failed reload's own message and its "may be out of
@@ -97,48 +113,55 @@ export function ListNote({
       </button>
     );
 
-  if (note === null || (note.kind === "failed" && note.read === "more")) return null;
-
-  if (note.kind === "loaded") {
-    return (
-      <p
-        ref={loaded}
-        tabIndex={-1}
-        role="status"
-        className="scroll-clear-nav px-3 py-2 text-caption text-foreground-muted"
-      >
-        Loaded.
-      </p>
-    );
-  }
-
-  if (note.read === "pick") {
-    return (
-      <div
-        ref={alertBox}
-        role="alert"
-        className="scroll-clear-nav rounded-xl border border-border bg-surface-muted p-2"
-      >
+  function lineFor(held: HeldNote): ReactNode {
+    if (held.kind === "loaded") {
+      return (
         <p
-          key={note.n}
-          ref={alertRef}
-          tabIndex={alertRef ? -1 : undefined}
-          className="px-3 py-2 text-body"
+          ref={loaded}
+          tabIndex={-1}
+          role="status"
+          className="scroll-clear-nav px-3 py-2 text-caption text-foreground-muted"
         >
-          {note.message}
+          Loaded.
+        </p>
+      );
+    }
+
+    if (held.read === "pick") {
+      return (
+        <div
+          ref={alertBox}
+          role="alert"
+          className="scroll-clear-nav rounded-xl border border-border bg-surface-muted p-2"
+        >
+          <p
+            key={held.n}
+            ref={alertRef}
+            tabIndex={alertRef ? -1 : undefined}
+            className="px-3 py-2 text-body"
+          >
+            {held.message}
+          </p>
+          {tryAgain}
+        </div>
+      );
+    }
+
+    return (
+      <div className="flex flex-wrap items-center gap-x-3">
+        <p key={held.n} role="status" className="text-caption text-foreground-muted">
+          {words ?? `${held.message} ${OUT_OF_DATE}`}
         </p>
         {tryAgain}
       </div>
     );
   }
 
+  const shown = note === null || (note.kind === "failed" && note.read === "more") ? null : note;
   return (
-    <div className="flex flex-wrap items-center gap-x-3">
-      <p key={note.n} role="status" className="text-caption text-foreground-muted">
-        {words ?? `${note.message} What is shown may be out of date.`}
-      </p>
-      {tryAgain}
-    </div>
+    <HoldStill watch={note} still={!pickFailed(note)} open={shown !== null} className={className}>
+      {shown === null ? null : lineFor(shown)}
+    </HoldStill>
   );
 }
 
@@ -156,15 +179,15 @@ export function PanelNote({
   onRetry: () => Promise<void>;
 }) {
   const here = note?.kind === "loaded" || (note?.kind === "failed" && note.read === "reload");
-  return here ? (
-    <div className="mb-3">
-      <ListNote
-        note={note}
-        onRetry={onRetry}
-        words="The list behind this panel could not be read again."
-      />
-    </div>
-  ) : null;
+  /* Always mounted, so the hold is there before a line arrives. */
+  return (
+    <ListNote
+      note={here ? note : null}
+      onRetry={onRetry}
+      words="The list behind this panel could not be read again."
+      className={here ? "mb-3" : undefined}
+    />
+  );
 }
 
 /*

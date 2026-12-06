@@ -1,6 +1,16 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { LINE_HEIGHT, linesPushDown } from "../../../test/lines-push-down";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  type MockInstance,
+  onTestFinished,
+  vi,
+} from "vitest";
 import { SessionHouseholds } from "@/components/sessions/session-households";
 import type {
   FollowUp,
@@ -1099,7 +1109,8 @@ describe("a read that fails after the households were shown (#301)", () => {
       remove();
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
-    await screen.findByText(/What is shown may be out of date/);
+    // The list says it, and so does the row whose change saved (D-315-5).
+    expect(await screen.findAllByText(/What is shown may be out of date/)).toHaveLength(2);
     await waitFor(() => {
       expect(opener).toHaveFocus();
     });
@@ -1118,5 +1129,196 @@ describe("a read that fails after the households were shown (#301)", () => {
       "Removed from this session. It is still on the follow-up list.",
     );
     expect(sentence).toHaveFocus();
+  });
+});
+
+/* A Remove that saved, then a re-read that failed: the row says so (D-315-5). */
+describe("a saved Remove whose re-read fails (#315)", () => {
+  let scrollBy: MockInstance<Window["scrollBy"]>;
+
+  const SAID =
+    "Removed from this session. It is still on the follow-up list. What is shown may be out of date.";
+
+  beforeEach(() => {
+    scrollBy = linesPushDown();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  /* The remove saves when the test says; every read after it fails, until `heal`. */
+  function serveRemove(gone: string) {
+    const control = {
+      saved: false,
+      heal: false,
+      keep: false,
+      release: (): void => undefined,
+      fail: (): void => undefined,
+    };
+    server({
+      picks: () =>
+        control.saved && !control.heal
+          ? new Promise((_, reject) => {
+              control.fail = () => {
+                reject(new TypeError("offline"));
+              };
+            })
+          : Promise.resolve({
+              data:
+                control.heal && !control.keep
+                  ? PICKS.filter((one) => one.household.id !== gone)
+                  : PICKS,
+            }),
+      remove: () =>
+        new Promise((resolve) => {
+          control.release = () => {
+            control.saved = true;
+            resolve(undefined);
+          };
+        }),
+    });
+    return control;
+  }
+
+  async function removeIt(
+    user: ReturnType<typeof userEvent.setup>,
+    control: { release: () => void; fail: () => void },
+    door: string,
+    byKey = true,
+  ) {
+    const opener = await screen.findByRole("button", {
+      name: `Remove Blk ${door} from this session`,
+    });
+    if (byKey) await pressByKey(user, opener);
+    else fireEvent.click(opener, { detail: 1 });
+    await user.click(
+      within(screen.getByRole("alertdialog")).getByRole("button", { name: "Remove from session" }),
+    );
+    if (byKey) await focusDropped();
+    await act(async () => {
+      control.release();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    // The re-read fails once the confirmation has gone, as it does over a slow link.
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
+    await act(async () => {
+      control.fail();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    return opener;
+  }
+
+  it("says it just above Remove, a plain line, with the row and focus where they were", async () => {
+    const user = userEvent.setup();
+    const control = serveRemove("h2");
+    mount();
+    const opener = await removeIt(user, control, "123 · #h2");
+
+    const line = await screen.findByText(SAID);
+    expect(line).not.toHaveAttribute("role");
+    expect(line).not.toHaveAttribute("tabindex");
+    expect(line.querySelector("button, a, input")).toBeNull();
+    expect(line.compareDocumentPosition(opener) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(line.closest("li")).toContainElement(screen.getByRole("link", { name: /#h2/ }));
+    await waitFor(() => {
+      expect(opener).toHaveFocus();
+    });
+    expect(screen.getByRole("status")).toHaveTextContent("What is shown may be out of date.");
+  });
+
+  it("says it on a block's last household, which the sentence would have named by the block", async () => {
+    const user = userEvent.setup();
+    const control = serveRemove("h3");
+    mount();
+    await removeIt(user, control, "125 · #h3");
+
+    const line = await screen.findByText(SAID);
+    expect(line.closest("li")).toContainElement(screen.getByRole("link", { name: /#h3/ }));
+    expect(screen.getAllByText(SAID)).toHaveLength(1);
+  });
+
+  it("keeps the pressed button where it was, and the rows above shift up, while the member is at it after a tap", async () => {
+    const user = userEvent.setup();
+    const control = serveRemove("h2");
+    mount();
+    await removeIt(user, control, "123 · #h2", false);
+
+    await screen.findByText(SAID);
+    expect(scrollBy).toHaveBeenCalledWith({ top: LINE_HEIGHT, behavior: "instant" });
+  });
+
+  it("moves nothing once focus has moved on", async () => {
+    const control = serveRemove("h2");
+    mount();
+    const opener = await screen.findByRole("button", {
+      name: "Remove Blk 123 · #h2 from this session",
+    });
+    fireEvent.click(opener);
+    fireEvent.click(
+      within(screen.getByRole("alertdialog")).getByRole("button", { name: "Remove from session" }),
+    );
+    // A link takes focus without a sheet, whose inert page would be held still behind it.
+    (await screen.findAllByRole("link"))[0]?.focus();
+    await act(async () => {
+      control.release();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await act(async () => {
+      control.fail();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    await screen.findByText(SAID);
+    expect(scrollBy).not.toHaveBeenCalled();
+  });
+
+  it("goes with the next whole read, and the row leaves with its sentence", async () => {
+    const user = userEvent.setup();
+    const control = serveRemove("h2");
+    mount();
+    await removeIt(user, control, "123 · #h2");
+    await screen.findByText(SAID);
+
+    control.heal = true;
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await screen.findByText("Loaded.");
+    expect(screen.queryByText(SAID)).toBeNull();
+    expect(
+      screen.getByText("Removed from this session. It is still on the follow-up list."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /#h2/ })).toBeNull();
+  });
+
+  it("goes with a whole read that keeps the row, as a tick's does", async () => {
+    const user = userEvent.setup();
+    const control = serveRemove("h2");
+    mount();
+    await removeIt(user, control, "123 · #h2");
+    await screen.findByText(SAID);
+
+    control.heal = true;
+    control.keep = true;
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await screen.findByText("Loaded.");
+    expect(screen.queryByText(SAID)).toBeNull();
+    expect(screen.getByRole("link", { name: /#h2/ })).toBeInTheDocument();
+  });
+
+  it("says nothing for a Remove that was refused", async () => {
+    const user = userEvent.setup();
+    server({ remove: () => Promise.reject(new TypeError("offline")) });
+    mount();
+    const opener = await screen.findByRole("button", {
+      name: "Remove Blk 123 · #h2 from this session",
+    });
+    await pressByKey(user, opener);
+    fireEvent.click(
+      within(screen.getByRole("alertdialog")).getByRole("button", { name: "Remove from session" }),
+    );
+    await screen.findByRole("alert");
+    expect(screen.queryByText(/What is shown may be out of date/)).toBeNull();
   });
 });

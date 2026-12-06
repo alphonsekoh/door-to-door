@@ -108,7 +108,7 @@ export function FollowUpsScreen() {
   /* Switching views quickly must not let an older answer land last. */
   const generation = useRef(0);
 
-  const { landed, failed, giveBack: giveBackRow } = rows;
+  const { landed, failed, fresh, giveBack: giveBackRow } = rows;
   const load = useCallback(
     async (offset: number, read: Read) => {
       /* Before the wait for the viewer, or the view left behind answers into
@@ -134,20 +134,21 @@ export function FollowUpsScreen() {
             read,
           ),
         );
+        if (read !== "more") fresh();
         landed(
           `follow-ups:${view}`,
           page.data.map((note) => note.id),
         );
       } catch {
         if (mine === generation.current) {
-          failed();
+          failed(read);
           setState((current) => failedRead(current, read, FAILED));
           // A change's own button, dropped to the page while it read.
           if (read === "reload") giveBackRow();
         }
       }
     },
-    [query, view, landed, failed, giveBackRow],
+    [query, view, landed, failed, fresh, giveBackRow],
   );
 
   /* A view reached through the address, Back or Forward as well as a tap,
@@ -258,6 +259,7 @@ export function FollowUpsScreen() {
                         active={active}
                         showUnit
                         onChanged={reload}
+                        said={rows.said(list, note.id)}
                         onDone={leaves(note, index)}
                         onPress={() => {
                           /* A Show more still out would give focus back as it lands, over the sentence. */
