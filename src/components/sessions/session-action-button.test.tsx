@@ -1,11 +1,12 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { SessionActionButton } from "@/components/sessions/session-action-button";
 import { ApiRequestError } from "@/lib/api-client";
 import type * as ApiClientModule from "@/lib/api-client";
 import { sessionAction } from "@/lib/session/sessions";
 import { focusDropped, pressByKey } from "../../../test/focus-dropped";
+import { ignoreFocusWhileInert } from "../../../test/inert-focus";
 
 const { apiFetch } = vi.hoisted(() => ({ apiFetch: vi.fn() }));
 vi.mock("@/lib/api-client", async () => {
@@ -472,6 +473,10 @@ describe("SessionActionButton", () => {
     });
 
     it("ends on End after its confirm, once the dialog has gone", async () => {
+      const inert = ignoreFocusWhileInert();
+      onTestFinished(() => {
+        inert.mockRestore();
+      });
       const refuse = held();
       const user = userEvent.setup();
       render(
