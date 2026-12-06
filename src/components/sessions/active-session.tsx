@@ -32,11 +32,8 @@ export function ActiveSessionScreen() {
   const [tick, setTick] = useState(0);
 
   const { noteOuting } = useLocalCopyWriter();
-  /* Only a press on Refresh disables it; a poll reads quietly, so a focused
-     Refresh keeps focus (#316). The newest read to land re-enables it and
-     gives focus back using the press noted; a Refresh pressed while a poll
-     is out becomes the newest and the poll's answer is dropped. A failed
-     Refresh keeps the button, its line says so (D-301-6). */
+  /* A disabled control drops focus, so only a press disables Refresh; a poll
+     reads quietly (#316). */
   const { notePress, giveBack } = usePressFocus();
   /* A slow read must not land over a newer one: a failed Refresh would show its
      line under fresh data, or an older poll would clear it. */
