@@ -6,10 +6,15 @@
  * pulls the page away from where they are working (#160).
  */
 export function stillAt(control: Element): boolean {
-  const { top, bottom } = control.getBoundingClientRect();
   const focused = document.activeElement;
   /* A tapped button takes focus on Android but not on iOS, and a control
      disabled while it reads may hand focus back to the page. */
   const focusStayed = focused === document.body || control.contains(focused);
-  return bottom > 0 && top < window.innerHeight && focusStayed;
+  return onScreen(control) && focusStayed;
+}
+
+/* Whether any of a control is in the viewport. */
+export function onScreen(control: Element): boolean {
+  const { top, bottom } = control.getBoundingClientRect();
+  return bottom > 0 && top < window.innerHeight;
 }

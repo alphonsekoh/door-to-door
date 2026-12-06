@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { stillAt } from "@/lib/still-at";
+import { onScreen, stillAt } from "@/lib/still-at";
 
 /* jsdom lays nothing out; its screen is 768px tall. */
 function control(top: number, height = 44) {
@@ -56,5 +56,15 @@ describe("stillAt", () => {
     document.body.append(other);
     other.focus();
     expect(stillAt(button)).toBe(false);
+  });
+});
+
+describe("onScreen", () => {
+  it("is whether any of a control is in the viewport, whoever has focus", () => {
+    field().focus();
+    expect(onScreen(control(400))).toBe(true);
+    expect(onScreen(control(-43))).toBe(true);
+    expect(onScreen(control(-44))).toBe(false);
+    expect(onScreen(control(768))).toBe(false);
   });
 });

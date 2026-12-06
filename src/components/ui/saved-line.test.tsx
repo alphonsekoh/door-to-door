@@ -136,7 +136,8 @@ describe("SavedLine", () => {
     function press(name: string) {
       const button = screen.getByText(name);
       if (byKey) button.focus();
-      fireEvent.click(button);
+      // A key press clicks with no pointer, so detail 0.
+      fireEvent.click(button, { detail: byKey ? 0 : 1 });
     }
 
     it.each(["Add to list", "Dismiss"])(
@@ -192,16 +193,38 @@ describe("SavedLine", () => {
     expect(scrollBy).not.toHaveBeenCalled();
   });
 
-  it("scrolls nothing once focus is on something else", () => {
+  it("scrolls nothing after a key press once focus is on something else", () => {
     const scrollBy = layout(300);
     const field = document.createElement("input");
     document.body.append(field);
     const { rerender } = render(<Row words={null} />);
-    fireEvent.click(screen.getByText("Dismiss"));
+    fireEvent.click(screen.getByText("Dismiss"), { detail: 0 });
     field.focus();
     rerender(<Row words={SAID} />);
     expect(scrollBy).not.toHaveBeenCalled();
     field.remove();
+  });
+
+  it("holds a tap's control still though focus is on the sheet it opened, which is closing", () => {
+    layout(300);
+    const dialog = document.createElement("div");
+    dialog.tabIndex = -1;
+    document.body.append(dialog);
+    const { rerender } = render(<Row words={null} />);
+    const before = tops();
+    fireEvent.click(screen.getByText("Dismiss"), { detail: 1 });
+    dialog.focus();
+    rerender(<Row words={SAID} />);
+    expect(tops().later).toBe(before.later);
+    dialog.remove();
+  });
+
+  it("scrolls nothing for a tap once its control has gone off the screen", () => {
+    const scrollBy = layout(2000);
+    const { rerender } = render(<Row words={null} />);
+    fireEvent.click(screen.getByText("Dismiss"), { detail: 1 });
+    rerender(<Row words={SAID} />);
+    expect(scrollBy).not.toHaveBeenCalled();
   });
 
   it("holds nothing by a pressed control that left with the change", () => {

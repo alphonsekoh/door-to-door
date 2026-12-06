@@ -4,7 +4,7 @@ import { type RefObject, useCallback, useEffect, useRef } from "react";
 import { HoldStill } from "@/components/ui/hold-still";
 import { OUT_OF_DATE } from "@/components/ui/list-note";
 import { watchScrolling } from "@/lib/hooks/use-press-focus";
-import { stillAt } from "@/lib/still-at";
+import { onScreen, stillAt } from "@/lib/still-at";
 
 /*
  * What a row says when its change saved and the list's re-read then failed:
@@ -31,6 +31,8 @@ export function SavedLine({
 }) {
   const pressed = useRef<HTMLElement | null>(null);
   const scrolled = useRef(false);
+  /* A key press (a click with no pointer, detail 0) must still have focus; a tap leaves it where the sheet it opened left it. */
+  const byKey = useRef(false);
   const unwatch = useRef<(() => void) | null>(null);
 
   const stop = useCallback(() => {
@@ -46,6 +48,7 @@ export function SavedLine({
       if (button === null || !controls.current?.contains(button)) return;
       stop();
       pressed.current = button;
+      byKey.current = (event as MouseEvent).detail === 0;
       scrolled.current = false;
       unwatch.current = watchScrolling(() => {
         scrolled.current = true;
@@ -65,7 +68,8 @@ export function SavedLine({
     if (row === null) return null;
     const button = pressed.current?.isConnected ? pressed.current : null;
     const control = button ?? row.querySelector("button") ?? row;
-    return !scrolled.current && stillAt(control) ? control : null;
+    const still = byKey.current || pressed.current === null ? stillAt(control) : onScreen(control);
+    return !scrolled.current && still ? control : null;
   };
 
   return (
