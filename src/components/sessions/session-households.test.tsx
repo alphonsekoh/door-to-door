@@ -1260,12 +1260,18 @@ describe("a saved Remove whose re-read fails (#315)", () => {
     fireEvent.click(
       within(screen.getByRole("alertdialog")).getByRole("button", { name: "Remove from session" }),
     );
-    // A link takes focus without a sheet, whose inert page would be held still behind it.
-    (await screen.findAllByRole("link"))[0]?.focus();
     await act(async () => {
       control.release();
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
+    // Focus can move on only once the confirmation has gone and the page is no longer inert,
+    // and a link takes it without a sheet, whose inert page would be held still behind it.
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    });
+    const link = (await screen.findAllByRole("link"))[0];
+    link?.focus();
+    expect(link).toHaveFocus();
     await act(async () => {
       control.fail();
       await new Promise((resolve) => setTimeout(resolve, 0));
