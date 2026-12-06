@@ -22,8 +22,11 @@ function List({
   held,
   inSheet = false,
   clearsAfterPress = false,
+  replaced = false,
 }: {
   stays?: boolean;
+  /* The list was read again, as a re-sent read does, not patched. */
+  replaced?: boolean;
   /* Said as a refusal with the row kept, and nothing drawn until a re-read drops it. */
   refuses?: boolean;
   /* Left by what the member did not press, as a poll's read does. */
@@ -52,7 +55,10 @@ function List({
     await new Promise<void>((resolve) => {
       held.answer = resolve;
     });
-    rows.leave({ list: "list", id, at }, `Done ${id}.`);
+    rows.leave(
+      { list: "list", id, at, ...(replaced ? { replaced: true as const } : {}) },
+      `Done ${id}.`,
+    );
     if (slow) {
       await new Promise<void>((resolve) => {
         held.reread = resolve;
@@ -160,6 +166,7 @@ function setup(
     givesBack?: boolean;
     inSheet?: boolean;
     clearsAfterPress?: boolean;
+    replaced?: boolean;
   } = {},
 ) {
   const held = { answer: () => undefined, reread: () => undefined };
@@ -318,6 +325,18 @@ describe("useLeftRow keeping the screen still", () => {
     });
     await screen.findByRole("status");
     expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: -150, behavior: "instant" });
+  });
+
+  it("scrolls nothing for a list that was read again: the row's old place means nothing in the new rows", async () => {
+    const scrollBy = boxes({ row: [-300, -100], line: [-300, -250] });
+    const held = setup({ replaced: true });
+    fireEvent.click(screen.getByRole("button", { name: "Done b" }));
+    act(() => {
+      held.answer();
+    });
+    await screen.findByRole("status");
+    expect(scrollBy).not.toHaveBeenCalled();
+    expect(document.documentElement.style.getPropertyValue("overflow-anchor")).toBe("");
   });
 
   it("scrolls nothing after a press that noted a button, whose focus scrolls the sentence", async () => {

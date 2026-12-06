@@ -11,7 +11,10 @@ const TRY_AGAIN = "min-h-11 text-body font-medium btn-text";
  * What a list says about its last read (D-301-4), at the top of the list's
  * region. A failed pick is today's alert, in the place of the rows: they
  * answer another question. A failed reload is a line above the rows, which
- * stay. Neither takes focus or scrolls: the member is not at it.
+ * stay. Neither takes focus or scrolls: the member is not at it. The one
+ * exception is a pick an amendment sent again, whose alert took the list the
+ * focused Amend was in: the screen names the message as `alertRef` and gives
+ * it focus (D-317-8).
  *
  * A failed pick is brought into view, the whole alert at the nearest edge: the
  * member changed a control that may sit mid-screen, so the alert can fall under
@@ -28,9 +31,12 @@ export function ListNote({
   note,
   onRetry,
   words,
+  alertRef,
 }: {
   note: HeldNote | null;
   onRetry?: () => Promise<void>;
+  /* The failed pick's message, for a screen that gives it focus. */
+  alertRef?: RefObject<HTMLParagraphElement | null>;
   /* Said in place of a failed reload's own message and its "may be out of
      date": for a panel, whose own content is not what failed. */
   words?: string;
@@ -111,9 +117,14 @@ export function ListNote({
       <div
         ref={alertBox}
         role="alert"
-        className="scroll-clear-nav rounded-xl border border-border bg-surface-muted p-4"
+        className="scroll-clear-nav rounded-xl border border-border bg-surface-muted p-2"
       >
-        <p key={note.n} className="text-body">
+        <p
+          key={note.n}
+          ref={alertRef}
+          tabIndex={alertRef ? -1 : undefined}
+          className="px-3 py-2 text-body"
+        >
           {note.message}
         </p>
         {tryAgain}

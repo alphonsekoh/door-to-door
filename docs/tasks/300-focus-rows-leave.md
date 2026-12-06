@@ -43,7 +43,7 @@ no contract, schema or server change.
   Compiler is not enabled at runtime. Refines D-233-3. _Refined by D-301-22 (the spent press)._ _Why:_ one rule whatever the order
   of close and re-read; the row's own hook unmounts with it.
 - **D-300-6 · A modal that closes after its opener left names the sentence as
-  `returnFocus`.** Each target exists only while it says this outcome, and each opener
+  `returnFocus`.** _(Refined by D-317-13: another record's Amend press drops a pending re-send.)_ Each target exists only while it says this outcome, and each opener
   clears it, so Cancel keeps D-90-9. Named by: `ConfirmDialog` (Remove from team, Delete
   team, Leave team, a session household's Remove), `TeamSheet` (create), `EraseSheet`
   (unit and account, and the erasure list's Erase confirm), `FollowUpSheet` (household
@@ -52,7 +52,7 @@ no contract, schema or server change.
   modal's life. Extends D-90-9 and D-119-15's "only Not saved is". _Why:_ the page is inert
   until the modal's cleanup, so focus given in the close's own commit lands nowhere (R-213).
 - **D-300-7 · An opener that leaves without being a row gives focus to the sentence that
-  replaced it.** Leave, Pair up, Erase on a unit or account, Add to follow-up list on the
+  replaced it.** _(Extended by D-317-8: a failed re-sent pick's alert message.)_ Leave, Pair up, Erase on a unit or account, Add to follow-up list on the
   household page, the Saved line's offer, Sign out everywhere. Erase…, Reject and Sign out
   everywhere end on `<body>` until the re-read (their openers are disabled while busy),
   then on the sentence. Applies D-233-6.
@@ -98,7 +98,7 @@ no contract, schema or server change.
   - Sessions: "Removed from this session. It is still on the follow-up list."
   - End lines: "All N are shown.", "No earlier sessions.", "No earlier records.", "No
     earlier visits."
-- **D-300-17 · Keep the screen still (owner, 2026-12-04).** When a row leaves and the press
+- **D-300-17 · Keep the screen still (owner, 2026-12-04).** _(Refined by D-317-14: not when a re-sent read replaced the list.)_ When a row leaves and the press
   noted no button (an iPhone tap focuses nothing), the page holds the content in view by
   the height the row lost, so the next row stays where it was and the sentence sits in the
   tapped row's place. Rows are named `data-left-row="${list}:${id}"` and measured at

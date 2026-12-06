@@ -31,7 +31,15 @@ import {
   undoMarkedDone,
 } from "@/lib/follow-ups/marked-done";
 import { formatDay, formatTime } from "@/lib/history/dates";
-import { AMENDED_GONE, afterAmend, amendTakes, type Amended } from "@/lib/history/amended";
+import {
+  AMENDED_GONE,
+  afterAmend,
+  amendTakes,
+  leftAfterRead,
+  resentWords,
+  type Amended,
+  type ResentAmend,
+} from "@/lib/history/amended";
 import { asHouseholdSummary } from "@/lib/history/history";
 import { useAddressFilters } from "@/lib/hooks/use-address-filters";
 import { useLeftRow } from "@/lib/hooks/use-left-row";
@@ -146,7 +154,11 @@ export function AdminRecords() {
      Its sheet's save lands in the render it was pressed in, so the list it
      patches is read from here. */
   const leftRows = useLeftRow();
-  const { clear: clearLeft } = leftRows;
+  const { clear: clearLeft, leave: leaveRow, giveBack: giveBackRow, failed: failedRead } = leftRows;
+  /* The amendment that sent the first-page read again, for the first answer
+     of that read to say where its record went (D-317-5). */
+  const resent = useRef<ResentAmend | null>(null);
+  const pickAlert = useRef<HTMLParagraphElement>(null);
   const loaded = useRef<Records | null>(null);
   useLayoutEffect(() => {
     loaded.current = state.status === "ready" ? state.data : null;
@@ -165,40 +177,58 @@ export function AdminRecords() {
      (D-304-3). */
   const listRead = useRef<{ filters: RecordFilters; read: Read } | null>(null);
 
-  const load = useCallback(async (current: RecordFilters, read: Read) => {
-    if (read === "poll" && out.current > 0) return;
-    out.current += 1;
-    const mine = ++generation.current;
-    if (read !== "poll") listRead.current = { filters: current, read };
-    try {
-      const session = await apiFetch<ActiveSession>("/sessions/active");
-      const [page, teams] = await Promise.all([
-        apiFetch<HistoryList>(`/history?${toHistoryQuery(current, session.session.id, PAGE_SIZE)}`),
-        teamsOf(session.session.id),
-      ]);
-      if (mine !== generation.current) return;
-      listRead.current = null;
-      setState((previous) =>
-        answered(
-          previous,
-          { session, teams, entries: page.data, total: page.pagination.total },
-          read,
-        ),
-      );
-    } catch (error) {
-      if (mine !== generation.current) return;
-      listRead.current = null;
-      if (error instanceof ApiRequestError && error.status === 404) {
-        setState((previous) => answered(previous, null, read));
-        return;
+  const load = useCallback(
+    async (current: RecordFilters, read: Read) => {
+      if (read === "poll" && out.current > 0) return;
+      out.current += 1;
+      const mine = ++generation.current;
+      if (read !== "poll") listRead.current = { filters: current, read };
+      try {
+        const session = await apiFetch<ActiveSession>("/sessions/active");
+        const [page, teams] = await Promise.all([
+          apiFetch<HistoryList>(
+            `/history?${toHistoryQuery(current, session.session.id, PAGE_SIZE)}`,
+          ),
+          teamsOf(session.session.id),
+        ]);
+        if (mine !== generation.current) return;
+        listRead.current = null;
+        const sent = resent.current;
+        resent.current = null;
+        if (sent !== null) {
+          const row = leftAfterRead(page.data, sent);
+          if (row === null) giveBackRow();
+          else leaveRow({ ...row, replaced: true }, sent.words);
+        }
+        setState((previous) =>
+          answered(
+            previous,
+            { session, teams, entries: page.data, total: page.pagination.total },
+            read,
+          ),
+        );
+      } catch (error) {
+        if (mine !== generation.current) return;
+        listRead.current = null;
+        const sent = resent.current;
+        resent.current = null;
+        if (error instanceof ApiRequestError && error.status === 404) {
+          setState((previous) => answered(previous, null, read));
+          return;
+        }
+        if (sent !== null && read === "pick") {
+          failedRead();
+          giveBackRow(pickAlert, { scroll: false });
+        }
+        setState((previous) =>
+          failed(previous, read, failureLine(error, "Could not load the records.")),
+        );
+      } finally {
+        out.current -= 1;
       }
-      setState((previous) =>
-        failed(previous, read, failureLine(error, "Could not load the records.")),
-      );
-    } finally {
-      out.current -= 1;
-    }
-  }, []);
+    },
+    [leaveRow, giveBackRow, failedRead],
+  );
 
   /* Deliberately forgiving: the picker is a convenience, and losing it must
      not take the records with it. */
@@ -214,6 +244,7 @@ export function AdminRecords() {
     const current = parseFilters(new URLSearchParams(search));
     const initial = setTimeout(() => {
       clearLeft();
+      resent.current = null;
       void load(current, "pick");
       void loadMembers();
     }, 0);
@@ -308,6 +339,12 @@ export function AdminRecords() {
     );
   }
 
+  /* A re-sent read that lands while another record's sheet is open must not
+     name its sentence as that sheet's returnFocus (D-300-6, D-304-4). */
+  function dropOtherResent(visitId: string): void {
+    if (resent.current?.visitId !== visitId) resent.current = null;
+  }
+
   /* The server's answer replaces the record and the identity sent goes onto its
      household's; nothing is re-read, so the order and the place stay. The patch
      is newer than any read out, so none of them may draw the old record back
@@ -316,6 +353,13 @@ export function AdminRecords() {
     const reading = listRead.current;
     if (reading !== null) {
       generation.current += 1;
+      resent.current = {
+        visitId: result.visit.id,
+        householdId: result.visit.householdId,
+        at: from.at,
+        words: resentWords(reading.read),
+        shown: (entry) => matchesSearch(entry, filters.q),
+      };
       void load(reading.filters, reading.read);
       setAmending(null);
       return;
@@ -388,6 +432,7 @@ export function AdminRecords() {
           type="button"
           onClick={() => {
             clearLeft();
+            resent.current = null;
             setRecording(true);
           }}
           className="min-h-11 btn-secondary rounded-lg px-3 text-body font-medium"
@@ -437,6 +482,7 @@ export function AdminRecords() {
             value={q}
             onChange={(event) => {
               clearLeft();
+              resent.current = null;
               setQ(event.target.value);
             }}
             placeholder="Unit, name or contact"
@@ -535,6 +581,7 @@ export function AdminRecords() {
             type="button"
             onClick={() => {
               clearLeft();
+              resent.current = null;
               setQ("");
               chooseFilters(toSearchParams({ ...EMPTY_FILTERS, sort: filters.sort }));
             }}
@@ -545,7 +592,7 @@ export function AdminRecords() {
         ) : null}
       </div>
 
-      <ListNote note={note} onRetry={() => load(filters, "retry")} />
+      <ListNote note={note} onRetry={() => load(filters, "retry")} alertRef={pickAlert} />
       {pickFailed(note) ? null : (
         <>
           {visible.length === 0 ? (
@@ -636,6 +683,7 @@ export function AdminRecords() {
                         onAmend={() => {
                           leftRows.notePress();
                           leftRows.clear();
+                          dropOtherResent(entry.visit.id);
                           setAmending({ entry, at: index });
                         }}
                         onHistory={() => {

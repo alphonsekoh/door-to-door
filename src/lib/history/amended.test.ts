@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 import type { HistoryEntry, Visit } from "@/generated/types.gen";
-import { afterAmend, amendTakes, withAmend } from "@/lib/history/amended";
+import {
+  AMENDED_GONE,
+  AMENDED_NOT_AMONG,
+  afterAmend,
+  amendTakes,
+  leftAfterRead,
+  resentWords,
+  withAmend,
+  type ResentAmend,
+} from "@/lib/history/amended";
 
 function entry(id: string, household: string, over: Partial<HistoryEntry["household"]> = {}) {
   return {
@@ -144,5 +153,73 @@ describe("afterAmend", () => {
     expect(result.gone).toBe(false);
     expect(result.entries[0]?.household.name).toBe("Ann");
     expect(result.total).toBe(250);
+  });
+});
+
+describe("resentWords", () => {
+  it("says a pick's own words, and a reload or retry's the amendment's", () => {
+    expect(resentWords("pick")).toBe(AMENDED_NOT_AMONG);
+    expect(resentWords("reload")).toBe(AMENDED_GONE);
+    expect(resentWords("retry")).toBe(AMENDED_GONE);
+    expect(resentWords("first")).toBe(AMENDED_GONE);
+  });
+});
+
+describe("leftAfterRead", () => {
+  const resent = (over: Partial<ResentAmend> = {}): ResentAmend => ({
+    visitId: "v2",
+    householdId: "h2",
+    at: 3,
+    words: AMENDED_NOT_AMONG,
+    shown: all,
+    ...over,
+  });
+
+  it("is null while the record is drawn", () => {
+    expect(leftAfterRead([entry("v1", "h1"), entry("v2", "h2")], resent())).toBeNull();
+  });
+
+  it("puts a record the answer lacks among the records, at its place", () => {
+    expect(leftAfterRead([entry("v1", "h1")], resent())).toEqual({
+      list: "records",
+      id: "v2",
+      at: 3,
+    });
+  });
+
+  it("counts a record the search hides as gone", () => {
+    const hidden = resent({ shown: (e) => e.visit.id !== "v2" });
+    expect(leftAfterRead([entry("v1", "h1"), entry("v2", "h2")], hidden)).toEqual({
+      list: "records",
+      id: "v2",
+      at: 3,
+    });
+  });
+
+  it("puts it among its household's records while another is drawn", () => {
+    const grouped = resent({ groupAt: 1 });
+    expect(leftAfterRead([entry("v1", "h1"), entry("v5", "h2")], grouped)).toEqual({
+      list: "h2",
+      id: "v2",
+      at: 3,
+    });
+  });
+
+  it("puts it among the households when its household has gone", () => {
+    const grouped = resent({ groupAt: 1 });
+    expect(leftAfterRead([entry("v1", "h1")], grouped)).toEqual({
+      list: "households",
+      id: "h2",
+      at: 1,
+    });
+  });
+
+  it("does not keep the household by a record the search hides", () => {
+    const grouped = resent({ groupAt: 1, shown: (e) => e.visit.id !== "v5" });
+    expect(leftAfterRead([entry("v1", "h1"), entry("v5", "h2")], grouped)).toEqual({
+      list: "households",
+      id: "h2",
+      at: 1,
+    });
   });
 });

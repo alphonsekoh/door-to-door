@@ -9,7 +9,7 @@ import type { LeftRow } from "@/lib/lists/left-row";
 const LEFT_LINE_KEY = "left-line";
 
 const CLEAR = {
-  nav: "scroll-clear-nav",
+  nav: "scroll-clear-sentence",
   chrome: "scroll-clear-chrome",
 };
 
@@ -53,7 +53,7 @@ export function LeftLine({
       ref={place}
       tabIndex={-1}
       role="status"
-      className={`${as === "tr" ? "scroll-clear-list-head scroll-clear-nav-bottom" : CLEAR[clear]} ${(left.tone ?? tone) === "info" ? "notice-info" : "notice-success"}`}
+      className={`${as === "tr" ? "scroll-clear-list-head scroll-clear-sentence-bottom" : CLEAR[clear]} ${(left.tone ?? tone) === "info" ? "notice-info" : "notice-success"}`}
     >
       {left.words}
     </p>

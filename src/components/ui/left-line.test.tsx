@@ -32,7 +32,7 @@ describe("LeftLine", () => {
     expect(line).toHaveTextContent("Marked done.");
     expect(line).toHaveAttribute("tabindex", "-1");
     expect(line.closest("li")).not.toBeNull();
-    expect(line).toHaveClass("scroll-clear-nav", "notice-success");
+    expect(line).toHaveClass("scroll-clear-sentence", "notice-success");
   });
 
   it("asks for focus as it is first drawn, and again for a new sentence", () => {
@@ -76,7 +76,7 @@ describe("LeftLine", () => {
     expect(screen.getByRole("row")).toHaveClass("border-b");
     expect(screen.getByRole("status")).toHaveClass(
       "scroll-clear-list-head",
-      "scroll-clear-nav-bottom",
+      "scroll-clear-sentence-bottom",
     );
     expect(screen.getByRole("row")).toContainElement(screen.getByRole("status"));
   });

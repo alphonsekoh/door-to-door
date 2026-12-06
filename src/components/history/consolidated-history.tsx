@@ -27,7 +27,15 @@ import { apiFetch } from "@/lib/api-client";
 import { answered, failed, type Held, patched, pickFailed, type Read } from "@/lib/lists/held";
 import { failureLine } from "@/lib/failure-line";
 import { historyToCsv } from "@/lib/csv";
-import { AMENDED_GONE, afterAmend, amendTakes, type Amended } from "@/lib/history/amended";
+import {
+  AMENDED_GONE,
+  afterAmend,
+  amendTakes,
+  leftAfterRead,
+  resentWords,
+  type Amended,
+  type ResentAmend,
+} from "@/lib/history/amended";
 import { asHouseholdSummary } from "@/lib/history/history";
 import { useAddressFilters } from "@/lib/hooks/use-address-filters";
 import { useLeftRow } from "@/lib/hooks/use-left-row";
@@ -115,7 +123,11 @@ export function ConsolidatedHistory() {
      (D-304-2). Its sheet's save lands in the render it was pressed in, so the
      list it patches is read from here. */
   const leftRows = useLeftRow();
-  const { clear: clearLeft } = leftRows;
+  const { clear: clearLeft, leave: leaveRow, giveBack: giveBackRow, failed: failedRead } = leftRows;
+  /* The amendment that sent the first-page read again, for the first answer
+     of that read to say where its record went (D-317-5). */
+  const resent = useRef<ResentAmend | null>(null);
+  const pickAlert = useRef<HTMLParagraphElement>(null);
   const loaded = useRef<Records | null>(null);
   useLayoutEffect(() => {
     loaded.current = state.status === "ready" ? state.data : null;
@@ -144,6 +156,15 @@ export function ConsolidatedHistory() {
         );
         if (mine !== generation.current) return;
         listRead.current = null;
+        if (at === 0) {
+          const sent = resent.current;
+          resent.current = null;
+          if (sent !== null) {
+            const row = leftAfterRead(page.data, sent);
+            if (row === null) giveBackRow();
+            else leaveRow({ ...row, replaced: true }, sent.words);
+          }
+        }
         setState((previous) =>
           answered(
             previous,
@@ -160,6 +181,14 @@ export function ConsolidatedHistory() {
       } catch (error) {
         if (mine !== generation.current) return;
         listRead.current = null;
+        if (at === 0) {
+          const sent = resent.current;
+          resent.current = null;
+          if (sent !== null && read === "pick") {
+            failedRead();
+            giveBackRow(pickAlert, { scroll: false });
+          }
+        }
         setState((previous) =>
           failed(previous, read, failureLine(error, "Could not load the records.")),
         );
@@ -171,7 +200,7 @@ export function ConsolidatedHistory() {
         }
       }
     },
-    [giveBackMore],
+    [giveBackMore, leaveRow, giveBackRow, failedRead],
   );
 
   /* The three pickers are a convenience; losing any of them must not take the
@@ -200,6 +229,7 @@ export function ConsolidatedHistory() {
        state synchronously in an effect triggers a cascading render. */
     const timer = setTimeout(() => {
       clearLeft();
+      resent.current = null;
       void load(current, 0, "pick");
       void loadPickers();
     }, 0);
@@ -304,6 +334,12 @@ export function ConsolidatedHistory() {
     }
   }
 
+  /* A re-sent read that lands while another record's sheet is open must not
+     name its sentence as that sheet's returnFocus (D-300-6, D-304-4). */
+  function dropOtherResent(visitId: string): void {
+    if (resent.current?.visitId !== visitId) resent.current = null;
+  }
+
   /* The server's answer replaces the record and the identity sent goes onto its
      household's; nothing is re-read, so the loaded pages stay. The patch is
      newer than any read out, so none of them may draw the old record back
@@ -312,6 +348,14 @@ export function ConsolidatedHistory() {
     const reading = listRead.current;
     if (reading !== null) {
       generation.current += 1;
+      resent.current = {
+        visitId: result.visit.id,
+        householdId: from.entry.household.id,
+        at: from.at,
+        groupAt: from.groupAt,
+        words: resentWords(reading.read),
+        shown: (entry) => matchesHistorySearch(entry, filters.q),
+      };
       void load(reading.filters, 0, reading.read);
       setAmending(null);
       return;
@@ -415,6 +459,7 @@ export function ConsolidatedHistory() {
               value={q}
               onChange={(event) => {
                 clearLeft();
+                resent.current = null;
                 setQ(event.target.value);
               }}
               placeholder="Unit, name or contact"
@@ -603,6 +648,7 @@ export function ConsolidatedHistory() {
                 type="button"
                 onClick={() => {
                   clearLeft();
+                  resent.current = null;
                   setQ("");
                   chooseFilters("");
                 }}
@@ -621,7 +667,7 @@ export function ConsolidatedHistory() {
         </div>
 
         <div className="min-w-0 space-y-4">
-          <ListNote note={note} onRetry={() => load(filters, 0, "retry")} />
+          <ListNote note={note} onRetry={() => load(filters, 0, "retry")} alertRef={pickAlert} />
           {pickFailed(note) ? null : (
             <>
               {groups.length === 0 ? (
@@ -710,6 +756,7 @@ export function ConsolidatedHistory() {
                                     onClick={() => {
                                       leftRows.notePress();
                                       leftRows.clear();
+                                      dropOtherResent(entry.visit.id);
                                       setAmending({ entry, at, groupAt });
                                     }}
                                     className="flex min-h-11 w-full flex-wrap items-center gap-x-3 gap-y-1 press-row py-1 text-left"
