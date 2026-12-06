@@ -36,7 +36,8 @@ reviews and two device checks added (D-301-13 on).
   scroll anchoring; the shell says sign-in failures (#85).
 - **D-301-4 · The reload line.** Above the rows, under the controls: `role="status"`,
   caption, "<the screen's sentence> What is shown may be out of date.", then Try again. It
-  does not scroll and takes no focus. A new node per failure (D-282-9). Home has no Try
+  does not scroll and takes no focus _(except a failed pick's message that an amendment sent
+  again, D-317-8)_. A new node per failure (D-282-9). Home has no Try
   again: Refresh is the retry. Words open to the owner: "What is shown may be out of
   date.", "Loaded.", "Could not load more.", and each screen's lead sentence.
 - **D-301-5 · Try again gives focus back on failure (D-214-2); on success "Loaded." takes
@@ -96,7 +97,7 @@ reviews and two device checks added (D-301-13 on).
   that is overtaken sets nothing and does not end Refresh's wait. Extends D-28-7 and
   D-246-8 to Home. _Why:_ a failed Refresh would show its line under fresh data, or an older
   poll would clear it.
-- **D-301-22 · "Loaded." takes focus over a row sentence drawn by the same read**
+- **D-301-22 · "Loaded." takes focus over a row sentence drawn by the same read** _(refined by D-317-9: not when a retry was sent again by an Amend)_
   _(orchestrator's choice; the owner can override)_. It answers the last press and sits
   where Try again was; the sentence is drawn without focus and, after a tap, without a
   scroll. Once a failed re-read has given its press back (or a tap focused nothing), a
@@ -150,7 +151,7 @@ reviews and two device checks added (D-301-13 on).
   above the view after a row action, so a sighted member sees no message there. Pressing
   the action again is harmless. #300's keep-still does not cover this. Measured with
   anchoring forced off; not on a real iPhone.
-- Home's Refresh shows "Refreshing…" on every poll (older than this; D-233-8).
+- ~~Home's Refresh shows "Refreshing…" on every poll (older than this; D-233-8).~~ Closed by #316.
 - A status line inserted with its text may go unread (D-196-25); not checked with a real
   screen reader.
 - The last round's tweaks (the panel's words, the alert box's nav gap, Home's slow Refresh

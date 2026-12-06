@@ -21,7 +21,7 @@ contract, schema or server change.
   re-read of the loaded window costs a request per 250 rows and races Show more (D-257-5).
 - **D-304-2 · A record its list's filters no longer take leaves, with "Amended. It no
   longer matches these filters." in its place, taking its focus (owner, 2026-12-04, Q1
-  (a)).** Only the fields an amend changes count: interest, religion, and the search over
+  (a)).** _(Extended by D-317-2: a re-sent pick says "Amended. It is not among these records.")_ Only the fields an amend changes count: interest, religion, and the search over
   name and contact. A server filter's drop lowers `total` (D-257-6 offsets); a search's
   does not, as the server still has the record. _Why:_ one rule for every row a change takes
   off a list (D-300-2); the list keeps meaning what its filters say.
@@ -52,7 +52,7 @@ Builder's decisions:
   a page failure keeps `PageFailure`.
 - **D-304-11 · A first-page read in flight at the save is sent again, not patched over.** It
   goes out with its own stored filters (and view) and its own read kind; no patch, no
-  sentence; its failure gets that read's note. Records: every read but a poll (a poll out is
+  sentence _(amended by D-317-1: one if it lands without the record)_; its failure gets that read's note. Records: every read but a poll (a poll out is
   dropped; the next one reads again). All records: offset 0, and Show more stays "Loading…"
   until it lands. Session records: every read. Team records has no first-page filters. _Why:_
   rows patched under another filter's answer would be thrown away, or draw the wrong
@@ -84,15 +84,16 @@ Builder's decisions:
 
 ## How existing decisions are handled
 
-| Decision         | Handling                                                                                | By                |
-| ---------------- | --------------------------------------------------------------------------------------- | ----------------- |
-| D-257-6, D-257-7 | Refined: no reload after an amend; the patch is the newest "read"                       | D-304-1, D-304-3  |
-| D-246-8          | Refined: a first-page read out at an amend is sent again                                | D-304-3, D-304-11 |
-| D-301-5          | Refined: "Loaded." clears on an amend                                                   | D-304-7           |
-| D-301-10         | Team records and a session's records have no amend reload line any more                 | D-304-1, D-304-10 |
-| D-300-14         | Answered: amendments that drop their row leave with a sentence                          | D-304-2           |
-| D-300-2, D-300-6 | Extended: `AmendVisitSheet` on Records, All records and `OwnRecords` names the sentence | D-304-4           |
-| D-90-9           | Refined: the return counts the opener's bottom scroll margin                            | D-304-13          |
+| Decision          | Handling                                                                                | By                |
+| ----------------- | --------------------------------------------------------------------------------------- | ----------------- |
+| D-257-6, D-257-7  | Refined: no reload after an amend; the patch is the newest "read"                       | D-304-1, D-304-3  |
+| D-246-8           | Refined: a first-page read out at an amend is sent again                                | D-304-3, D-304-11 |
+| D-301-5           | Refined: "Loaded." clears on an amend                                                   | D-304-7           |
+| D-301-10          | Team records and a session's records have no amend reload line any more                 | D-304-1, D-304-10 |
+| D-300-14          | Answered: amendments that drop their row leave with a sentence                          | D-304-2           |
+| D-300-2, D-300-6  | Extended: `AmendVisitSheet` on Records, All records and `OwnRecords` names the sentence | D-304-4           |
+| D-90-9            | Refined: the return counts the opener's bottom scroll margin                            | D-304-13          |
+| D-304-11, D-304-2 | Amended and extended: a re-sent read's missing record leaves a sentence; a pick's words | D-317-1, D-317-2  |
 
 ## Evidence
 
@@ -114,8 +115,9 @@ Builder's decisions:
 - On All records, when the interest filter takes a household's newest loaded record, the
   group moves to where its next record falls, and the sentence moves with it.
 - A poll answer set in the same frame as the patch can be lost until the next poll.
-- After a filter change, if the re-sent read no longer has the amended record, it leaves with
-  no sentence and focus falls to `<body>` (filter-driven; dev did the same).
+- ~~After a filter change, if the re-sent read no longer has the amended record, it leaves with
+  no sentence and focus falls to `<body>` (filter-driven; dev did the same).~~ Closed by
+  D-317-1 (#317).
 - Desktop at 1024 with a scrollbar: a moved row's foot is clipped 9px at the bottom edge.
   An opener under the sticky table head stays as before.
 - iPhone All records on interest: the list shrank from 100 to 32 rows and the page moved

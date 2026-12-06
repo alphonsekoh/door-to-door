@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ConsolidatedHistory } from "@/components/history/consolidated-history";
 import type { HistoryEntry, InterestLevel } from "@/generated/types.gen";
 import type * as ApiClientModule from "@/lib/api-client";
-import { at as nth } from "../../../test/at";
+import { at as nth, methodOf } from "../../../test/at";
 import { focusDropped, pressByKey } from "../../../test/focus-dropped";
 import { nextFrame } from "../../../test/next-frame";
 
@@ -1805,5 +1805,357 @@ describe("an amendment (#304)", () => {
     expect(screen.getByText(door("Blk 123, #09-2"))).toBeInTheDocument();
     expect(screen.queryByText(door("Blk 123, #01-5"))).toBeNull();
     expect(screen.getByRole("button", { name: "Show more (1 of 150)" })).toBeEnabled();
+  });
+});
+
+/* An amendment saved while a first-page read is out sends that read again; if
+   its answer does not draw the record, a sentence takes its place and focus
+   (#317). */
+describe("a filter change caught by an amendment (#317)", () => {
+  const GONE = "Amended. It no longer matches these filters.";
+  const NOT_AMONG = "Amended. It is not among these records.";
+  const later = "2026-03-15T11:00:00.000Z";
+  const three = () => [
+    entry("h1", { createdAt: AT }),
+    entry("h1", { createdAt: later }),
+    entry("h2", { unitNumber: "#05-9" }),
+  ];
+  const patches = () => apiFetch.mock.calls.filter((call) => methodOf(call) === "PATCH");
+  const recordIn = (row: HTMLElement) =>
+    within(within(row).getByRole("list")).getAllByRole("button");
+
+  /* Everything answers at once, the amend with the visit as stored; a
+     first-page read `hold` says to hold waits for the test, and `fail` makes
+     the next one fail. `rows` is what the others answer. */
+  function serveHeld(
+    entries: HistoryEntry[],
+    answer: object,
+    hold: (path: string) => boolean,
+    control: { rows: HistoryEntry[]; fail: boolean } = { rows: entries, fail: false },
+  ) {
+    const held: Held[] = [];
+    apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
+      if (path.startsWith("/blocks")) return Promise.resolve(pickers.blocks);
+      if (path.startsWith("/sessions")) return Promise.resolve(pickers.sessions);
+      if (path.startsWith("/users")) return Promise.resolve(pickers.users);
+      if (init?.method === "PATCH") {
+        const found = entries.find((candidate) => candidate.visit.id === path.split("/")[2]);
+        return Promise.resolve({ ...found?.visit, ...answer });
+      }
+      if (control.fail && path.startsWith("/history")) {
+        control.fail = false;
+        return Promise.reject(new TypeError("Failed to fetch"));
+      }
+      if (hold(path)) {
+        return new Promise((resolve, reject) => {
+          held.push({ resolve, reject });
+        });
+      }
+      return Promise.resolve(list(control.rows));
+    });
+    return { held, control };
+  }
+  const hinduPick = (path: string) =>
+    path.startsWith("/history") && path.includes("religion=hindu");
+
+  async function pickReligion(user: ReturnType<typeof userEvent.setup>, picks: Held[]) {
+    await user.selectOptions(screen.getByLabelText("Filter by religion"), "hindu");
+    await waitFor(() => {
+      expect(picks).toHaveLength(1);
+    });
+  }
+
+  /* The sheet saves and closes with the read sent again still out (D-90-9). */
+  async function amendWhileOut(
+    user: ReturnType<typeof userEvent.setup>,
+    button: HTMLElement,
+    level: string,
+    byKey = true,
+  ) {
+    if (byKey) await pressByKey(user, button);
+    else fireEvent.click(button);
+    await user.click(screen.getByRole("radio", { name: level }));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+  }
+
+  async function land(held: Held | undefined, value: unknown) {
+    await act(async () => {
+      held?.resolve(value);
+      await Promise.resolve();
+    });
+  }
+
+  it("replaces a household the pick's answer lacks by the sentence among the households, with focus", async () => {
+    const user = userEvent.setup();
+    const { held: picks } = serveHeld(three(), { interestLevel: "medium" }, hinduPick);
+    render(<ConsolidatedHistory />);
+    await card("Blk 123, #05-9");
+    await pickReligion(user, picks);
+
+    const opener = nth(recordIn(await card("Blk 123, #05-9")), 0);
+    await amendWhileOut(user, opener, "Medium");
+    expect(opener).toHaveFocus();
+    expect(picks).toHaveLength(2);
+
+    await land(
+      picks[1],
+      list([
+        entry("h1"),
+        entry("h3", { unitNumber: "#05-30" }),
+        entry("h4", { unitNumber: "#05-40" }),
+      ]),
+    );
+
+    const line = await screen.findByText(NOT_AMONG);
+    await waitFor(() => {
+      expect(line).toHaveFocus();
+    });
+    expect(line).toHaveAttribute("role", "status");
+    expect(line).toHaveAttribute("tabindex", "-1");
+    expect(line.closest("li")?.previousElementSibling).toBe(await card("Blk 123, #05-123"));
+    expect(line.closest("li")?.nextElementSibling).toBe(await card("Blk 123, #05-30"));
+    expect(screen.queryByText(door("Blk 123, #05-9"))).toBeNull();
+
+    await user.keyboard("{Enter}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(patches()).toHaveLength(1);
+    expect(picks).toHaveLength(2);
+  });
+
+  it("puts the sentence among its household's records while another of them is drawn", async () => {
+    const user = userEvent.setup();
+    const { held: picks } = serveHeld(three(), { interestLevel: "medium" }, hinduPick);
+    render(<ConsolidatedHistory />);
+    await card("Blk 123, #05-123");
+    await pickReligion(user, picks);
+
+    await amendWhileOut(user, nth(recordIn(await card("Blk 123, #05-123")), 0), "Medium");
+    await land(
+      picks[1],
+      list([entry("h1", { createdAt: later }), entry("h2", { unitNumber: "#05-9" })]),
+    );
+
+    const line = await screen.findByText(NOT_AMONG);
+    await waitFor(() => {
+      expect(line).toHaveFocus();
+    });
+    const row = await card("Blk 123, #05-123");
+    expect(line.closest("ol")).toBe(row.querySelector("ol"));
+    expect(recordIn(row)).toHaveLength(1);
+    expect(screen.getByText(door("Blk 123, #05-9"))).toBeInTheDocument();
+  });
+
+  it("keeps a record the answer draws: its button has focus and no sentence is said", async () => {
+    const user = userEvent.setup();
+    const { held: picks } = serveHeld(three(), { interestLevel: "medium" }, hinduPick);
+    render(<ConsolidatedHistory />);
+    await card("Blk 123, #05-9");
+    await pickReligion(user, picks);
+
+    await amendWhileOut(user, nth(recordIn(await card("Blk 123, #05-9")), 0), "Medium");
+    await land(picks[1], list(three()));
+
+    const row = await card("Blk 123, #05-9");
+    await waitFor(() => {
+      expect(nth(recordIn(row), 0)).toHaveFocus();
+    });
+    expect(screen.queryByText(NOT_AMONG)).toBeNull();
+    expect(screen.queryByText(GONE)).toBeNull();
+
+    // Nothing was kept to be said later: a reload that no longer draws it says nothing.
+    await user.click(nth(screen.getAllByRole("button", { name: /History for/ }), 0));
+    await user.click(screen.getByRole("button", { name: "Change something" }));
+    await waitFor(() => {
+      expect(picks).toHaveLength(3);
+    });
+    await land(picks[2], list([entry("h1")]));
+    expect(screen.queryByText(NOT_AMONG)).toBeNull();
+    expect(screen.queryByText(GONE)).toBeNull();
+  });
+
+  it("says the amendment's own words when a retry sent again no longer draws the record, and keeps Loaded. unfocused", async () => {
+    const user = userEvent.setup();
+    let holding = false;
+    const { held: retries, control } = serveHeld(three(), { interestLevel: "medium" }, (path) => {
+      return holding && path.startsWith("/history");
+    });
+    render(<ConsolidatedHistory />);
+    await card("Blk 123, #05-123");
+    await user.click(nth(screen.getAllByRole("button", { name: /History for/ }), 0));
+    control.fail = true;
+    await user.click(screen.getByRole("button", { name: "Change something" }));
+    await user.click(screen.getByRole("button", { name: "Close the panel" }));
+    await screen.findByText(/What is shown may be out of date/);
+
+    holding = true;
+    await pressByKey(user, screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => {
+      expect(retries).toHaveLength(1);
+    });
+    await amendWhileOut(user, nth(recordIn(await card("Blk 123, #05-9")), 0), "Medium");
+    expect(retries).toHaveLength(2);
+
+    await land(retries[1], list([entry("h1"), entry("h1", { createdAt: later })]));
+
+    const line = await screen.findByText(GONE);
+    await waitFor(() => {
+      expect(line).toHaveFocus();
+    });
+    expect(screen.getByText("Loaded.")).not.toHaveFocus();
+    expect(screen.queryByText(NOT_AMONG)).toBeNull();
+  });
+
+  it("gives the alert's message focus when a pick sent again fails", async () => {
+    const user = userEvent.setup();
+    const { held: picks } = serveHeld(three(), { interestLevel: "medium" }, hinduPick);
+    render(<ConsolidatedHistory />);
+    await card("Blk 123, #05-9");
+    await pickReligion(user, picks);
+
+    await amendWhileOut(user, nth(recordIn(await card("Blk 123, #05-9")), 0), "Medium");
+    await act(async () => {
+      picks[1]?.reject(new TypeError("Failed to fetch"));
+      await Promise.resolve();
+    });
+
+    const message = await screen.findByText("Could not load the records.");
+    await waitFor(() => {
+      expect(message).toHaveFocus();
+    });
+    expect(screen.getByRole("alert")).toContainElement(message);
+
+    await user.keyboard("{Enter}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(patches()).toHaveLength(1);
+    expect(picks).toHaveLength(2);
+  });
+
+  it("leaves another record's sheet its button to return to when the first record's read lands under it", async () => {
+    const user = userEvent.setup();
+    const { held: picks } = serveHeld(three(), { interestLevel: "medium" }, (path) =>
+      path.includes("interestLevel=medium"),
+    );
+    render(<ConsolidatedHistory />);
+    await card("Blk 123, #05-9");
+    await user.selectOptions(screen.getByLabelText("Filter by interest level"), "medium");
+    await waitFor(() => {
+      expect(picks).toHaveLength(1);
+    });
+
+    await amendWhileOut(user, nth(recordIn(await card("Blk 123, #05-123")), 0), "Medium");
+    await pressByKey(user, nth(recordIn(await card("Blk 123, #05-9")), 0));
+    await screen.findByRole("dialog");
+
+    // The read the amendment superseded neither draws nor consumes the one sent again.
+    await land(picks[0], list([entry("h3", { unitNumber: "#05-30" })]));
+    expect(screen.queryByText(door("Blk 123, #05-30"))).toBeNull();
+    await land(
+      picks[1],
+      list([entry("h1", { createdAt: later }), entry("h2", { unitNumber: "#05-9" })]),
+    );
+    expect(screen.queryByText(NOT_AMONG)).toBeNull();
+
+    await user.keyboard("{Escape}");
+    const row = await card("Blk 123, #05-9");
+    await waitFor(() => {
+      expect(nth(recordIn(row), 0)).toHaveFocus();
+    });
+
+    await pressByKey(user, nth(recordIn(await card("Blk 123, #05-9")), 0));
+    await user.click(screen.getByRole("radio", { name: "Medium" }));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    const after = await card("Blk 123, #05-9");
+    await waitFor(() => {
+      expect(nth(recordIn(after), 0)).toHaveFocus();
+    });
+    expect(screen.queryByText(NOT_AMONG)).toBeNull();
+  });
+
+  it("says nothing when another filter is chosen while the read is out", async () => {
+    const user = userEvent.setup();
+    const { held: picks } = serveHeld(three(), { interestLevel: "medium" }, hinduPick);
+    render(<ConsolidatedHistory />);
+    await card("Blk 123, #05-9");
+    await pickReligion(user, picks);
+
+    await amendWhileOut(user, nth(recordIn(await card("Blk 123, #05-9")), 0), "Medium");
+    await user.selectOptions(screen.getByLabelText("Filter by interest level"), "low");
+    await waitFor(() => {
+      expect(picks).toHaveLength(3);
+    });
+    await land(picks[2], list([entry("h1"), entry("h3", { unitNumber: "#05-30" })]));
+
+    expect(await card("Blk 123, #05-30")).toBeInTheDocument();
+    expect(screen.queryByText(NOT_AMONG)).toBeNull();
+    expect(screen.queryByText(GONE)).toBeNull();
+  });
+
+  it("says nothing when the search is typed while the read is out", async () => {
+    const user = userEvent.setup();
+    const { held: picks } = serveHeld(three(), { interestLevel: "medium" }, hinduPick);
+    render(<ConsolidatedHistory />);
+    await card("Blk 123, #05-9");
+    await pickReligion(user, picks);
+
+    await amendWhileOut(user, nth(recordIn(await card("Blk 123, #05-9")), 0), "Medium");
+    await user.type(screen.getByRole("searchbox"), "05-3");
+    await land(picks[1], list([entry("h1"), entry("h3", { unitNumber: "#05-30" })]));
+
+    expect(await card("Blk 123, #05-30")).toBeInTheDocument();
+    expect(screen.queryByText(NOT_AMONG)).toBeNull();
+  });
+
+  it("says nothing when Clear filters empties the search while a reload is out", async () => {
+    const user = userEvent.setup();
+    let holding = false;
+    const { held: reloads } = serveHeld(three(), { interestLevel: "medium" }, (path) => {
+      return holding && path.startsWith("/history");
+    });
+    render(<ConsolidatedHistory />);
+    await card("Blk 123, #05-9");
+    await user.type(screen.getByRole("searchbox"), "05");
+    await user.click(nth(screen.getAllByRole("button", { name: /History for/ }), 0));
+    holding = true;
+    await user.click(screen.getByRole("button", { name: "Change something" }));
+    await waitFor(() => {
+      expect(reloads).toHaveLength(1);
+    });
+    await user.click(screen.getByRole("button", { name: "Close the panel" }));
+
+    await amendWhileOut(user, nth(recordIn(await card("Blk 123, #05-9")), 0), "Medium");
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    await land(reloads[1], list([entry("h1"), entry("h3", { unitNumber: "#05-30" })]));
+
+    expect(await card("Blk 123, #05-30")).toBeInTheDocument();
+    expect(screen.queryByText(GONE)).toBeNull();
+  });
+
+  it("draws the sentence and brings it into view after a tap, which focuses nothing", async () => {
+    const user = userEvent.setup();
+    const { held: picks } = serveHeld(three(), { interestLevel: "medium" }, hinduPick);
+    render(<ConsolidatedHistory />);
+    await card("Blk 123, #05-9");
+    await pickReligion(user, picks);
+    // An iPhone tap focuses nothing: the pick's select does not keep it.
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    await amendWhileOut(user, nth(recordIn(await card("Blk 123, #05-9")), 0), "Medium", false);
+    expect(document.body).toHaveFocus();
+
+    const scrolled: Element[] = [];
+    vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (this: Element) {
+      scrolled.push(this);
+    });
+    await land(picks[1], list([entry("h1")]));
+
+    const line = await screen.findByText(NOT_AMONG);
+    expect(document.body).toHaveFocus();
+    expect(scrolled).toContain(line);
+    vi.restoreAllMocks();
   });
 });

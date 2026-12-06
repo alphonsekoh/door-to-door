@@ -58,8 +58,10 @@ its form or is replaced. UI and tests only: no contract, schema or server change
   unchanged.
 - **D-233-8 · Refresh and the paged lists join the hook for success; ~~their failure still
   takes the button away (D-221-2 unchanged)~~ Superseded by D-301-6.** Refresh notes the press and gives focus
-  back in `load()`'s `finally`, so a poll that lands before Refresh's own read also
-  re-enables it and gives focus back (a poll alone noted nothing, so it moves nothing).
+  back in `load()`'s `finally`, ~~so a poll that lands before Refresh's own read also
+  re-enables it and gives focus back~~ (a poll alone noted nothing, so it moves nothing).
+  _Superseded in part by D-316-1/-2:_ that clause was already unreachable under D-301-20
+  and D-301-21; a poll no longer disables Refresh at all.
   Show more keeps focus on its button with no scroll, even when the rows read in push it
   down. _Why:_ the rule; moving the page to the button would skip the rows just read.
 - **D-233-9 · #276's privacy toggle is one slot and on the hook.** "Withdrew agreement"

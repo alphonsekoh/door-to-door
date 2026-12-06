@@ -26,9 +26,15 @@ export type LeftRows = {
   /*
    * Records that the row left. It is drawn once the list no longer has it.
    * The row is the element marked with `leftRowAttr(list, id)`, which is
-   * what the sentence takes the place of.
+   * what the sentence takes the place of. `replaced` says the list was read
+   * again, not patched: the row's old place means nothing in the new rows, so
+   * the sentence keeps nothing still.
    */
-  leave: (row: { list: string; id: string; at: number }, words: string, tone?: "info") => void;
+  leave: (
+    row: { list: string; id: string; at: number; replaced?: true },
+    words: string,
+    tone?: "info",
+  ) => void;
   /* Where it goes among `ids`, and what it says, or null. */
   placed: (list: string, ids: readonly string[]) => Placed | null;
   /* Forgets the sentence: a refusal whose row stayed, or a new press. Not the saved rows. */
@@ -145,12 +151,17 @@ export function useLeftRow(): LeftRows {
   }, [notePressed, anchorAgain]);
 
   const leave = useCallback(
-    (row: { list: string; id: string; at: number }, words: string, tone?: "info") => {
+    (
+      { replaced, ...row }: { list: string; id: string; at: number; replaced?: true },
+      words: string,
+      tone?: "info",
+    ) => {
       const wasPressed = pressed.current;
       pressed.current = false;
       failedRead.current = false;
       gaveBack.current = false;
-      const element = wasPressed ? leftRowElement(row.list, row.id) : null;
+      const element =
+        wasPressed && replaced === undefined ? leftRowElement(row.list, row.id) : null;
       if (element === null) {
         measured.current = null;
       } else {
