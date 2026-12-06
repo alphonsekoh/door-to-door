@@ -167,7 +167,10 @@ describe("RevisitList", () => {
     render(<RevisitList active={ACTIVE} tick={1} isAdmin={false} />);
     expect(await screen.findByText("#05-123")).toBeInTheDocument();
     expect(apiFetch).toHaveBeenCalledWith("/sessions/s1/revisits");
-    expect(noteRevisits).toHaveBeenCalledWith(ACTIVE, data);
+    /* The copy is written from an effect after the list is drawn (D-313-1). */
+    await waitFor(() => {
+      expect(noteRevisits).toHaveBeenCalledWith(ACTIVE, data);
+    });
   });
 
   it("fills the phone's threads from the list it read, and from nothing before it", async () => {
@@ -511,7 +514,9 @@ describe("RevisitList", () => {
     expect(alert).toHaveTextContent("Could not load the follow-up list. Check your signal.");
     fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("No households on the list yet.")).toBeInTheDocument();
-    expect(noteRevisits).toHaveBeenCalledTimes(1);
+    await waitFor(() => {
+      expect(noteRevisits).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("writes the list through the writer the member's load brings, with no second read", async () => {

@@ -7,6 +7,7 @@ import { ApiRequestError } from "@/lib/api-client";
 import type * as ApiClientModule from "@/lib/api-client";
 import { knownSessionKind } from "@/lib/session/known-kind";
 import { focusDropped, pressByKey } from "../../../test/focus-dropped";
+import { nextFrame } from "../../../test/next-frame";
 
 const { apiFetch } = vi.hoisted(() => ({ apiFetch: vi.fn() }));
 vi.mock("@/lib/api-client", async () => {
@@ -73,6 +74,7 @@ const session = (blocks: unknown[], kind = "regular") => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
+  apiFetch.mockReset();
   useRole.mockReturnValue({ userId: "u1", isAdmin: false });
   localStorage.clear();
 });
@@ -199,6 +201,30 @@ describe("refreshing", () => {
     expect(await screen.findByText("Blk 127")).toBeInTheDocument();
   });
 
+  /* jsdom's frames run on setInterval, so only the poll's is caught, not faked. */
+  const catchPoll = () => {
+    const caught = { poll: (): undefined => undefined };
+    const realSetInterval = globalThis.setInterval;
+    vi.spyOn(globalThis, "setInterval").mockImplementation((handler, delay) => {
+      if (delay === 30_000) {
+        caught.poll = () => {
+          handler();
+        };
+      }
+      return realSetInterval(handler, delay);
+    });
+    return caught;
+  };
+  const held = () => {
+    const out = { finish: (_value: unknown): void => undefined };
+    apiFetch.mockReturnValueOnce(
+      new Promise((resolve) => {
+        out.finish = resolve;
+      }),
+    );
+    return out;
+  };
+
   /* Disabled while it reads, Refresh loses focus to the page (#233, D-208-6). */
   it("gives focus back to Refresh once the read is drawn", async () => {
     apiFetch.mockResolvedValueOnce(session([block("123")]));
@@ -223,17 +249,7 @@ describe("refreshing", () => {
   });
 
   it("skips a poll that comes due while Refresh is out, and gives focus back when Refresh lands", async () => {
-    /* jsdom's frames run on setInterval, so only the poll's is caught, not faked. */
-    let poll: () => void = () => undefined;
-    const realSetInterval = globalThis.setInterval;
-    vi.spyOn(globalThis, "setInterval").mockImplementation((handler, delay) => {
-      if (delay === 30_000) {
-        poll = () => {
-          handler();
-        };
-      }
-      return realSetInterval(handler, delay);
-    });
+    const caught = catchPoll();
     apiFetch.mockResolvedValueOnce(session([block("123")]));
     render(<ActiveSessionScreen />);
     await screen.findByText("Blk 123");
@@ -250,7 +266,7 @@ describe("refreshing", () => {
     await focusDropped();
 
     await act(() => {
-      poll();
+      caught.poll();
       return Promise.resolve();
     });
     expect(apiFetch).toHaveBeenCalledTimes(2);
@@ -263,6 +279,105 @@ describe("refreshing", () => {
     await screen.findByText("Blk 127");
     expect(button).toBeEnabled();
     expect(button).toHaveFocus();
+  });
+
+  describe("a poll reads quietly (#316)", () => {
+    it("leaves Refresh enabled, named Refresh and focused while a poll is out and when it lands", async () => {
+      const caught = catchPoll();
+      apiFetch.mockResolvedValueOnce(session([block("123")]));
+      render(<ActiveSessionScreen />);
+      await screen.findByText("Blk 123");
+      const button = screen.getByRole("button", { name: "Refresh" });
+      button.focus();
+      const poll = held();
+
+      await act(() => {
+        caught.poll();
+        return Promise.resolve();
+      });
+      expect(apiFetch).toHaveBeenCalledTimes(2);
+      expect(screen.getByRole("button", { name: "Refresh" })).toBe(button);
+      expect(button).toBeEnabled();
+      expect(button).toHaveFocus();
+      await act(() => nextFrame());
+      expect(button).toHaveFocus();
+
+      await act(() => {
+        poll.finish(session([block("123"), block("127")]));
+        return Promise.resolve();
+      });
+      await screen.findByText("Blk 127");
+      expect(button).toBeEnabled();
+      expect(button).toHaveFocus();
+    });
+
+    it("still reads when Refresh is pressed while a poll is out, and draws Refresh's answer", async () => {
+      const caught = catchPoll();
+      apiFetch.mockResolvedValueOnce(session([block("123")]));
+      render(<ActiveSessionScreen />);
+      await screen.findByText("Blk 123");
+      const poll = held();
+      await act(() => {
+        caught.poll();
+        return Promise.resolve();
+      });
+      const press = held();
+      const user = userEvent.setup();
+      const button = screen.getByRole("button", { name: "Refresh" });
+      await pressByKey(user, button);
+      expect(apiFetch).toHaveBeenCalledTimes(3);
+      expect(screen.getByRole("button", { name: "Refreshing…" })).toBeDisabled();
+      await focusDropped();
+
+      await act(() => {
+        poll.finish(session([block("999")]));
+        return Promise.resolve();
+      });
+      expect(screen.queryByText("Blk 999")).toBeNull();
+      expect(screen.getByRole("button", { name: "Refreshing…" })).toBeDisabled();
+
+      await act(() => {
+        press.finish(session([block("127")]));
+        return Promise.resolve();
+      });
+      await screen.findByText("Blk 127");
+      expect(button).toBeEnabled();
+      expect(button).toHaveFocus();
+    });
+
+    it("says nothing and keeps Refresh as it was when a poll fails", async () => {
+      const caught = catchPoll();
+      apiFetch.mockResolvedValueOnce(session([block("123")]));
+      render(<ActiveSessionScreen />);
+      await screen.findByText("Blk 123");
+      const button = screen.getByRole("button", { name: "Refresh" });
+      button.focus();
+      let fail: (reason: unknown) => void = () => undefined;
+      apiFetch.mockReturnValueOnce(
+        new Promise((_resolve, reject) => {
+          fail = reject;
+        }),
+      );
+
+      await act(() => {
+        caught.poll();
+        return Promise.resolve();
+      });
+      await act(() => nextFrame());
+      expect(button).toBeEnabled();
+      expect(button).toHaveFocus();
+
+      await act(() => {
+        fail(new TypeError("Failed to fetch"));
+        return Promise.resolve();
+      });
+      await act(() => nextFrame());
+      expect(apiFetch).toHaveBeenCalledTimes(2);
+      expect(screen.queryByRole("status")).toBeNull();
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(button).toBeEnabled();
+      expect(button).toHaveFocus();
+    });
   });
 
   it("polls without the member touching anything", async () => {

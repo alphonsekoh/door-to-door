@@ -150,7 +150,7 @@ reviews and two device checks added (D-301-13 on).
   above the view after a row action, so a sighted member sees no message there. Pressing
   the action again is harmless. #300's keep-still does not cover this. Measured with
   anchoring forced off; not on a real iPhone.
-- Home's Refresh shows "Refreshing…" on every poll (older than this; D-233-8).
+- ~~Home's Refresh shows "Refreshing…" on every poll (older than this; D-233-8).~~ Closed by #316.
 - A status line inserted with its text may go unread (D-196-25); not checked with a real
   screen reader.
 - The last round's tweaks (the panel's words, the alert box's nav gap, Home's slow Refresh
