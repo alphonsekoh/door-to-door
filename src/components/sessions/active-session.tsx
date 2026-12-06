@@ -32,10 +32,11 @@ export function ActiveSessionScreen() {
   const [tick, setTick] = useState(0);
 
   const { noteOuting } = useLocalCopyWriter();
-  /* Refresh is disabled while it reads. Any read that lands re-enables it
-     and gives focus back using the press Refresh noted; with none noted
-     (a poll alone) the give-back moves nothing. A failed Refresh keeps the
-     button, its line says so (D-301-6). */
+  /* Only a press on Refresh disables it; a poll reads quietly, so a focused
+     Refresh keeps focus (#316). The newest read to land re-enables it and
+     gives focus back using the press noted; a Refresh pressed while a poll
+     is out becomes the newest and the poll's answer is dropped. A failed
+     Refresh keeps the button, its line says so (D-301-6). */
   const { notePress, giveBack } = usePressFocus();
   /* A slow read must not land over a newer one: a failed Refresh would show its
      line under fresh data, or an older poll would clear it. */
@@ -49,7 +50,7 @@ export function ActiveSessionScreen() {
       if (read === "poll" && out.current > 0) return;
       out.current += 1;
       const mine = ++generation.current;
-      if (read !== "first") setRefreshing(true);
+      if (read === "reload") setRefreshing(true);
       try {
         const data = await apiFetch<ActiveSession>("/sessions/active");
         if (mine !== generation.current) return;
