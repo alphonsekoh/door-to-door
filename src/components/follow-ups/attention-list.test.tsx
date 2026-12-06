@@ -1644,6 +1644,27 @@ describe("a saved Add to list whose re-read fails (#315)", () => {
     expect(screen.getByText("Added to the follow-up list.")).toBeInTheDocument();
   });
 
+  it("goes with a whole read that keeps the row", async () => {
+    const user = userEvent.setup();
+    const rereads = serveAdds();
+    render(<AttentionList />);
+    await addAt(user, 1);
+    await waitFor(() => {
+      expect(rereads).toHaveLength(1);
+    });
+    await rereads[0]?.refuse(new TypeError("offline"));
+    await screen.findByText(SAID);
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => {
+      expect(rereads).toHaveLength(2);
+    });
+    await rereads[1]?.answer(page(three));
+    await screen.findByText("Loaded.");
+    expect(screen.queryByText(SAID)).toBeNull();
+    expect(doors()).toEqual(["#05-12", "#05-13", "#06-01"]);
+  });
+
   it("says nothing when the save itself failed", async () => {
     const user = userEvent.setup();
     serveAdds(false);

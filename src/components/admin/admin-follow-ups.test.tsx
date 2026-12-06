@@ -1001,7 +1001,7 @@ describe("a saved change whose re-read fails (#315)", () => {
 
   /* The change saves when the test says; every read of a list after it fails, until `heal`. */
   function server(notes: FollowUp[]) {
-    const control = { saved: false, heal: false, release: (): void => undefined };
+    const control = { saved: false, heal: false, keep: false, release: (): void => undefined };
     apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
       if (init?.method !== undefined) {
         return new Promise((resolve) => {
@@ -1015,7 +1015,7 @@ describe("a saved change whose re-read fails (#315)", () => {
       if (path.endsWith("limit=1")) return Promise.resolve(page([], notes.length));
       return control.saved && !control.heal
         ? Promise.reject(new TypeError("offline"))
-        : Promise.resolve(page(control.heal ? [] : notes));
+        : Promise.resolve(page(control.heal && !control.keep ? [] : notes));
     });
     return control;
   }
@@ -1078,6 +1078,21 @@ describe("a saved change whose re-read fails (#315)", () => {
     expect(await screen.findByText("Loaded.")).toBeInTheDocument();
     expect(screen.queryByText(OUT)).toBeNull();
     expect(screen.getByText("Marked done.")).toBeInTheDocument();
+  });
+
+  it("goes with a whole read that keeps the row", async () => {
+    const control = server([listed("1")]);
+    render(<AdminFollowUps />);
+    fireEvent.click(await screen.findByRole("button", { name: "Mark done" }));
+    await land(control);
+    await screen.findByText(OUT);
+
+    control.heal = true;
+    control.keep = true;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Loaded.")).toBeInTheDocument();
+    expect(screen.queryByText(OUT)).toBeNull();
+    expect(screen.getByText("Note 1")).toBeInTheDocument();
   });
 
   describe("on the grouped list", () => {

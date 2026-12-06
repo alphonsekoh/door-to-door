@@ -1157,6 +1157,7 @@ describe("a saved Remove whose re-read fails (#315)", () => {
     const control = {
       saved: false,
       heal: false,
+      keep: false,
       release: (): void => undefined,
       fail: (): void => undefined,
     };
@@ -1169,7 +1170,10 @@ describe("a saved Remove whose re-read fails (#315)", () => {
               };
             })
           : Promise.resolve({
-              data: control.heal ? PICKS.filter((one) => one.household.id !== gone) : PICKS,
+              data:
+                control.heal && !control.keep
+                  ? PICKS.filter((one) => one.household.id !== gone)
+                  : PICKS,
             }),
       remove: () =>
         new Promise((resolve) => {
@@ -1292,6 +1296,21 @@ describe("a saved Remove whose re-read fails (#315)", () => {
       screen.getByText("Removed from this session. It is still on the follow-up list."),
     ).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /#h2/ })).toBeNull();
+  });
+
+  it("goes with a whole read that keeps the row, as a tick's does", async () => {
+    const user = userEvent.setup();
+    const control = serveRemove("h2");
+    mount();
+    await removeIt(user, control, "123 · #h2");
+    await screen.findByText(SAID);
+
+    control.heal = true;
+    control.keep = true;
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await screen.findByText("Loaded.");
+    expect(screen.queryByText(SAID)).toBeNull();
+    expect(screen.getByRole("link", { name: /#h2/ })).toBeInTheDocument();
   });
 
   it("says nothing for a Remove that was refused", async () => {
