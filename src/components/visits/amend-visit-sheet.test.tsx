@@ -6,6 +6,7 @@ import { ApiRequestError } from "@/lib/api-client";
 import type * as ApiClientModule from "@/lib/api-client";
 import type { HouseholdSummary, InterestLevel } from "@/generated/types.gen";
 import { focusDropped } from "../../../test/focus-dropped";
+import { clearFocusCalls, focusCallsOn } from "../../../test/inert-focus";
 
 const { apiFetch } = vi.hoisted(() => ({ apiFetch: vi.fn() }));
 vi.mock("@/lib/api-client", async () => {
@@ -390,11 +391,11 @@ describe("AmendVisitSheet", () => {
     onTestFinished(() => {
       scrolled.mockRestore();
     });
-    const focused = vi.spyOn(button, "focus");
+    clearFocusCalls();
     refuse(new TypeError("Failed to fetch"));
     const alert = await screen.findByRole("alert");
     expect(button).toHaveFocus();
-    expect(focused).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
+    expect(focusCallsOn(button)).toEqual([{ preventScroll: true }]);
     // Only the failure is scrolled to, never the bar, and focus was back first.
     expect(scrolled.mock.contexts).toEqual([alert]);
     expect(focusAtScroll).toEqual([button]);

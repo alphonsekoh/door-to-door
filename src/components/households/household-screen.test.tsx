@@ -510,6 +510,10 @@ describe("the page's notice takes focus as the sheet closes (#300)", () => {
     render(<HouseholdScreen householdId="h1" />);
     await sendFrom("Add to follow-up list", "What should the next visit do?", "Add to list");
     await screen.findByText("Added to the follow-up list.");
+    // The page is inert until the sheet has left; a browser takes no focus before.
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
 
     const [header] = screen.getAllByRole("button", { name: "Add to follow-up list" });
     if (header === undefined) throw new Error("expected the header action");

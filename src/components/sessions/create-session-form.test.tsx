@@ -6,6 +6,7 @@ import type { FollowUp } from "@/generated/types.gen";
 import { ApiRequestError } from "@/lib/api-client";
 import type * as ApiClientModule from "@/lib/api-client";
 import { focusDropped, pressByKey } from "../../../test/focus-dropped";
+import { clearFocusCalls, focusCallsOn } from "../../../test/inert-focus";
 import { listedPage } from "../../../test/listed-page";
 import { landWhileTyping } from "../../../test/land-while-typing";
 
@@ -538,13 +539,13 @@ describe("creating a follow-up session", () => {
     // Typing took focus to the name; the page is where it falls once that is let go.
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
 
-    const focusing = vi.spyOn(button, "focus");
+    clearFocusCalls();
     reread(page(LIST.filter((note) => note.householdId !== "h2")));
     await waitFor(() => {
       expect(button).toBeEnabled();
     });
     expect(button).toHaveFocus();
-    expect(focusing).toHaveBeenCalledTimes(1);
+    expect(focusCallsOn(button)).toHaveLength(1);
     expect(alert).not.toHaveFocus();
     expect(picker().getByRole("status")).toHaveTextContent("2 of 2 households ticked");
     /* The households came back above Create draft, so its failure is

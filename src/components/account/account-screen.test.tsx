@@ -1,13 +1,12 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AccountScreen } from "@/components/account/account-screen";
 import type { User } from "@/generated/types.gen";
 import { accountStore } from "@/lib/session/account-state";
 import type * as ApiClientModule from "@/lib/api-client";
 import type * as SignOutModule from "@/lib/session/sign-out";
 import { focusDropped, pressByKey } from "../../../test/focus-dropped";
-import { ignoreFocusWhileInert } from "../../../test/inert-focus";
 
 const { apiFetch, update, signOut, hasUnsynced, signOutAndForget, role, sync } = vi.hoisted(() => ({
   apiFetch: vi.fn(),
@@ -461,10 +460,6 @@ describe("AccountScreen: signing out", () => {
     });
 
     it("ends on Sign out after Sign out anyway too, once its dialog has gone", async () => {
-      const inert = ignoreFocusWhileInert();
-      onTestFinished(() => {
-        inert.mockRestore();
-      });
       hasUnsynced.mockResolvedValue(true);
       const refuse = held();
       const user = userEvent.setup();
