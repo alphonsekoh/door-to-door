@@ -86,7 +86,8 @@ and 862ec8a.
   Each place in scope has a D-208-6 test; no E2E is added. The tests for admin Teams'
   Remove and Delete team, the follow-up session's Remove and the Team card's Leave check
   only where focus ends, and pass without the hook, as D-90-9 gives focus back (D-214-7
-  found the same for End and Deactivate). The device pass covers them. _Why:_ D-37-6,
+  found the same for End and Deactivate). The device pass covers them. _Refined by D-318-4:_ they now fail if `useModal`'s
+  return to the opener breaks; the give-back is still untested there. _Why:_ D-37-6,
   D-214-7.
 - **D-221-15 · Create draft gives focus back once the list is read again (owner).** _Kept by D-283-18:_ after a 409 the planner keeps the button disabled during the re-read and focus on the page. A
   `not_on_follow_up_list` refusal reads the list again and keeps Create draft disabled

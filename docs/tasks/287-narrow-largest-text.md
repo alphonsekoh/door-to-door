@@ -18,7 +18,7 @@ block in the offline shell announced nothing to a screen reader.
   with no ring. The focus is a passive effect keyed on the open block, so it runs after
   `useModal`'s clean-up lifts `inert` (Leave from the confirm lands on the heading). The
   scroll stays in the layout effect (D-278-13). Online is unchanged: Next's route
-  announcer reads the title. Follows D-90-2 and D-196-24. _Why:_ the title stays
+  announcer reads the title. _Test refined by D-318-6:_ the outcome under the shared inert spy. Follows D-90-2 and D-196-24. _Why:_ the title stays
   "Offline", so nothing else tells a screen reader the screen changed. Relies on React
   running passive clean-ups before mounts, and `AnimatePresence` marking the exit during
   render. _Not taken:_ a polite live region (a second thing to keep in step with the

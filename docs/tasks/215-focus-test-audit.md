@@ -84,8 +84,8 @@ member-list, session-action-button, session-detail, offline-shell, use-press-foc
 
 - The three confirm-path tests (Sign out anyway, End, Deactivate) fail only if both
   `useModal`'s `trigger.focus` and `usePressFocus`'s focus are broken (D-214-7, D-221-14).
-  A possible follow-up: a focus spy that ignores calls inside `[inert]`, as
-  `offline-shell.test.tsx` does.
+  _Answered by D-318-1:_ a shared focus spy ignores calls inside `[inert]`; those tests now
+  fail if `useModal`'s return breaks (D-318-4).
 
 ## Relies on
 
