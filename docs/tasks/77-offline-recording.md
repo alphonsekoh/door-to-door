@@ -34,7 +34,8 @@ Owner decisions are marked **(owner)**.
 - **D-77-4 · Filled from the outing and block screens on success.** A `404` outing
   empties the blocks, another outing resets them, and a block no longer on the outing is
   dropped. A block screen notes the outing too, so a block opened from a link is kept.
-  Other errors write nothing. _Why:_ "blocks opened tonight" means this outing's, and the
+  Other errors write nothing. _Noted by D-313-1:_ "on success" means when the answer lands or
+  when the writer goes live, whichever is later. _Why:_ "blocks opened tonight" means this outing's, and the
   shell must not offer a block `/visits/sync` would refuse. ~~_Refined by D-117-48:_ with a
   follow-up session's list saved, the shell offers the list's blocks only.~~ _Superseded by
   D-278-1:_ a follow-up session's shell offers every block the session has.

@@ -19,9 +19,12 @@ vi.mock("@/lib/hooks/use-online", () => ({ useOnline }));
 const { useRole } = vi.hoisted(() => ({ useRole: vi.fn() }));
 vi.mock("@/lib/hooks/use-role", () => ({ useRole }));
 
-const { noteRevisits } = vi.hoisted(() => ({ noteRevisits: vi.fn() }));
+const { noteRevisits, writer } = vi.hoisted(() => {
+  const note = vi.fn();
+  return { noteRevisits: note, writer: { current: note } };
+});
 vi.mock("@/components/sync/local-copy-writer", () => ({
-  useLocalCopyWriter: () => ({ noteRevisits }),
+  useLocalCopyWriter: () => ({ noteRevisits: writer.current }),
 }));
 
 const { useThreadCache } = vi.hoisted(() => ({ useThreadCache: vi.fn() }));
@@ -149,6 +152,7 @@ beforeEach(() => {
   useThreadCache.mockReturnValue({ threads: [], noteRead: vi.fn() });
   useOnline.mockReturnValue(true);
   useRole.mockReturnValue({ userId: "u1", isAdmin: false });
+  writer.current = noteRevisits;
 });
 
 /* The session picked the household the day before it started, and its note
@@ -508,6 +512,39 @@ describe("RevisitList", () => {
     fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("No households on the list yet.")).toBeInTheDocument();
     expect(noteRevisits).toHaveBeenCalledTimes(1);
+  });
+
+  it("writes the list through the writer the member's load brings, with no second read", async () => {
+    /* The writer writes nothing until the session has named the member, and
+       it changes then, while the first read may still be out (#313). */
+    let late: (value: unknown) => void = () => undefined;
+    apiFetch.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          late = resolve;
+        }),
+    );
+    const { rerender } = render(<RevisitList active={ACTIVE} tick={1} isAdmin={false} />);
+    await waitFor(() => {
+      expect(apiFetch).toHaveBeenCalledTimes(1);
+    });
+    const named = vi.fn();
+    writer.current = named;
+    rerender(<RevisitList active={ACTIVE} tick={1} isAdmin={false} />);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const data = [entry("#05-123")];
+    late(list(data));
+    expect(await screen.findByText("#05-123")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(named).toHaveBeenCalledWith(ACTIVE, data);
+    });
+    expect(apiFetch).toHaveBeenCalledTimes(1);
+
+    const later = vi.fn();
+    writer.current = later;
+    rerender(<RevisitList active={ACTIVE} tick={1} isAdmin={false} />);
+    expect(later).toHaveBeenCalledWith(ACTIVE, data);
+    expect(apiFetch).toHaveBeenCalledTimes(1);
   });
 
   it("re-reads with each tick, but not while a read is out", async () => {

@@ -17,13 +17,12 @@ vi.mock("@/lib/api-client", async () => {
   return { ...actual, apiFetch };
 });
 
-const { noteOuting, noteBlock, noteRevisits } = vi.hoisted(() => ({
-  noteOuting: vi.fn(),
-  noteBlock: vi.fn(),
-  noteRevisits: vi.fn(),
-}));
+const { noteOuting, noteBlock, noteRevisits, writer } = vi.hoisted(() => {
+  const hoisted = { noteOuting: vi.fn(), noteBlock: vi.fn(), noteRevisits: vi.fn() };
+  return { ...hoisted, writer: { current: hoisted } };
+});
 vi.mock("@/components/sync/local-copy-writer", () => ({
-  useLocalCopyWriter: () => ({ noteOuting, noteBlock, noteRevisits }),
+  useLocalCopyWriter: () => writer.current,
 }));
 
 const { useRole } = vi.hoisted(() => ({ useRole: vi.fn() }));
@@ -133,6 +132,7 @@ async function openUnit(unitNumber: string): Promise<void> {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  writer.current = { noteOuting, noteBlock, noteRevisits };
   useSyncQueue.mockReturnValue(NO_QUEUE);
   useThreadCache.mockReturnValue({ threads: [], noteRead });
   useRole.mockReturnValue({
@@ -1568,6 +1568,78 @@ describe("in a follow-up session", () => {
       expect(screen.getByLabelText("Unit number")).toHaveAccessibleDescription(
         "Not on this session's list. You can still record it.",
       );
+      expect(chipNames()).toEqual(["#05-123"]);
+    });
+
+    /* The writer is a no-op until the member is known, then a new one: the
+       list must reach it without a second read, which weak signal can fail. */
+    it("writes the list through the writer that replaces the old one while the first read is out", async () => {
+      let land: (value: unknown) => void = () => undefined;
+      serveLists(
+        () =>
+          new Promise((resolve) => {
+            land = resolve;
+          }),
+        () => Promise.reject(new TypeError("offline")),
+      );
+      const view = render(<BlockScreen blockId="b1" />);
+      await waitFor(() => {
+        expect(reads()).toHaveLength(1);
+      });
+
+      const later = vi.fn();
+      writer.current = { noteOuting, noteBlock, noteRevisits: later };
+      view.rerender(<BlockScreen blockId="b1" />);
+      land(revisits);
+
+      await waitFor(() => {
+        expect(later).toHaveBeenCalledWith(followUp, revisits.data);
+      });
+      expect(chipNames()).toEqual(["#05-123"]);
+      expect(reads()).toHaveLength(1);
+    });
+
+    it("hands the list it already read to a writer that arrives after it", async () => {
+      serveLists(
+        () => Promise.resolve(revisits),
+        () => Promise.reject(new TypeError("offline")),
+      );
+      const view = render(<BlockScreen blockId="b1" />);
+      await waitFor(() => {
+        expect(noteRevisits).toHaveBeenCalledWith(followUp, revisits.data);
+      });
+
+      const later = vi.fn();
+      writer.current = { noteOuting, noteBlock, noteRevisits: later };
+      view.rerender(<BlockScreen blockId="b1" />);
+
+      await waitFor(() => {
+        expect(later).toHaveBeenCalledWith(followUp, revisits.data);
+      });
+      expect(reads()).toHaveLength(1);
+    });
+
+    it("writes nothing when a later read fails", async () => {
+      serveLists(
+        () => Promise.resolve(revisits),
+        () => Promise.reject(new TypeError("offline")),
+      );
+      render(<BlockScreen blockId="b1" />);
+      await waitFor(() => {
+        expect(chipNames()).toEqual(["#05-123"]);
+      });
+      noteRevisits.mockClear();
+
+      act(() => {
+        window.dispatchEvent(new Event("focus"));
+      });
+      await waitFor(() => {
+        expect(reads()).toHaveLength(2);
+      });
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(noteRevisits).not.toHaveBeenCalled();
       expect(chipNames()).toEqual(["#05-123"]);
     });
 
