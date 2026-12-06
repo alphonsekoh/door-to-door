@@ -1,0 +1,151 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  clearanceOf,
+  holdShift,
+  measureSlot,
+  scrollOf,
+  scrolledBy,
+  scrollerOf,
+} from "@/lib/hold-still";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  document.body.replaceChildren();
+  Object.defineProperty(window, "scrollY", { value: 0, configurable: true, writable: true });
+});
+
+/* A box at a viewport position; jsdom lays nothing out. */
+function box(element: Element, top: number, bottom: number) {
+  vi.spyOn(element, "getBoundingClientRect").mockReturnValue({
+    top,
+    bottom,
+    height: bottom - top,
+  } as DOMRect);
+}
+
+function part(root: HTMLElement, selector: string): HTMLElement {
+  const found = root.querySelector<HTMLElement>(selector);
+  if (found === null) throw new Error(`no ${selector}`);
+  return found;
+}
+
+function mount(html: string): HTMLElement {
+  const root = document.createElement("div");
+  root.innerHTML = html;
+  document.body.append(root);
+  return root;
+}
+
+describe("the scroller", () => {
+  it("is the panel's body inside one, the page anywhere else", () => {
+    const root = mount('<div data-sheet-body=""><p id="in"></p></div><p id="out"></p>');
+    const body = root.querySelector<HTMLElement>("[data-sheet-body]");
+    expect(scrollerOf(part(root, "#in"))).toBe(body);
+    expect(scrollerOf(part(root, "#out"))).toBeNull();
+  });
+
+  it("scrolls as far as the page or the body has", () => {
+    Object.defineProperty(window, "scrollY", { value: 40, configurable: true, writable: true });
+    expect(scrollOf(null)).toBe(40);
+    const body = document.createElement("div");
+    body.scrollTop = 25;
+    expect(scrollOf(body)).toBe(25);
+  });
+
+  it("adds a viewport position up to a content one", () => {
+    Object.defineProperty(window, "scrollY", { value: 40, configurable: true, writable: true });
+    expect(scrolledBy(null)).toBe(40);
+    const body = document.createElement("div");
+    body.scrollTop = 25;
+    box(body, 60, 600);
+    expect(scrolledBy(body)).toBe(-35);
+  });
+});
+
+describe("measureSlot", () => {
+  it("reaches from its top to the next element's top, margins and all", () => {
+    const root = mount('<div id="slot"></div><p id="next"></p>');
+    box(part(root, "#slot"), 100, 140);
+    box(part(root, "#next"), 156, 200);
+    expect(measureSlot(part(root, "#slot"))).toEqual({
+      top: 100,
+      extent: 56,
+    });
+  });
+
+  it("reaches its own height when nothing follows", () => {
+    const root = mount('<div id="slot"></div>');
+    box(part(root, "#slot"), 100, 140);
+    expect(measureSlot(part(root, "#slot"))).toEqual({
+      top: 100,
+      extent: 40,
+    });
+  });
+
+  it("is nothing where it is hidden with nothing after it", () => {
+    const root = mount('<div id="slot" hidden></div>');
+    expect(measureSlot(part(root, "#slot"))).toEqual({ top: 0, extent: 0 });
+  });
+
+  it("is nothing where it is hidden, and starts where what follows it does", () => {
+    const root = mount('<div id="slot" hidden></div><p id="next"></p>');
+    box(part(root, "#slot"), 0, 0);
+    box(part(root, "#next"), 120, 200);
+    expect(measureSlot(part(root, "#slot"))).toEqual({
+      top: 120,
+      extent: 0,
+    });
+  });
+
+  it("measures against the next element that is drawn, past another hidden slot", () => {
+    const root = mount('<div id="slot"></div><div id="gap" hidden></div><p id="next"></p>');
+    box(part(root, "#slot"), 100, 140);
+    box(part(root, "#gap"), 0, 0);
+    box(part(root, "#next"), 150, 200);
+    expect(measureSlot(part(root, "#slot")).extent).toBe(50);
+  });
+});
+
+describe("clearanceOf", () => {
+  it("is what the page's slot must clear at the top: its scroll margin", () => {
+    const slot = document.createElement("div");
+    vi.spyOn(window, "getComputedStyle").mockReturnValue({
+      scrollMarginTop: "56px",
+    } as CSSStyleDeclaration);
+    expect(clearanceOf(slot, null)).toBe(56);
+  });
+
+  it("is 0 where the browser says nothing, and in a sheet's body", () => {
+    const slot = document.createElement("div");
+    expect(clearanceOf(slot, null)).toBe(0);
+    vi.spyOn(window, "getComputedStyle").mockReturnValue({
+      scrollMarginTop: "56px",
+    } as CSSStyleDeclaration);
+    expect(clearanceOf(slot, document.createElement("div"))).toBe(0);
+  });
+});
+
+describe("holdShift", () => {
+  const above = { slotTop: 100, scroll: 400, clearance: 56 };
+
+  it("is the line's own change when it began above what can be seen", () => {
+    expect(holdShift({ ...above, before: 0, after: 60 })).toBe(60);
+    expect(holdShift({ ...above, before: 60, after: 0 })).toBe(-60);
+    expect(holdShift({ ...above, before: 40, after: 100 })).toBe(60);
+  });
+
+  it("is nothing for a line in view", () => {
+    expect(holdShift({ slotTop: 500, scroll: 400, clearance: 56, before: 0, after: 60 })).toBe(0);
+  });
+
+  it("holds a line that begins just under the clearance as in view, and just over as above it", () => {
+    expect(holdShift({ slotTop: 456, scroll: 400, clearance: 56, before: 0, after: 60 })).toBe(0);
+    expect(holdShift({ slotTop: 455, scroll: 400, clearance: 56, before: 0, after: 60 })).toBe(60);
+  });
+
+  it("ignores a change of half a pixel or less", () => {
+    expect(holdShift({ ...above, before: 10, after: 10.5 })).toBe(0);
+    expect(holdShift({ ...above, before: 10, after: 10.6 })).toBeCloseTo(0.6);
+  });
+});

@@ -1487,3 +1487,174 @@ describe("the door in the table (#283)", () => {
     expect(searchBox()).toHaveFocus();
   });
 });
+
+/* An Add to list that saved, then a re-read that failed: the row says so (D-315-5). */
+describe("a saved Add to list whose re-read fails (#315)", () => {
+  let scrolls: MockInstance<Element["scrollIntoView"]>;
+  let boxes: MockInstance<Element["getBoundingClientRect"]>;
+
+  const three = [row("#05-12"), row("#05-13"), row("#06-01")];
+  const SAID = "Added to the follow-up list. What is shown may be out of date.";
+
+  beforeEach(() => {
+    scrolls = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => undefined);
+    // jsdom lays nothing out: every box is on screen.
+    boxes = vi
+      .spyOn(Element.prototype, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(0, 100, 100, 40));
+  });
+
+  afterEach(() => {
+    scrolls.mockRestore();
+    boxes.mockRestore();
+  });
+
+  /* Each add saves at once; every read after the first is held for the test. */
+  function serveAdds(saves = true) {
+    const rereads: ReturnType<typeof held>[] = [];
+    let added = 0;
+    apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
+      if (init?.method === "POST") {
+        if (!saves) return Promise.reject(new TypeError("offline"));
+        added += 1;
+        return Promise.resolve({});
+      }
+      if (path === "/blocks?limit=100") return Promise.resolve(BLOCKS);
+      if (path.startsWith("/sessions?")) return Promise.resolve({ data: [] });
+      if (added === 0) return Promise.resolve(page(three));
+      const reread = held();
+      rereads.push(reread);
+      return reread.promise;
+    });
+    return rereads;
+  }
+
+  async function addAt(user: ReturnType<typeof userEvent.setup>, index: number, byKey = true) {
+    const adds = await screen.findAllByRole("button", { name: "Add to list" });
+    const opener = at(adds, index);
+    if (byKey) await pressByKey(user, opener);
+    else fireEvent.click(opener);
+    const sheet = within(screen.getByRole("dialog"));
+    await user.type(sheet.getByLabelText("What should the next visit do?"), "Bring the booklet");
+    const add = sheet.getByRole("button", { name: "Add to list" });
+    await waitFor(() => {
+      expect(add).toBeEnabled();
+    });
+    await user.click(add);
+    return opener;
+  }
+
+  it("says it in the cell just above the button, a plain line, its width contained in a table", async () => {
+    const user = userEvent.setup();
+    const rereads = serveAdds();
+    render(<AttentionList />);
+    const opener = await addAt(user, 1);
+    await waitFor(() => {
+      expect(opener).toHaveFocus();
+    });
+    await waitFor(() => {
+      expect(rereads).toHaveLength(1);
+    });
+    await rereads[0]?.refuse(new TypeError("offline"));
+
+    const line = await screen.findByText(SAID);
+    expect(line).not.toHaveAttribute("role");
+    expect(line).not.toHaveAttribute("tabindex");
+    expect(line.querySelector("button, a, input")).toBeNull();
+    const cell = line.closest("td");
+    expect(cell).toContainElement(opener);
+    expect(line.compareDocumentPosition(opener) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(line.parentElement).toHaveClass("list-table:[contain:inline-size]");
+    // The row, and its button, stay as read, and the list says it too.
+    expect(doors()).toEqual(["#05-12", "#05-13", "#06-01"]);
+    expect(opener).toHaveFocus();
+    expect(screen.getByRole("status")).toHaveTextContent("What is shown may be out of date.");
+  });
+
+  it("is brought into view, with its button, while the member is at it after a tap", async () => {
+    const user = userEvent.setup();
+    const rereads = serveAdds();
+    render(<AttentionList />);
+    const opener = await addAt(user, 0, false);
+    await waitFor(() => {
+      expect(rereads).toHaveLength(1);
+    });
+    await rereads[0]?.refuse(new TypeError("offline"));
+
+    const line = await screen.findByText(SAID);
+    expect(scrolls.mock.contexts).toContain(line);
+    expect(scrolls.mock.contexts).toContain(opener);
+  });
+
+  it("is not brought into view once focus has moved on", async () => {
+    const user = userEvent.setup();
+    const rereads = serveAdds();
+    render(<AttentionList />);
+    await addAt(user, 0, false);
+    await waitFor(() => {
+      expect(rereads).toHaveLength(1);
+    });
+    screen.getByRole("searchbox").focus();
+    await rereads[0]?.refuse(new TypeError("offline"));
+
+    const line = await screen.findByText(SAID);
+    expect(scrolls.mock.contexts).not.toContain(line);
+  });
+
+  it("keeps the first row's line when a second is added, and says both after the next failure", async () => {
+    const user = userEvent.setup();
+    const rereads = serveAdds();
+    render(<AttentionList />);
+    await addAt(user, 0);
+    await waitFor(() => {
+      expect(rereads).toHaveLength(1);
+    });
+    await rereads[0]?.refuse(new TypeError("offline"));
+    await screen.findByText(SAID);
+
+    await addAt(user, 1);
+    expect(screen.getAllByText(SAID)).toHaveLength(1);
+    await waitFor(() => {
+      expect(rereads).toHaveLength(2);
+    });
+    await rereads[1]?.refuse(new TypeError("offline"));
+    await waitFor(() => {
+      expect(screen.getAllByText(SAID)).toHaveLength(2);
+    });
+  });
+
+  it("goes with the next whole read, whose row leaves with its sentence", async () => {
+    const user = userEvent.setup();
+    const rereads = serveAdds();
+    render(<AttentionList />);
+    await addAt(user, 1);
+    await waitFor(() => {
+      expect(rereads).toHaveLength(1);
+    });
+    await rereads[0]?.refuse(new TypeError("offline"));
+    await screen.findByText(SAID);
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => {
+      expect(rereads).toHaveLength(2);
+    });
+    await rereads[1]?.answer(page([at(three, 0), at(three, 2)]));
+    await screen.findByText("Loaded.");
+    expect(screen.queryByText(SAID)).toBeNull();
+    expect(screen.getByText("Added to the follow-up list.")).toBeInTheDocument();
+  });
+
+  it("says nothing when the save itself failed", async () => {
+    const user = userEvent.setup();
+    serveAdds(false);
+    render(<AttentionList />);
+    const adds = await screen.findAllByRole("button", { name: "Add to list" });
+    fireEvent.click(at(adds, 0));
+    const sheet = within(screen.getByRole("dialog"));
+    await user.type(sheet.getByLabelText("What should the next visit do?"), "Bring the booklet");
+    await user.click(sheet.getByRole("button", { name: "Add to list" }));
+    // The sheet says it failed; the list was never read again, so nothing is out of date.
+    await screen.findByRole("alert");
+    expect(screen.queryByText(/What is shown may be out of date/)).toBeNull();
+  });
+});

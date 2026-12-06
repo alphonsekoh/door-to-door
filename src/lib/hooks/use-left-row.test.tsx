@@ -344,6 +344,29 @@ describe("useLeftRow keeping the screen still", () => {
     expect(scrollBy).not.toHaveBeenCalled();
   });
 
+  it("keeps the sentence's top at the row's when the row began in view and something above it changed in the same commit", async () => {
+    // A line above shrank by 40px as the row left: the sentence drew 40px higher than the row stood.
+    const scrollBy = boxes({ row: [100, 300], line: [60, 110] });
+    const held = setup();
+    fireEvent.click(screen.getByRole("button", { name: "Done b" }));
+    act(() => {
+      held.answer();
+    });
+    await screen.findByRole("status");
+    expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: -40, behavior: "instant" });
+  });
+
+  it("keeps the sentence's top at the row's when what is above grew too", async () => {
+    const scrollBy = boxes({ row: [100, 300], line: [150, 200] });
+    const held = setup();
+    fireEvent.click(screen.getByRole("button", { name: "Done b" }));
+    act(() => {
+      held.answer();
+    });
+    await screen.findByRole("status");
+    expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: 50, behavior: "instant" });
+  });
+
   it("scrolls nothing when the browser already held the page, as Chromium's anchoring does", async () => {
     const scrollBy = boxes({ row: [-300, -100], line: [-300, -100] });
     const held = setup();
@@ -832,5 +855,136 @@ describe("useLeftRow keeping the screen still", () => {
     fireEvent.click(screen.getByRole("button", { name: "Remount" }));
     expect(screen.getByRole("status")).not.toHaveFocus();
     expect(document.body).toHaveFocus();
+  });
+});
+
+/* A row that saved a change is said once the re-read has failed (D-315-5, D-315-7). */
+describe("useLeftRow saved rows", () => {
+  function Saved() {
+    const rows = useLeftRow();
+    const leave = (id: string, tone?: "info") => () => {
+      rows.leave({ list: "l", id, at: 0 }, `${id} saved.`, tone);
+    };
+    return (
+      <div>
+        <button type="button" onClick={leave("a")}>
+          Leave a
+        </button>
+        <button type="button" onClick={leave("b")}>
+          Leave b
+        </button>
+        <button type="button" onClick={leave("c", "info")}>
+          Refuse c
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            rows.failed("reload");
+          }}
+        >
+          Fail reload
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            rows.failed("poll");
+          }}
+        >
+          Fail poll
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            rows.failed();
+          }}
+        >
+          Fail
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            rows.fresh();
+          }}
+        >
+          Fresh
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            rows.clear();
+          }}
+        >
+          Clear
+        </button>
+        <p data-testid="a">{rows.said("l", "a") ?? "-"}</p>
+        <p data-testid="b">{rows.said("l", "b") ?? "-"}</p>
+        <p data-testid="c">{rows.said("l", "c") ?? "-"}</p>
+      </div>
+    );
+  }
+
+  const press = (name: string) => {
+    fireEvent.click(screen.getByRole("button", { name }));
+  };
+  const said = (id: string) => screen.getByTestId(id).textContent;
+
+  it("says nothing of a saved row until a re-read has failed", () => {
+    render(<Saved />);
+    press("Leave a");
+    expect(said("a")).toBe("-");
+    press("Fail reload");
+    expect(said("a")).toBe("a saved.");
+  });
+
+  it("says a failure that names no read too, as the other lists call it", () => {
+    render(<Saved />);
+    press("Leave a");
+    press("Fail");
+    expect(said("a")).toBe("a saved.");
+  });
+
+  it("says nothing after a failed poll", () => {
+    render(<Saved />);
+    press("Leave a");
+    press("Fail poll");
+    expect(said("a")).toBe("-");
+  });
+
+  it("never says a refusal, which the sentence tells", () => {
+    render(<Saved />);
+    press("Refuse c");
+    press("Fail reload");
+    expect(said("c")).toBe("-");
+  });
+
+  it("forgets the rows when the list is read whole", () => {
+    render(<Saved />);
+    press("Leave a");
+    press("Fail reload");
+    press("Fresh");
+    expect(said("a")).toBe("-");
+    // And one saved after it is said only by the next failure.
+    press("Leave b");
+    expect(said("b")).toBe("-");
+  });
+
+  it("keeps the rows through a clear, which is a new press or a sentence going", () => {
+    render(<Saved />);
+    press("Leave a");
+    press("Fail reload");
+    press("Clear");
+    expect(said("a")).toBe("a saved.");
+  });
+
+  it("says two rows saved across two failures, and holds the first as the second is saved", () => {
+    render(<Saved />);
+    press("Leave a");
+    press("Fail reload");
+    press("Leave b");
+    expect(said("a")).toBe("a saved.");
+    expect(said("b")).toBe("-");
+    press("Fail reload");
+    expect(said("a")).toBe("a saved.");
+    expect(said("b")).toBe("b saved.");
   });
 });

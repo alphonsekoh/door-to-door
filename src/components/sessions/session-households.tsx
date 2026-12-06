@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { HouseholdPicker } from "@/components/sessions/household-picker";
 import { LeftLine, withLeftLine } from "@/components/ui/left-line";
 import { ListNote } from "@/components/ui/list-note";
+import { SavedLine } from "@/components/ui/saved-line";
 import { ConfirmDialog, Sheet, SheetActions, SheetPresence } from "@/components/ui/sheet";
 import { UnitNumber } from "@/components/ui/unit-number";
 import type {
@@ -83,7 +84,7 @@ export function SessionHouseholds({
   const sessionId = session.id;
   const ended = session.status === "ended";
 
-  const { failed } = left;
+  const { failed, fresh } = left;
   const load = useCallback(
     async (read: Read) => {
       if (read === "poll" && out.current > 0) return;
@@ -94,16 +95,17 @@ export function SessionHouseholds({
         if (mine !== generation.current) return;
         setState((previous) => answered(previous, list.data, read));
         onCounted(list.data.filter((entry) => entry.onList).length);
+        fresh();
       } catch {
         if (mine === generation.current) {
-          failed();
+          failed(read);
           setState((previous) => failedRead(previous, read, FAILED));
         }
       } finally {
         out.current -= 1;
       }
     },
-    [sessionId, onCounted, failed],
+    [sessionId, onCounted, failed, fresh],
   );
 
   useEffect(() => {
@@ -230,6 +232,10 @@ export function SessionHouseholds({
                         entries={entries}
                         session={session}
                         blocks={blocks}
+                        said={
+                          left.said(`block:${group.block.id}`, entry.household.id) ??
+                          (group.entries.length === 1 ? left.said("blocks", group.block.id) : null)
+                        }
                         onRemove={() => {
                           notePress();
                           left.clear();
@@ -302,6 +308,7 @@ function HouseholdRow({
   entries,
   session,
   blocks,
+  said,
   onRemove,
 }: {
   list: string;
@@ -309,8 +316,11 @@ function HouseholdRow({
   entries: readonly SessionHousehold[];
   session: OutingSession;
   blocks: readonly SessionBlock[];
+  /* What a Remove that saved says once the re-read failed (D-315-5). */
+  said: string | null;
   onRemove: () => void;
 }) {
+  const controls = useRef<HTMLDivElement>(null);
   const state = householdState(entry);
   const label = stateLabel(state, session.status);
   const note = pickNote(entry);
@@ -346,8 +356,12 @@ function HouseholdRow({
           </span>
         )}
       </Link>
+      <SavedLine words={said} controls={controls} className="px-4 pt-2" />
       {/* Beside the row, never inside its link. */}
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 pb-2">
+      <div
+        ref={controls}
+        className="flex scroll-clear-nav flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 pb-2"
+      >
         {state === "off_list" ? (
           <p className="text-caption text-foreground-muted">Members don&apos;t see it.</p>
         ) : null}

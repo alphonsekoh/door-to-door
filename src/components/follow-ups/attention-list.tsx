@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { FollowUpSheet, type FollowUpSheetMode } from "@/components/follow-ups/follow-up-sheet";
 import { HouseholdHistorySheet } from "@/components/households/household-history-sheet";
 import { LeftLine, withLeftLine } from "@/components/ui/left-line";
+import { SavedLine } from "@/components/ui/saved-line";
 import { ListNote, PanelNote, PageFailure } from "@/components/ui/list-note";
 import { InterestChip } from "@/components/ui/interest-chip";
 import { LIST_HEAD_CELL, SortHeader } from "@/components/ui/sort-header";
@@ -80,6 +81,31 @@ function addMode(row: HouseholdAttention): FollowUpSheetMode {
   };
 }
 
+/*
+ * Add to list, beside its row. A saved change whose re-read failed says so just
+ * above the button (D-315-5): in a table its width is contained, so the line
+ * wraps in the column and never widens it (D-315-10).
+ */
+function AddToListCell({ said, onAdd }: { said: string | null; onAdd: () => void }) {
+  const button = useRef<HTMLButtonElement>(null);
+  return (
+    <td
+      role="cell"
+      className="relative basis-full list-table:static list-table:table-cell list-table:basis-auto list-table:px-3 list-table:py-2 list-table:align-middle"
+    >
+      <SavedLine words={said} controls={button} className="py-2 list-table:[contain:inline-size]" />
+      <button
+        ref={button}
+        type="button"
+        onClick={onAdd}
+        className="min-h-11 btn-secondary rounded-lg px-4 text-body font-medium list-table:whitespace-nowrap"
+      >
+        Add to list
+      </button>
+    </td>
+  );
+}
+
 export function AttentionList() {
   const params = useSearchParams();
   const [search, chooseFilters] = useAddressFilters(
@@ -100,7 +126,7 @@ export function AttentionList() {
      read sit above it (D-300-5, D-300-8). */
   const leftRows = useLeftRow();
   const { notePress: notePressMore, forget: forgetMore, giveBack: giveBackMore } = usePressFocus();
-  const { clear: clearLeft, landed, failed, giveBack: giveBackLeft } = leftRows;
+  const { clear: clearLeft, landed, failed, fresh, giveBack: giveBackLeft } = leftRows;
   const endLine = useRef<HTMLParagraphElement>(null);
   const moreButton = useRef<HTMLButtonElement>(null);
   const [blocks, setBlocks] = useState<Block[]>([]);
@@ -139,13 +165,14 @@ export function AttentionList() {
             read,
           ),
         );
+        if (read !== "more") fresh();
         landed(
           "attention",
           page.data.map((row) => row.household.id),
         );
       } catch (error) {
         if (mine !== generation.current) return;
-        failed();
+        failed(read);
         setState((previous) =>
           failedRead(previous, read, failureLine(error, "Could not load the list.")),
         );
@@ -158,7 +185,7 @@ export function AttentionList() {
         }
       }
     },
-    [giveBackMore, landed, failed, giveBackLeft],
+    [giveBackMore, landed, failed, fresh, giveBackLeft],
   );
 
   /* The rows on screen stay while the new ones load, so the controls stay
@@ -486,24 +513,16 @@ export function AttentionList() {
                             {row.visitCount}
                           </td>
                           {/* Beside the row, never inside its link. */}
-                          <td
-                            role="cell"
-                            className="relative basis-full list-table:static list-table:table-cell list-table:basis-auto list-table:px-3 list-table:py-2 list-table:align-middle"
-                          >
-                            <button
-                              type="button"
-                              onClick={() => {
-                                // A Show more still out would otherwise win focus over the sentence.
-                                forgetMore();
-                                leftRows.notePress();
-                                leftRows.clear();
-                                setAdding({ mode: addMode(row), id: row.household.id, at: index });
-                              }}
-                              className="min-h-11 btn-secondary rounded-lg px-4 text-body font-medium list-table:whitespace-nowrap"
-                            >
-                              Add to list
-                            </button>
-                          </td>
+                          <AddToListCell
+                            said={leftRows.said("attention", row.household.id)}
+                            onAdd={() => {
+                              // A Show more still out would otherwise win focus over the sentence.
+                              forgetMore();
+                              leftRows.notePress();
+                              leftRows.clear();
+                              setAdding({ mode: addMode(row), id: row.household.id, at: index });
+                            }}
+                          />
                         </tr>
                       );
                     },

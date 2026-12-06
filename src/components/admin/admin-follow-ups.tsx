@@ -120,7 +120,7 @@ export function AdminFollowUps() {
     }
   }, [tab]);
 
-  const { landed, failed, giveBack: giveBackRow } = rows;
+  const { landed, failed, fresh, giveBack: giveBackRow } = rows;
   const load = useCallback(
     async (offset: number, read: Read) => {
       const mine = ++generation.current;
@@ -131,6 +131,7 @@ export function AdminFollowUps() {
           setState((current) => answered(current, { notes, total: notes.length }, read));
           const groups = groupListedByHousehold(notes);
           setCounts((current) => ({ ...current, list: groups.length }));
+          fresh();
           landed(
             "list",
             groups.map((group) => group.householdId),
@@ -160,20 +161,21 @@ export function AdminFollowUps() {
             read,
           ),
         );
+        if (read !== "more") fresh();
         landed(
           tab,
           page.data.map((note) => note.id),
         );
       } catch {
         if (mine === generation.current) {
-          failed();
+          failed(read);
           setState((current) => failedRead(current, read, FAILED));
           // A change's own button, dropped to the page while it read.
           if (read === "reload") giveBackRow();
         }
       }
     },
-    [tab, landed, failed, giveBackRow],
+    [tab, landed, failed, fresh, giveBackRow],
   );
 
   /* A tab reached through Back or Forward leaves no sentence to show again. */
@@ -310,6 +312,12 @@ export function AdminFollowUps() {
                                 note={note}
                                 now={now}
                                 active={null}
+                                said={
+                                  rows.said(`list:${household.householdId}`, note.id) ??
+                                  (household.notes.length === 1
+                                    ? rows.said("list", household.householdId)
+                                    : null)
+                                }
                                 onChanged={() => void reload()}
                                 onDone={(words, tone) => {
                                   /* Among its household's notes while that keeps one, else among the households. */
@@ -366,6 +374,7 @@ export function AdminFollowUps() {
                           now={now}
                           active={null}
                           showUnit
+                          said={rows.said(tab, note.id)}
                           onChanged={() => void reload()}
                           onDone={leaves(note, index)}
                           onPress={press}

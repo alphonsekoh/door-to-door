@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { OverdueBadge } from "@/components/follow-ups/follow-up-item";
 import { ListNote } from "@/components/ui/list-note";
+import { SavedLine } from "@/components/ui/saved-line";
 import { RevisitPill } from "@/components/follow-ups/revisit-pill";
 import { useLocalCopyWriter } from "@/components/sync/local-copy-writer";
 import { useThreadCache } from "@/components/sync/thread-cache";
@@ -12,6 +13,7 @@ import { UnitNumber } from "@/components/ui/unit-number";
 import type { ActiveSession, RevisitEntry, RevisitList as List } from "@/generated/types.gen";
 import { apiFetch } from "@/lib/api-client";
 import { groupByBlock, progress, revisitState } from "@/lib/follow-ups/revisits";
+import { MARKED_DONE, REOPENED } from "@/lib/follow-ups/left-words";
 import { followUpRights, waitingCaption } from "@/lib/follow-ups/rights";
 import { describeFollowUpFailure, isOverdue } from "@/lib/history/follow-ups";
 import { formatDay } from "@/lib/history/dates";
@@ -19,6 +21,14 @@ import { useFailureInView } from "@/lib/hooks/use-failure-in-view";
 import { useOnline } from "@/lib/hooks/use-online";
 import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import { answered, failed, type Held, type Read } from "@/lib/lists/held";
+import {
+  NO_SAVED_ROWS,
+  type SavedRows,
+  readFailed,
+  readWhole,
+  savedRow,
+  sayAt,
+} from "@/lib/lists/saved-rows";
 import { useRole } from "@/lib/hooks/use-role";
 
 const FAILED = "Could not load the follow-up list. Check your signal.";
@@ -41,6 +51,9 @@ export function RevisitList({
   isAdmin: boolean;
 }) {
   const [state, setState] = useState<Held<RevisitEntry[]>>({ status: "loading" });
+  /* Rows whose change saved, said once a re-read has failed and until one lands (D-315-7).
+     Its rows never leave, so it has no `useLeftRow`. */
+  const [saved, setSaved] = useState<SavedRows>(NO_SAVED_ROWS);
   const { noteRevisits } = useLocalCopyWriter();
   const sessionId = active.session.id;
   /* A poll and a Refresh can overlap; only the newest answer may land. */
@@ -64,8 +77,12 @@ export function RevisitList({
         const list = await apiFetch<List>(`/sessions/${sessionId}/revisits`);
         if (mine !== generation.current) return;
         setState((previous) => answered(previous, list.data, read));
+        setSaved(readWhole);
       } catch {
-        if (mine === generation.current) setState((previous) => failed(previous, read, FAILED));
+        if (mine === generation.current) {
+          setState((previous) => failed(previous, read, FAILED));
+          if (read !== "poll") setSaved(readFailed);
+        }
       } finally {
         out.current -= 1;
       }
@@ -165,6 +182,10 @@ export function RevisitList({
                   key={entry.household.id}
                   entry={entry}
                   active={active}
+                  said={sayAt(saved, entry.household.id)}
+                  onSaved={(words) => {
+                    setSaved((rows) => savedRow(rows, entry.household.id, words));
+                  }}
                   onChanged={() => void load("reload")}
                 />
               ))}
@@ -179,10 +200,16 @@ export function RevisitList({
 function RevisitRow({
   entry,
   active,
+  said,
+  onSaved,
   onChanged,
 }: {
   entry: RevisitEntry;
   active: ActiveSession;
+  /* What this row's saved change says once the re-read failed (D-315-5). */
+  said: string | null;
+  /* A change saved, before the list reads again. Not on a refusal. */
+  onSaved: (words: string) => void;
   onChanged: () => void;
 }) {
   const online = useOnline();
@@ -227,6 +254,7 @@ function RevisitRow({
           body: JSON.stringify({ done }),
         });
       }
+      onSaved(done ? MARKED_DONE : REOPENED);
     } catch (error) {
       setFailure(describeFollowUpFailure(error, done ? "save" : "reopen"));
     } finally {
@@ -270,8 +298,13 @@ function RevisitRow({
           </span>
         )}
       </Link>
-      {state === "done" && !canReopen && waiting === null && failure === null ? null : (
+      {state === "done" &&
+      !canReopen &&
+      waiting === null &&
+      failure === null &&
+      said === null ? null : (
         <div ref={controls} className="scroll-clear-nav px-4 pb-3">
+          <SavedLine words={said} controls={controls} className="mb-2" />
           {failure === null ? null : (
             <p role="alert" className="mb-2 notice-danger">
               {failure}

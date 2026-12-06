@@ -1,8 +1,19 @@
 "use client";
 
 import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import { holdAnchoring } from "@/lib/anchoring";
+import { scrollOf, scrolledBy, scrollerOf } from "@/lib/hold-still";
 import { usePressFocus } from "@/lib/hooks/use-press-focus";
+import type { Read } from "@/lib/lists/held";
 import { type LeftRow, leftPlace, leftRowElement } from "@/lib/lists/left-row";
+import {
+  NO_SAVED_ROWS,
+  type SavedRows,
+  readFailed,
+  readWhole,
+  savedRow,
+  sayAt,
+} from "@/lib/lists/saved-rows";
 
 /* Where a sentence goes among a list's rows, and what it says. */
 export type Placed = { at: number; left: LeftRow };
@@ -20,7 +31,7 @@ export type LeftRows = {
   leave: (row: { list: string; id: string; at: number }, words: string, tone?: "info") => void;
   /* Where it goes among `ids`, and what it says, or null. */
   placed: (list: string, ids: readonly string[]) => Placed | null;
-  /* Forgets the sentence: a refusal whose row stayed, or a new press. */
+  /* Forgets the sentence: a refusal whose row stayed, or a new press. Not the saved rows. */
   clear: () => void;
   /*
    * The list's re-read landed with `ids` drawn from `list`. If the row that
@@ -34,8 +45,17 @@ export type LeftRows = {
    * a later read draws is drawn with no scroll: the press is spent, and the
    * member has long since moved on. A press that kept its button still has
    * the focus scroll of a sentence that takes its place.
+   *
+   * It also says every row that saved a change: "what is shown may be out of
+   * date" (D-315-5). Not after a poll, which says nothing (D-301-3). With no
+   * `read`, as the lists that have no such line call it, the rows are said
+   * all the same, to nothing.
    */
-  failed: () => void;
+  failed: (read?: Read) => void;
+  /* A whole read landed (any but a page): the saved rows are shown by it, so forget them (D-315-7). */
+  fresh: () => void;
+  /* What the row `leave` named says once a re-read has failed, or null. */
+  said: (list: string, id: string) => string | null;
   /*
    * Called as sentence number `n` is drawn, with the element that holds it:
    * focus goes to it from the page, and a tap that noted nothing is given the
@@ -52,23 +72,6 @@ type Measured = {
   scroller: HTMLElement | null;
 };
 
-/* A panel's body scrolls from lg; anywhere else the page does. */
-function scrollerOf(row: Element): HTMLElement | null {
-  return row.closest<HTMLElement>("[data-sheet-body]");
-}
-
-/* How far the scroller has scrolled: what a content coordinate loses to reach the view. */
-function scrollOf(scroller: HTMLElement | null): number {
-  return scroller === null ? window.scrollY : scroller.scrollTop;
-}
-
-/* What adds a box's viewport position up to its position in the scroller. */
-function scrolledBy(scroller: HTMLElement | null): number {
-  return scroller === null
-    ? window.scrollY
-    : scroller.scrollTop - scroller.getBoundingClientRect().top;
-}
-
 /*
  * One per list, serving its refusals too. A row that leaves after a press
  * made in it is replaced by a sentence, which takes focus when the press had
@@ -84,7 +87,14 @@ function scrolledBy(scroller: HTMLElement | null): number {
  * WebKit anchors some of the time (a row's going held the page for a row
  * among a household's notes and not for the last), so anchoring is off for
  * the wait: two scrolls, the browser's and this one, would add up to twice
- * what the row took. It comes back as the sentence is drawn.
+ * what the row took. It comes back as the sentence is drawn. The hold is the
+ * shared one (`holdAnchoring`), which a line above the rows (`HoldStill`) stands
+ * aside for while this one is out: the sentence's arrival accounts for it, and
+ * keeps its top where the row's was when the row began in view (D-315-3,
+ * D-315-4).
+ *
+ * It also keeps the rows whose change saved, for a row to say once the list's
+ * re-read has failed (D-315-5), until a whole read lands (D-315-7).
  */
 export function useLeftRow(): LeftRows {
   const { notePress: notePressed, moved, stop, giveBack: giveBackPress } = usePressFocus();
@@ -107,10 +117,12 @@ export function useLeftRow(): LeftRows {
   /* The press was given back to its control. Both set, the press has nothing left to scroll for. */
   const gaveBack = useRef(false);
   /* What had its scroll anchoring turned off for the wait. */
-  const unanchored = useRef<HTMLElement | null>(null);
+  const unanchored = useRef<(() => void) | null>(null);
+  /* Rows whose change saved, said only once a re-read has failed (D-315-7). */
+  const [saved, setSaved] = useState<SavedRows>(NO_SAVED_ROWS);
 
   const anchorAgain = useCallback(() => {
-    unanchored.current?.style.removeProperty("overflow-anchor");
+    unanchored.current?.();
     unanchored.current = null;
   }, []);
   useEffect(() => anchorAgain, [anchorAgain]);
@@ -152,10 +164,10 @@ export function useLeftRow(): LeftRows {
         };
         if (!noted.current) {
           anchorAgain();
-          unanchored.current = scroller ?? document.documentElement;
-          unanchored.current.style.setProperty("overflow-anchor", "none");
+          unanchored.current = holdAnchoring(scroller ?? document.documentElement, "row");
         }
       }
+      if (tone !== "info") setSaved((rows) => savedRow(rows, `${row.list}:${row.id}`, words));
       count.current += 1;
       current.current = {
         ...row,
@@ -184,12 +196,20 @@ export function useLeftRow(): LeftRows {
     },
     [clear, stop],
   );
-  const failed = useCallback(() => {
-    failedRead.current = true;
-    anchorAgain();
-    stop();
-    measured.current = null;
-  }, [anchorAgain, stop]);
+  const failed = useCallback(
+    (read?: Read) => {
+      failedRead.current = true;
+      anchorAgain();
+      stop();
+      measured.current = null;
+      if (read !== "poll") setSaved(readFailed);
+    },
+    [anchorAgain, stop],
+  );
+  const fresh = useCallback(() => {
+    setSaved(readWhole);
+  }, []);
+  const said = useCallback((list: string, id: string) => sayAt(saved, `${list}:${id}`), [saved]);
   const placed = useCallback(
     (list: string, ids: readonly string[]) => {
       const at = leftPlace(left, list, ids);
@@ -212,12 +232,15 @@ export function useLeftRow(): LeftRows {
         const clearance =
           scroller === null ? parseFloat(getComputedStyle(sentence).scrollMarginTop) || 0 : 0;
         // Against the scroll now, not at the press: the member may have read on past the row.
-        if (before.top - scrollOf(scroller) < clearance) {
-          // Keep what followed the row where it was: the sentence's foot at its old foot.
-          const shift = held.getBoundingClientRect().bottom + scrolledBy(scroller) - before.bottom;
-          if (Math.abs(shift) > 0.5) {
-            (scroller ?? window).scrollBy({ top: shift, behavior: "instant" });
-          }
+        const above = before.top - scrollOf(scroller) < clearance;
+        // Above: keep what followed the row where it was, the sentence's foot at its old foot.
+        // Not above: keep the sentence's top at the row's, which a line going in the same
+        // commit would otherwise have moved (D-315-4).
+        const shift = above
+          ? held.getBoundingClientRect().bottom + scrolledBy(scroller) - before.bottom
+          : held.getBoundingClientRect().top + scrolledBy(scroller) - before.top;
+        if (Math.abs(shift) > 0.5) {
+          (scroller ?? window).scrollBy({ top: shift, behavior: "instant" });
         }
       }
       anchorAgain();
@@ -229,5 +252,17 @@ export function useLeftRow(): LeftRows {
     [giveBackPress, anchorAgain, moved],
   );
 
-  return { notePress, giveBack, line, leave, placed, clear, landed, failed, arrived };
+  return {
+    notePress,
+    giveBack,
+    line,
+    leave,
+    placed,
+    clear,
+    landed,
+    failed,
+    fresh,
+    said,
+    arrived,
+  };
 }
