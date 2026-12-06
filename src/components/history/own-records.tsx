@@ -28,8 +28,8 @@ export const TEAM_VIEW_NOTE =
  * running session, so Amend is not offered on an ended one.
  *
  * An amendment patches the list instead of reading it again, and `onAmended`
- * says whether the record is no longer on it (D-304-1); a sentence then takes
- * its place and its focus. The list's parent owns `rows`, and clears it when
+ * (given the row's index) says whether the record is no longer on it
+ * (D-304-1); a sentence then takes its place and its focus. The list's parent owns `rows`, and clears it when
  * its filters or scope change.
  */
 export function OwnRecords({
@@ -41,7 +41,7 @@ export function OwnRecords({
   entries: HistoryEntry[];
   showOuting?: boolean;
   rows: LeftRows;
-  onAmended: (amended: Amended) => boolean;
+  onAmended: (amended: Amended, at: number) => boolean;
 }) {
   const { userId, isAdmin } = useRole();
   /* With where the record was, for the sentence that replaces it. */
@@ -132,7 +132,7 @@ export function OwnRecords({
               setAmending(null);
             }}
             onSaved={(amended) => {
-              if (onAmended(amended)) {
+              if (onAmended(amended, amending.at)) {
                 rows.leave(
                   { list: "records", id: amended.visit.id, at: amending.at },
                   AMENDED_GONE,

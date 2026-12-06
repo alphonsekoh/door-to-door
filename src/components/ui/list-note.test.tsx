@@ -42,6 +42,14 @@ describe("ListNote", () => {
     expect(screen.getByRole("button", { name: "Try again" })).toHaveClass("btn-primary");
   });
 
+  it("names a failed pick's message as alertRef, which a screen can focus, and moves no focus itself", () => {
+    const alertRef = createRef<HTMLParagraphElement>();
+    render(<ListNote note={pick()} alertRef={alertRef} />);
+    expect(alertRef.current).toBe(screen.getByText("No."));
+    expect(alertRef.current).toHaveAttribute("tabindex", "-1");
+    expect(document.body).toHaveFocus();
+  });
+
   it("says Loaded.", () => {
     render(<ListNote note={{ kind: "loaded", n: 1 }} />);
     expect(screen.getByRole("status")).toHaveTextContent("Loaded.");

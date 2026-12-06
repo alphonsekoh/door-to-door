@@ -1804,6 +1804,332 @@ describe("a read that fails after the records were shown (#301)", () => {
   });
 });
 
+/* An amendment saved while a first-page read is out sends that read again; if
+   its answer does not draw the record, a sentence takes its place and focus
+   (#317). */
+describe("a filter change caught by an amendment (#317)", () => {
+  const GONE = "Amended. It no longer matches these filters.";
+  const NOT_AMONG = "Amended. It is not among these records.";
+  const doors = () =>
+    screen
+      .getAllByRole("button", { name: /^Amend the record at/ })
+      .map((button) => button.getAttribute("aria-label")?.split(" · ")[1]);
+  const patches = () => apiFetch.mock.calls.filter((call) => methodOf(call) === "PATCH");
+
+  /* Everything answers at once, the amend with the visit as stored; the first-page
+     reads `hold` says to hold wait for the test. */
+  function serveHeld(
+    entries: HistoryEntry[],
+    answer: object,
+    hold: (path: string) => boolean,
+  ): Held[] {
+    const held: Held[] = [];
+    apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
+      if (path.startsWith("/sessions/active")) return Promise.resolve(activeSession);
+      if (path === "/sessions/s1/teams") return Promise.resolve(teamList);
+      if (path.startsWith("/users")) return Promise.resolve(userPage);
+      if (init?.method === "PATCH") {
+        const found = entries.find((candidate) => candidate.visit.id === path.split("/")[2]);
+        return Promise.resolve({ ...found?.visit, ...answer });
+      }
+      if (hold(path)) {
+        return new Promise((resolve, reject) => {
+          held.push({ resolve, reject });
+        });
+      }
+      return Promise.resolve(page(entries));
+    });
+    return held;
+  }
+  const blockPick = (path: string) => path.startsWith("/history") && path.includes("blockId=b1");
+
+  async function pickBlock(user: ReturnType<typeof userEvent.setup>, picks: Held[]) {
+    await user.selectOptions(screen.getByLabelText("Filter by block"), "b1");
+    await waitFor(() => {
+      expect(picks).toHaveLength(1);
+    });
+  }
+
+  /* The sheet saves and closes with the read sent again still out (D-90-9). */
+  async function amendWhileOut(
+    user: ReturnType<typeof userEvent.setup>,
+    unit: string,
+    level: string,
+    byKey = true,
+  ) {
+    const opener = screen.getByRole("button", amendRow(unit));
+    if (byKey) await pressByKey(user, opener);
+    else fireEvent.click(opener);
+    await user.click(screen.getByRole("radio", { name: level }));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    return opener;
+  }
+
+  async function land(held: Held | undefined, value: unknown) {
+    await act(async () => {
+      held?.resolve(value);
+      await Promise.resolve();
+    });
+  }
+
+  const three = () => [entry("#05-1"), entry("#05-2"), entry("#05-3")];
+
+  it("replaces a record the pick's answer lacks by the pick's sentence, in its place, with focus; a second Enter does nothing", async () => {
+    const user = userEvent.setup();
+    const picks = serveHeld(three(), { interestLevel: "medium" }, blockPick);
+    render(<AdminRecords />);
+    await screen.findByText("#05-2");
+    await pickBlock(user, picks);
+
+    const opener = await amendWhileOut(user, "#05-2", "Medium");
+    expect(picks).toHaveLength(2);
+    expect(opener).toHaveFocus();
+    expect(doors()).toEqual(["#05-1", "#05-2", "#05-3"]);
+
+    await land(picks[1], page([entry("#05-1"), entry("#05-3"), entry("#05-4")]));
+
+    const line = await screen.findByText(NOT_AMONG);
+    await waitFor(() => {
+      expect(line).toHaveFocus();
+    });
+    expect(line).toHaveAttribute("role", "status");
+    expect(line).toHaveAttribute("tabindex", "-1");
+    const tr = line.closest("tr");
+    expect(tr?.previousElementSibling).toHaveTextContent("#05-1");
+    expect(tr?.nextElementSibling).toHaveTextContent("#05-3");
+    expect(screen.queryByText(GONE)).toBeNull();
+
+    await user.keyboard("{Enter}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(patches()).toHaveLength(1);
+    expect(picks).toHaveLength(2);
+  });
+
+  it("keeps a record the answer draws: its Amend has focus and no sentence is said", async () => {
+    const user = userEvent.setup();
+    const picks = serveHeld(three(), { interestLevel: "medium" }, blockPick);
+    render(<AdminRecords />);
+    await screen.findByText("#05-2");
+    await pickBlock(user, picks);
+
+    await amendWhileOut(user, "#05-2", "Medium");
+    await land(picks[1], page(three()));
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", amendRow("#05-2"))).toHaveFocus();
+    });
+    expect(screen.queryByText(NOT_AMONG)).toBeNull();
+    expect(screen.queryByText(GONE)).toBeNull();
+
+    // Nothing was kept to be said later: a reload that no longer draws it says nothing.
+    await user.click(screen.getByRole("button", { name: "History for Blk 123 · #05-1" }));
+    await user.click(screen.getByRole("button", { name: "Change something" }));
+    await waitFor(() => {
+      expect(picks).toHaveLength(3);
+    });
+    await land(picks[2], page([entry("#05-1"), entry("#05-3")]));
+    expect(screen.queryByText(NOT_AMONG)).toBeNull();
+    expect(screen.queryByText(GONE)).toBeNull();
+  });
+
+  it("gives a kept record's Amend its focus back when the reorder drops it", async () => {
+    openAt("/admin/records?sort=interest");
+    const user = userEvent.setup();
+    const start = [
+      entry("#05-1", { interestLevel: "high" }),
+      entry("#05-2", { interestLevel: "medium" }),
+      entry("#05-3", { interestLevel: "medium" }),
+    ];
+    const picks = serveHeld(start, { interestLevel: "low" }, blockPick);
+    render(<AdminRecords />);
+    await screen.findByText("#05-2");
+    expect(doors()).toEqual(["#05-1", "#05-2", "#05-3"]);
+    await pickBlock(user, picks);
+
+    await amendWhileOut(user, "#05-1", "Low");
+    // A browser drops the focus of a node it moves as the rows are reordered; jsdom keeps it.
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    await land(
+      picks[1],
+      page([
+        entry("#05-1", { interestLevel: "low" }),
+        entry("#05-2", { interestLevel: "medium" }),
+        entry("#05-3", { interestLevel: "medium" }),
+      ]),
+    );
+
+    expect(doors()).toEqual(["#05-2", "#05-3", "#05-1"]);
+    await waitFor(() => {
+      expect(screen.getByRole("button", amendRow("#05-1"))).toHaveFocus();
+    });
+    expect(screen.queryByText(NOT_AMONG)).toBeNull();
+  });
+
+  it("says the amendment's own words when a reload sent again no longer draws the record", async () => {
+    openAt("/admin/records?interestLevel=high");
+    const user = userEvent.setup();
+    const high = [
+      entry("#05-1", { interestLevel: "high" }),
+      entry("#05-2", { interestLevel: "high" }),
+      entry("#05-3", { interestLevel: "high" }),
+    ];
+    let holding = false;
+    const reloads = serveHeld(high, { interestLevel: "medium" }, (path) => {
+      return holding && path.startsWith("/history");
+    });
+    render(<AdminRecords />);
+    await screen.findByText("#05-2");
+    fireEvent.click(screen.getByRole("button", { name: "History for Blk 123 · #05-1" }));
+    holding = true;
+    await user.click(screen.getByRole("button", { name: "Change something" }));
+    await waitFor(() => {
+      expect(reloads).toHaveLength(1);
+    });
+    await user.click(screen.getByRole("button", { name: "Close the panel" }));
+
+    await amendWhileOut(user, "#05-2", "Medium");
+    expect(reloads).toHaveLength(2);
+    await land(reloads[1], page([high[0], high[2]].filter((e) => e !== undefined)));
+
+    const line = await screen.findByText(GONE);
+    await waitFor(() => {
+      expect(line).toHaveFocus();
+    });
+    expect(screen.queryByText(NOT_AMONG)).toBeNull();
+    expect(line.closest("tr")?.previousElementSibling).toHaveTextContent("#05-1");
+  });
+
+  it("gives the alert's message focus when a pick sent again fails; a second Enter does nothing", async () => {
+    const user = userEvent.setup();
+    const picks = serveHeld(three(), { interestLevel: "medium" }, blockPick);
+    render(<AdminRecords />);
+    await screen.findByText("#05-2");
+    await pickBlock(user, picks);
+
+    const opener = await amendWhileOut(user, "#05-2", "Medium");
+    expect(opener).toHaveFocus();
+    await act(async () => {
+      picks[1]?.reject(new Error("offline"));
+      await Promise.resolve();
+    });
+
+    const message = await screen.findByText("Could not load the records.");
+    await waitFor(() => {
+      expect(message).toHaveFocus();
+    });
+    expect(message).toHaveAttribute("tabindex", "-1");
+    expect(screen.getByRole("alert")).toContainElement(message);
+
+    await user.keyboard("{Enter}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(patches()).toHaveLength(1);
+  });
+
+  it("says nothing when the search is typed while the read is out", async () => {
+    const user = userEvent.setup();
+    const picks = serveHeld(three(), { interestLevel: "medium" }, blockPick);
+    render(<AdminRecords />);
+    await screen.findByText("#05-2");
+    await pickBlock(user, picks);
+
+    await amendWhileOut(user, "#05-2", "Medium");
+    await user.type(screen.getByRole("searchbox"), "Lim");
+    await land(picks[1], page([entry("#05-1", { name: "Tan" }), entry("#05-9", { name: "Lim" })]));
+
+    expect(await screen.findByText("#05-9")).toBeInTheDocument();
+    expect(screen.queryByText(NOT_AMONG)).toBeNull();
+    expect(screen.queryByText(GONE)).toBeNull();
+  });
+
+  it("says nothing when another filter is chosen while the read is out", async () => {
+    const user = userEvent.setup();
+    const picks = serveHeld(three(), { interestLevel: "medium" }, blockPick);
+    render(<AdminRecords />);
+    await screen.findByText("#05-2");
+    await pickBlock(user, picks);
+
+    await amendWhileOut(user, "#05-2", "Medium");
+    await user.selectOptions(screen.getByLabelText("Filter by interest level"), "low");
+    await waitFor(() => {
+      expect(picks).toHaveLength(3);
+    });
+    await land(picks[2], page([entry("#05-1"), entry("#05-3")]));
+
+    expect(await screen.findByText("#05-3")).toBeInTheDocument();
+    expect(screen.queryByText(NOT_AMONG)).toBeNull();
+  });
+
+  it("says nothing when Record for a member is opened while the read is out", async () => {
+    const user = userEvent.setup();
+    const picks = serveHeld(three(), { interestLevel: "medium" }, blockPick);
+    render(<AdminRecords />);
+    await screen.findByText("#05-2");
+    await pickBlock(user, picks);
+
+    await amendWhileOut(user, "#05-2", "Medium");
+    await user.click(screen.getByRole("button", { name: "Record for a member" }));
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    await land(picks[1], page([entry("#05-1"), entry("#05-3")]));
+
+    expect(await screen.findByText("#05-3")).toBeInTheDocument();
+    expect(screen.queryByText(NOT_AMONG)).toBeNull();
+  });
+
+  it("says nothing when Clear filters empties the search while a reload is out", async () => {
+    const user = userEvent.setup();
+    let holding = false;
+    const reloads = serveHeld(three(), { interestLevel: "medium" }, (path) => {
+      return holding && path.startsWith("/history");
+    });
+    render(<AdminRecords />);
+    await screen.findByText("#05-2");
+    await user.type(screen.getByRole("searchbox"), "05");
+    await user.click(screen.getByRole("button", { name: "History for Blk 123 · #05-1" }));
+    holding = true;
+    await user.click(screen.getByRole("button", { name: "Change something" }));
+    await waitFor(() => {
+      expect(reloads).toHaveLength(1);
+    });
+    await user.click(screen.getByRole("button", { name: "Close the panel" }));
+
+    await amendWhileOut(user, "#05-2", "Medium");
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    await land(reloads[1], page([entry("#05-1"), entry("#05-3")]));
+
+    expect(screen.getByText("#05-3")).toBeInTheDocument();
+    expect(screen.queryByText(GONE)).toBeNull();
+  });
+
+  it("draws the sentence and brings it into view after a tap, which focuses nothing", async () => {
+    const user = userEvent.setup();
+    const picks = serveHeld(three(), { interestLevel: "medium" }, blockPick);
+    render(<AdminRecords />);
+    await screen.findByText("#05-2");
+    await pickBlock(user, picks);
+    // An iPhone tap focuses nothing: the pick's select does not keep it.
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    await amendWhileOut(user, "#05-2", "Medium", false);
+    expect(document.body).toHaveFocus();
+
+    const scrolled: Element[] = [];
+    vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (this: Element) {
+      scrolled.push(this);
+    });
+    await land(picks[1], page([entry("#05-1"), entry("#05-3")]));
+
+    const line = await screen.findByText(NOT_AMONG);
+    expect(document.body).toHaveFocus();
+    expect(scrolled).toContain(line);
+    vi.restoreAllMocks();
+  });
+});
+
 type Served = (path: string, init?: { method?: string }) => Promise<unknown>;
 
 /* Last, with the other fake clocks: a sheet open as one ends leaks into the

@@ -11,7 +11,7 @@ import type { Block, HistoryEntry, HistoryList, InterestLevel } from "@/generate
 import { apiFetch } from "@/lib/api-client";
 import { failureLine } from "@/lib/failure-line";
 import { useAddressFilters } from "@/lib/hooks/use-address-filters";
-import { afterAmend } from "@/lib/history/amended";
+import { afterAmend, leftAfterRead, resentWords, type ResentAmend } from "@/lib/history/amended";
 import { useLeftRow } from "@/lib/hooks/use-left-row";
 import { answered, failed, type Held, patched, pickFailed, type Read } from "@/lib/lists/held";
 import {
@@ -51,7 +51,11 @@ export function SessionRecords({ sessionId }: { sessionId: string }) {
   const generation = useRef(0);
   /* A record an amendment takes off the list is replaced by a sentence (D-304-2). */
   const rows = useLeftRow();
-  const { clear: clearLeft } = rows;
+  const { clear: clearLeft, leave: leaveRow, giveBack: giveBackRow, failed: failedRead } = rows;
+  /* The amendment that sent the read again, for its answer to say where the
+     record went (D-317-5). */
+  const resent = useRef<ResentAmend | null>(null);
+  const pickAlert = useRef<HTMLParagraphElement>(null);
   /* The read still out: an amendment cannot patch rows that are for other
      filters, so it sends that read again (D-304-3). */
   const listRead = useRef<{
@@ -78,6 +82,13 @@ export function SessionRecords({ sessionId }: { sessionId: string }) {
         const page = await apiFetch<HistoryList>(`/history/mine?${query}`);
         if (mine !== generation.current) return;
         listRead.current = null;
+        const sent = resent.current;
+        resent.current = null;
+        if (sent !== null) {
+          const row = leftAfterRead(page.data, sent);
+          if (row === null) giveBackRow();
+          else leaveRow(row, sent.words);
+        }
         setState((previous) =>
           answered(previous, { entries: page.data, total: page.pagination.total }, read),
         );
@@ -89,17 +100,24 @@ export function SessionRecords({ sessionId }: { sessionId: string }) {
       } catch (error) {
         if (mine !== generation.current) return;
         listRead.current = null;
+        const sent = resent.current;
+        resent.current = null;
+        if (sent !== null && read === "pick") {
+          failedRead();
+          giveBackRow(pickAlert, { scroll: false });
+        }
         setState((previous) =>
           failed(previous, read, failureLine(error, "Could not load these records.")),
         );
       }
     },
-    [sessionId],
+    [sessionId, leaveRow, giveBackRow, failedRead],
   );
 
   useEffect(() => {
     const timer = setTimeout(() => {
       clearLeft();
+      resent.current = null;
       void load(scope, { blockId, interestLevel }, "pick");
     }, 0);
     return () => {
@@ -202,7 +220,11 @@ export function SessionRecords({ sessionId }: { sessionId: string }) {
         </div>
       </div>
 
-      <ListNote note={note} onRetry={() => load(scope, { blockId, interestLevel }, "retry")} />
+      <ListNote
+        note={note}
+        onRetry={() => load(scope, { blockId, interestLevel }, "retry")}
+        alertRef={pickAlert}
+      />
       {pickFailed(note) ? null : (
         <>
           {entries.length === 0 ? (
@@ -221,13 +243,20 @@ export function SessionRecords({ sessionId }: { sessionId: string }) {
             <OwnRecords
               entries={entries}
               rows={rows}
-              onAmended={(amended) => {
+              onAmended={(amended, at) => {
                 /* The server's answer replaces the record; one the interest
                    filter no longer takes is removed and the total drops. Nothing
                    is read again, and no read sent before may draw it back (D-304-1, D-304-3). */
                 const reading = listRead.current;
                 if (reading !== null) {
                   generation.current += 1;
+                  resent.current = {
+                    visitId: amended.visit.id,
+                    householdId: amended.visit.householdId,
+                    at,
+                    words: resentWords(reading.read),
+                    shown: () => true,
+                  };
                   void load(reading.view, reading.filters, reading.read);
                   return false;
                 }
