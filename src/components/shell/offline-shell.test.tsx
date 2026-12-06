@@ -1256,7 +1256,7 @@ describe("OfflineShell, a follow-up session's blocks", () => {
     await u.click(screen.getByRole("button", { name: "The list" }));
     await u.click(screen.getByRole("button", { name: "Leave" }));
 
-    // Focus the page still held inert would have been dropped, as a browser drops it.
+    // Focus given while the page was inert is dropped, as in a browser.
     expect(screen.getByRole("heading", { level: 1, name: "Offline" })).toHaveFocus();
   });
 

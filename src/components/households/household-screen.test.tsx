@@ -509,10 +509,11 @@ describe("the page's notice takes focus as the sheet closes (#300)", () => {
     serve(() => history);
     render(<HouseholdScreen householdId="h1" />);
     await sendFrom("Add to follow-up list", "What should the next visit do?", "Add to list");
-    await screen.findByText("Added to the follow-up list.");
-    // The page is inert until the sheet has left; a browser takes no focus before.
+    /* The notice taking focus is the last thing the sheet's close does, so the
+       member's next move comes after it. */
+    const notice = await screen.findByText("Added to the follow-up list.");
     await waitFor(() => {
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(notice).toHaveFocus();
     });
 
     const [header] = screen.getAllByRole("button", { name: "Add to follow-up list" });
@@ -543,7 +544,10 @@ describe("the page's notice takes focus as the sheet closes (#300)", () => {
       expect(confirm).toBeEnabled();
     });
     fireEvent.click(confirm);
-    await screen.findByText("Added to the follow-up list.");
+    const notice = await screen.findByText("Added to the follow-up list.");
+    await waitFor(() => {
+      expect(notice).toHaveFocus();
+    });
 
     header.focus();
     fireEvent.click(header);
