@@ -46,6 +46,14 @@ spec or schema change.
   `create-session-form` use the shared spy. `offline-shell` now checks the outcome rather
   than the recorded call. _Why:_ one model of inert, not four.
 
+- **D-318-7 · A test that moves focus while a confirmation is open moves it after the
+  confirmation goes.** #315's "moves nothing once focus has moved on" focused a link while
+  the Remove confirmation still made the page inert, so under the spy the move was dropped
+  and the held press nudged the page. It now waits for the confirmation to go, focuses the
+  link, checks it has focus, and only then lets the re-read fail. _Why:_ a member can move
+  focus only once the page is no longer inert. It still bites: with `saved-line.tsx`'s
+  `stillAt` check broken, it fails.
+
 ## Refines
 
 - **D-214-7 and D-221-14:** the seven confirm-path tests now fail if `useModal`'s return to
@@ -59,7 +67,7 @@ spec or schema change.
 
 ## Evidence
 
-`npm test`: 299 files, 5378 tests; lint and typecheck clean; household-screen 20 of 20;
+`npm test` after the rebase onto dev 5d33e4a: 304 files, 5525 tests; lint and typecheck clean; household-screen 20 of 20;
 reviewed with one fix.
 
 ## Known limits
