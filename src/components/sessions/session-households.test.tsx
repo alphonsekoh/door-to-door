@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { LINE_HEIGHT, linesPushDown } from "@/components/ui/lines-push-down";
 import userEvent from "@testing-library/user-event";
 import {
   afterEach,
@@ -1133,23 +1134,17 @@ describe("a read that fails after the households were shown (#301)", () => {
 
 /* A Remove that saved, then a re-read that failed: the row says so (D-315-5). */
 describe("a saved Remove whose re-read fails (#315)", () => {
-  let scrolls: MockInstance<Element["scrollIntoView"]>;
-  let boxes: MockInstance<Element["getBoundingClientRect"]>;
+  let scrollBy: MockInstance<Window["scrollBy"]>;
 
   const SAID =
     "Removed from this session. It is still on the follow-up list. What is shown may be out of date.";
 
   beforeEach(() => {
-    scrolls = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => undefined);
-    // jsdom lays nothing out: every box is on screen.
-    boxes = vi
-      .spyOn(Element.prototype, "getBoundingClientRect")
-      .mockReturnValue(new DOMRect(0, 100, 100, 40));
+    scrollBy = linesPushDown();
   });
 
   afterEach(() => {
-    scrolls.mockRestore();
-    boxes.mockRestore();
+    vi.restoreAllMocks();
   });
 
   /* The remove saves when the test says; every read after it fails, until `heal`. */
@@ -1245,19 +1240,17 @@ describe("a saved Remove whose re-read fails (#315)", () => {
     expect(screen.getAllByText(SAID)).toHaveLength(1);
   });
 
-  it("is brought into view, with its button, while the member is at it after a tap", async () => {
+  it("keeps the pressed button where it was, and the rows above shift up, while the member is at it after a tap", async () => {
     const user = userEvent.setup();
     const control = serveRemove("h2");
     mount();
-    const opener = await removeIt(user, control, "123 · #h2", false);
+    await removeIt(user, control, "123 · #h2", false);
 
-    const line = await screen.findByText(SAID);
-    expect(scrolls.mock.contexts).toContain(line);
-    expect(scrolls.mock.contexts).toContain(opener.parentElement);
+    await screen.findByText(SAID);
+    expect(scrollBy).toHaveBeenCalledWith({ top: LINE_HEIGHT, behavior: "instant" });
   });
 
-  it("is not brought into view once focus has moved on", async () => {
-    const user = userEvent.setup();
+  it("moves nothing once focus has moved on", async () => {
     const control = serveRemove("h2");
     mount();
     const opener = await screen.findByRole("button", {
@@ -1267,7 +1260,8 @@ describe("a saved Remove whose re-read fails (#315)", () => {
     fireEvent.click(
       within(screen.getByRole("alertdialog")).getByRole("button", { name: "Remove from session" }),
     );
-    await user.click(screen.getByRole("button", { name: "Add households" }));
+    // A link takes focus without a sheet, whose inert page would be held still behind it.
+    (await screen.findAllByRole("link"))[0]?.focus();
     await act(async () => {
       control.release();
       await new Promise((resolve) => setTimeout(resolve, 0));
@@ -1277,8 +1271,8 @@ describe("a saved Remove whose re-read fails (#315)", () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
 
-    const line = await screen.findByText(SAID);
-    expect(scrolls.mock.contexts).not.toContain(line);
+    await screen.findByText(SAID);
+    expect(scrollBy).not.toHaveBeenCalled();
   });
 
   it("goes with the next whole read, and the row leaves with its sentence", async () => {

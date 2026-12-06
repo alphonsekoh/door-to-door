@@ -1,8 +1,9 @@
 "use client";
 
-import { type RefObject, useLayoutEffect, useRef } from "react";
+import { type RefObject, useCallback, useEffect, useRef } from "react";
 import { HoldStill } from "@/components/ui/hold-still";
 import { OUT_OF_DATE } from "@/components/ui/list-note";
+import { watchScrolling } from "@/lib/hooks/use-press-focus";
 import { stillAt } from "@/lib/still-at";
 
 /*
@@ -12,9 +13,11 @@ import { stillAt } from "@/lib/still-at";
  * control in it, so what lands under a thumb that tapped is never a control
  * (D-300-3). The list's own line stays the announcement (D-196-25).
  *
- * It comes into view, the line and then the controls it pushed down, only
- * while the member is still at the controls (D-315-8): a late answer must not
- * pull them back from where they have gone (D-213-3).
+ * The button the member pressed stays exactly where it was (D-315-13): the line
+ * appears just above it, the rows above shift up, and a press again repeats
+ * that row's own action, never another row's. Only while the member is still at
+ * it: focus not moved on and no scrolling since the press (D-213-3). The line
+ * is nudged into view if it would land above the top.
  */
 export function SavedLine({
   words,
@@ -26,19 +29,49 @@ export function SavedLine({
   controls: RefObject<HTMLElement | null>;
   className?: string | undefined;
 }) {
-  const line = useRef<HTMLParagraphElement>(null);
-  useLayoutEffect(() => {
-    const control = controls.current;
-    if (words !== null && line.current !== null && control !== null && stillAt(control)) {
-      line.current.scrollIntoView({ block: "nearest", behavior: "instant" });
-      control.scrollIntoView({ block: "nearest", behavior: "instant" });
-    }
-  }, [words, controls]);
+  const pressed = useRef<HTMLElement | null>(null);
+  const scrolled = useRef(false);
+  const unwatch = useRef<(() => void) | null>(null);
+
+  const stop = useCallback(() => {
+    unwatch.current?.();
+    unwatch.current = null;
+    pressed.current = null;
+  }, []);
+
+  // The press itself, in the capture phase: a tap on an iPhone focuses no button to read it from.
+  useEffect(() => {
+    const press = (event: Event) => {
+      const button = event.target instanceof Element ? event.target.closest("button") : null;
+      if (button === null || !controls.current?.contains(button)) return;
+      stop();
+      pressed.current = button;
+      scrolled.current = false;
+      unwatch.current = watchScrolling(() => {
+        scrolled.current = true;
+      });
+    };
+    document.addEventListener("click", press, { capture: true });
+    return () => {
+      document.removeEventListener("click", press, { capture: true });
+      stop();
+    };
+  }, [controls, stop]);
+  // The line is drawn: the wait is over.
+  useEffect(() => stop, [words, stop]);
+
+  const keep = () => {
+    const row = controls.current;
+    if (row === null) return null;
+    const button = pressed.current?.isConnected ? pressed.current : null;
+    const control = button ?? row.querySelector("button") ?? row;
+    return !scrolled.current && stillAt(control) ? control : null;
+  };
 
   return (
-    <HoldStill watch={words} still open={words !== null} className={className}>
+    <HoldStill watch={words} still open={words !== null} keep={keep} className={className}>
       {words === null ? null : (
-        <p ref={line} className="scroll-clear-nav notice-info">
+        <p className="scroll-clear-nav notice-info">
           {words} {OUT_OF_DATE}
         </p>
       )}

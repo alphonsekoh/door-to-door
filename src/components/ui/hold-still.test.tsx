@@ -163,6 +163,16 @@ describe("HoldStill", () => {
     expect(seen).toContain("none");
     expect(seen[0]).toBe("");
     expect(document.documentElement.style.getPropertyValue("overflow-anchor")).toBe("");
+    expect(document.body.style.getPropertyValue("overflow-anchor")).toBe("");
+  });
+
+  it("holds a line in view behind a panel, where the page is inert", () => {
+    layout({ top: 300 });
+    const { page } = spies();
+    const { container, rerender } = render(<Page slots={[{ watch: "none", height: null }]} />);
+    container.setAttribute("inert", "");
+    rerender(<Page slots={[{ watch: "line", height: 60 }]} />);
+    expect(page).toHaveBeenCalledExactlyOnceWith({ top: 60, behavior: "instant" });
   });
 
   it("holds nothing and scrolls nothing while a leaving row's keep-still is out", () => {

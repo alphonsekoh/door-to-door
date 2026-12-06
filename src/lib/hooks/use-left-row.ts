@@ -233,12 +233,17 @@ export function useLeftRow(): LeftRows {
           scroller === null ? parseFloat(getComputedStyle(sentence).scrollMarginTop) || 0 : 0;
         // Against the scroll now, not at the press: the member may have read on past the row.
         const above = before.top - scrollOf(scroller) < clearance;
+        // A row that began below the view moved nothing in it, whatever went above it.
+        const reach = scroller === null ? window.innerHeight : scroller.clientHeight;
+        const below = before.top - scrollOf(scroller) >= reach;
         // Above: keep what followed the row where it was, the sentence's foot at its old foot.
-        // Not above: keep the sentence's top at the row's, which a line going in the same
+        // In view: keep the sentence's top at the row's, which a line going in the same
         // commit would otherwise have moved (D-315-4).
-        const shift = above
-          ? held.getBoundingClientRect().bottom + scrolledBy(scroller) - before.bottom
-          : held.getBoundingClientRect().top + scrolledBy(scroller) - before.top;
+        const shift = below
+          ? 0
+          : above
+            ? held.getBoundingClientRect().bottom + scrolledBy(scroller) - before.bottom
+            : held.getBoundingClientRect().top + scrolledBy(scroller) - before.top;
         if (Math.abs(shift) > 0.5) {
           (scroller ?? window).scrollBy({ top: shift, behavior: "instant" });
         }

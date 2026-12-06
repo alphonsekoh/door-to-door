@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { LINE_HEIGHT, linesPushDown } from "@/components/ui/lines-push-down";
 import userEvent from "@testing-library/user-event";
 import { type ReactElement, type ReactNode, useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
@@ -1490,23 +1491,17 @@ describe("the door in the table (#283)", () => {
 
 /* An Add to list that saved, then a re-read that failed: the row says so (D-315-5). */
 describe("a saved Add to list whose re-read fails (#315)", () => {
-  let scrolls: MockInstance<Element["scrollIntoView"]>;
-  let boxes: MockInstance<Element["getBoundingClientRect"]>;
+  let scrollBy: MockInstance<Window["scrollBy"]>;
 
   const three = [row("#05-12"), row("#05-13"), row("#06-01")];
   const SAID = "Added to the follow-up list. What is shown may be out of date.";
 
   beforeEach(() => {
-    scrolls = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => undefined);
-    // jsdom lays nothing out: every box is on screen.
-    boxes = vi
-      .spyOn(Element.prototype, "getBoundingClientRect")
-      .mockReturnValue(new DOMRect(0, 100, 100, 40));
+    scrollBy = linesPushDown();
   });
 
   afterEach(() => {
-    scrolls.mockRestore();
-    boxes.mockRestore();
+    vi.restoreAllMocks();
   });
 
   /* Each add saves at once; every read after the first is held for the test. */
@@ -1571,22 +1566,21 @@ describe("a saved Add to list whose re-read fails (#315)", () => {
     expect(screen.getByRole("status")).toHaveTextContent("What is shown may be out of date.");
   });
 
-  it("is brought into view, with its button, while the member is at it after a tap", async () => {
+  it("keeps the pressed button where it was, and the rows above shift up, while the member is at it after a tap", async () => {
     const user = userEvent.setup();
     const rereads = serveAdds();
     render(<AttentionList />);
-    const opener = await addAt(user, 0, false);
+    await addAt(user, 0, false);
     await waitFor(() => {
       expect(rereads).toHaveLength(1);
     });
     await rereads[0]?.refuse(new TypeError("offline"));
 
-    const line = await screen.findByText(SAID);
-    expect(scrolls.mock.contexts).toContain(line);
-    expect(scrolls.mock.contexts).toContain(opener);
+    await screen.findByText(SAID);
+    expect(scrollBy).toHaveBeenCalledWith({ top: LINE_HEIGHT, behavior: "instant" });
   });
 
-  it("is not brought into view once focus has moved on", async () => {
+  it("moves nothing once focus has moved on", async () => {
     const user = userEvent.setup();
     const rereads = serveAdds();
     render(<AttentionList />);
@@ -1597,8 +1591,8 @@ describe("a saved Add to list whose re-read fails (#315)", () => {
     screen.getByRole("searchbox").focus();
     await rereads[0]?.refuse(new TypeError("offline"));
 
-    const line = await screen.findByText(SAID);
-    expect(scrolls.mock.contexts).not.toContain(line);
+    await screen.findByText(SAID);
+    expect(scrollBy).not.toHaveBeenCalled();
   });
 
   it("keeps the first row's line when a second is added, and says both after the next failure", async () => {

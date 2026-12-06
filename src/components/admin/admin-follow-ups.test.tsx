@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { LINE_HEIGHT, linesPushDown } from "@/components/ui/lines-push-down";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import { AdminFollowUps, parseFollowUpTab } from "@/components/admin/admin-follow-ups";
 import type { FollowUp, FollowUpList } from "@/generated/types.gen";
@@ -979,24 +980,18 @@ describe("a read that fails after the list was shown (#301)", () => {
 
 /* A change that saved, then a re-read that failed: the row says so (D-315-5). */
 describe("a saved change whose re-read fails (#315)", () => {
-  let scrolls: MockInstance<Element["scrollIntoView"]>;
-  let boxes: MockInstance<Element["getBoundingClientRect"]>;
+  let scrollBy: MockInstance<Window["scrollBy"]>;
 
   const OUT = /^Marked done\. What is shown may be out of date\.$/;
   const listed = (id: string, household = `h${id}`) =>
     note(id, { status: "listed", householdId: household, unitNumber: `#05-${household}` });
 
   beforeEach(() => {
-    scrolls = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => undefined);
-    // jsdom lays nothing out: every box is on screen.
-    boxes = vi
-      .spyOn(Element.prototype, "getBoundingClientRect")
-      .mockReturnValue(new DOMRect(0, 100, 100, 40));
+    scrollBy = linesPushDown();
   });
 
   afterEach(() => {
-    scrolls.mockRestore();
-    boxes.mockRestore();
+    vi.restoreAllMocks();
   });
 
   /* The change saves when the test says; every read of a list after it fails, until `heal`. */
@@ -1047,23 +1042,23 @@ describe("a saved change whose re-read fails (#315)", () => {
     expect(at(screen.getAllByRole("button", { name: "Mark done" }), 0)).toHaveFocus();
   });
 
-  it("is brought into view while the member is at the control", async () => {
+  it("keeps the pressed control where it was while the member is at it", async () => {
     const control = server([listed("1")]);
     render(<AdminFollowUps />);
     fireEvent.click(await screen.findByRole("button", { name: "Mark done" }));
     await land(control);
-    const line = await screen.findByText(OUT);
-    expect(scrolls.mock.contexts).toContain(line);
+    await screen.findByText(OUT);
+    expect(scrollBy).toHaveBeenCalledWith({ top: LINE_HEIGHT, behavior: "instant" });
   });
 
-  it("is not brought into view once focus is elsewhere", async () => {
+  it("moves nothing once focus is elsewhere", async () => {
     const control = server([listed("1")]);
     render(<AdminFollowUps />);
     fireEvent.click(await screen.findByRole("button", { name: "Mark done" }));
     screen.getByRole("button", { name: "Dismissed" }).focus();
     await land(control);
-    const line = await screen.findByText(OUT);
-    expect(scrolls.mock.contexts).not.toContain(line);
+    await screen.findByText(OUT);
+    expect(scrollBy).not.toHaveBeenCalled();
   });
 
   it("goes with the next whole read, whose row leaves with its sentence", async () => {

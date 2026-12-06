@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { LINE_HEIGHT, linesPushDown } from "@/components/ui/lines-push-down";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { RevisitList } from "@/components/follow-ups/revisit-list";
@@ -731,29 +732,34 @@ describe("a saved change whose re-read fails (#315)", () => {
     expect(screen.getByRole("button", { name: "Reopen, #05-123" })).toHaveFocus();
   });
 
-  it("is brought into view, with the controls it pushed down, while the member is at them", async () => {
-    const { scrolled } = watchScrolls();
+  it("keeps the pressed control where it was, and the rows above shift up, while the member is at it", async () => {
+    const scrollBy = linesPushDown();
+    onTestFinished(() => {
+      vi.restoreAllMocks();
+    });
     const control = serve([entry("#05-123")]);
     render(<RevisitList active={ACTIVE} tick={1} isAdmin={false} />);
     const button = await screen.findByRole("button", { name: "Mark done, #05-123" });
     fireEvent.click(button);
     await land(control);
 
-    const line = await screen.findByText(SAID);
-    expect(scrolled.mock.contexts).toContain(line);
-    expect(scrolled.mock.contexts).toContain(button.parentElement);
+    await screen.findByText(SAID);
+    expect(scrollBy).toHaveBeenCalledWith({ top: LINE_HEIGHT, behavior: "instant" });
   });
 
-  it("is not brought into view once focus has moved on", async () => {
-    const { scrolled } = watchScrolls();
+  it("moves nothing once focus has moved on", async () => {
+    const scrollBy = linesPushDown();
+    onTestFinished(() => {
+      vi.restoreAllMocks();
+    });
     const control = serve([entry("#05-123")]);
     render(<RevisitList active={ACTIVE} tick={1} isAdmin={false} />);
     fireEvent.click(await screen.findByRole("button", { name: "Mark done, #05-123" }));
     screen.getByRole("link", { name: "Open block" }).focus();
     await land(control);
 
-    const line = await screen.findByText(SAID);
-    expect(scrolled.mock.contexts).not.toContain(line);
+    await screen.findByText(SAID);
+    expect(scrollBy).not.toHaveBeenCalled();
   });
 
   it("keeps the first row's line when another is marked done, and says both after the next failure", async () => {

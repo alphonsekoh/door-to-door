@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   clearanceOf,
   holdShift,
+  keepShift,
   measureSlot,
   scrollOf,
   scrolledBy,
@@ -83,9 +84,35 @@ describe("measureSlot", () => {
     });
   });
 
-  it("is nothing where it is hidden with nothing after it", () => {
+  it("starts where the drawn element before it ends when it is hidden with nothing after it", () => {
+    const root = mount(
+      '<p id="before"></p><div id="skip" hidden></div><div id="slot" hidden></div>',
+    );
+    box(part(root, "#before"), 20, 90);
+    expect(measureSlot(part(root, "#slot"))).toEqual({ top: 90, extent: 0 });
+  });
+
+  it("starts at its parent's content when hidden, alone and last", () => {
     const root = mount('<div id="slot" hidden></div>');
-    expect(measureSlot(part(root, "#slot"))).toEqual({ top: 0, extent: 0 });
+    box(root, 30, 300);
+    vi.spyOn(window, "getComputedStyle").mockReturnValue({
+      borderTopWidth: "2px",
+      paddingTop: "8px",
+    } as CSSStyleDeclaration);
+    expect(measureSlot(part(root, "#slot"))).toEqual({ top: 40, extent: 0 });
+  });
+
+  it("starts at its parent's top where the style says nothing", () => {
+    const root = mount('<div id="slot" hidden></div>');
+    box(root, 30, 300);
+    vi.spyOn(window, "getComputedStyle").mockReturnValue({} as CSSStyleDeclaration);
+    expect(measureSlot(part(root, "#slot")).top).toBe(30);
+  });
+
+  it("starts at 0 when hidden with no parent", () => {
+    const slot = document.createElement("div");
+    slot.hidden = true;
+    expect(measureSlot(slot)).toEqual({ top: 0, extent: 0 });
   });
 
   it("is nothing where it is hidden, and starts where what follows it does", () => {
@@ -144,8 +171,29 @@ describe("holdShift", () => {
     expect(holdShift({ slotTop: 455, scroll: 400, clearance: 56, before: 0, after: 60 })).toBe(60);
   });
 
+  it("holds a line in view behind a locked page, and not one below its foot", () => {
+    const locked = { slotTop: 500, scroll: 400, clearance: 56, locked: true, reach: 700 };
+    expect(holdShift({ ...locked, before: 0, after: 60 })).toBe(60);
+    expect(holdShift({ ...locked, slotTop: 1100, before: 0, after: 60 })).toBe(0);
+  });
+
   it("ignores a change of half a pixel or less", () => {
     expect(holdShift({ ...above, before: 10, after: 10.5 })).toBe(0);
     expect(holdShift({ ...above, before: 10, after: 10.6 })).toBeCloseTo(0.6);
+  });
+});
+
+describe("keepShift", () => {
+  it("is how far the control moved down, to put it back", () => {
+    expect(keepShift({ controlTop: 300, controlNow: 340, lineTop: 300, floor: 56 })).toBe(40);
+  });
+
+  it("scrolls back up by the smallest amount that brings a line above the floor into view", () => {
+    // Held, the line would sit at 50 and the floor is 56: 6 more, so the control ends 6 lower.
+    expect(keepShift({ controlTop: 90, controlNow: 130, lineTop: 90, floor: 56 })).toBe(34);
+  });
+
+  it("is nothing for a move of half a pixel or less", () => {
+    expect(keepShift({ controlTop: 300, controlNow: 300.4, lineTop: 300, floor: 56 })).toBe(0);
   });
 });

@@ -288,7 +288,7 @@ describe("a line above the view", () => {
     Reflect.deleteProperty(Element.prototype, "scrollBy");
   });
 
-  it("scrolls the page by the reload line's height as it comes, and by Loaded. as that goes", () => {
+  it("scrolls the page by the reload line's height as it comes, and takes it back as the line goes", () => {
     const scrollBy = above();
     const { rerender } = render(<Page note={null} />);
     rerender(<Page note={reload()} />);

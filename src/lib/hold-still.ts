@@ -22,17 +22,37 @@ function nextShown(slot: HTMLElement): Element | null {
   return next;
 }
 
+/* Where a slot not drawn and last in its parent would start: after what is drawn before it, else at the parent's content. */
+function endOfParent(slot: HTMLElement): number {
+  let before = slot.previousElementSibling;
+  while (before instanceof HTMLElement && before.hidden) before = before.previousElementSibling;
+  if (before !== null) return before.getBoundingClientRect().bottom;
+  const parent = slot.parentElement;
+  if (parent === null) return 0;
+  const style = getComputedStyle(parent);
+  return (
+    parent.getBoundingClientRect().top +
+    (parseFloat(style.borderTopWidth) || 0) +
+    (parseFloat(style.paddingTop) || 0)
+  );
+}
+
 /*
  * Where a slot starts in the viewport and how far it reaches: from its top to
  * the next element's top, which counts the margin it collapses with, or its own
- * height when nothing follows. Only this slot, so two slots changing in one
- * commit never count each other. A slot not drawn reaches 0 and starts where
- * what follows it does.
+ * height when nothing follows. A slot opens with the gap the next element had
+ * above it, as a margin and not padding: the reach runs to the next's top, so
+ * padding above the line would count that gap a second time. Only this slot, so
+ * two slots changing in one commit never count each other. A slot not drawn
+ * reaches 0 and starts where what follows it does, or where its parent's drawn
+ * content ends when nothing does.
  */
 export function measureSlot(slot: HTMLElement): { top: number; extent: number } {
   const next = nextShown(slot);
   const own = slot.hidden ? null : slot.getBoundingClientRect();
-  if (own === null) return { top: next?.getBoundingClientRect().top ?? 0, extent: 0 };
+  if (own === null) {
+    return { top: next === null ? endOfParent(slot) : next.getBoundingClientRect().top, extent: 0 };
+  }
   return { top: own.top, extent: (next?.getBoundingClientRect().top ?? own.bottom) - own.top };
 }
 
@@ -52,14 +72,45 @@ export function holdShift({
   after,
   scroll,
   clearance,
+  locked = false,
+  reach = 0,
 }: {
   slotTop: number;
   before: number;
   after: number;
   scroll: number;
   clearance: number;
+  /* A page held inert behind a panel: nobody can scroll it, so a line in view moves it too. */
+  locked?: boolean;
+  /* How far down the view goes, for a locked page. */
+  reach?: number;
 }): number {
-  if (slotTop - scroll >= clearance) return 0;
+  const at = slotTop - scroll;
+  if (locked ? at >= reach : at >= clearance) return 0;
   const change = after - before;
   return Math.abs(change) > 0.5 ? change : 0;
+}
+
+/*
+ * How far to scroll to put the control a member pressed back where it was
+ * after a line was drawn above it (D-315-13): by how far it moved down. When
+ * that would leave the line's top above `floor` (the view's top and what the
+ * banner covers), the smallest scroll that brings it into view, and the control
+ * is left that far lower.
+ */
+export function keepShift({
+  controlTop,
+  controlNow,
+  lineTop,
+  floor,
+}: {
+  controlTop: number;
+  controlNow: number;
+  lineTop: number;
+  floor: number;
+}): number {
+  const back = controlNow - controlTop;
+  const nudge = Math.min(0, lineTop - back - floor);
+  const shift = back + nudge;
+  return Math.abs(shift) > 0.5 ? shift : 0;
 }

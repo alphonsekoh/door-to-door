@@ -5,6 +5,25 @@ import { heldForRow, holdAnchoring } from "@/lib/anchoring";
 const anchor = (element: HTMLElement) => element.style.getPropertyValue("overflow-anchor");
 
 describe("holdAnchoring", () => {
+  it("switches the page's <html> and <body> both, and brings both back (D-315-12)", () => {
+    const row = holdAnchoring(document.documentElement, "row");
+    const line = holdAnchoring(document.documentElement, "line");
+    expect(anchor(document.documentElement)).toBe("none");
+    expect(anchor(document.body)).toBe("none");
+    row();
+    expect(anchor(document.body)).toBe("none");
+    line();
+    expect(anchor(document.documentElement)).toBe("");
+    expect(anchor(document.body)).toBe("");
+  });
+
+  it("leaves <body> alone for a panel's body", () => {
+    const element = document.createElement("div");
+    const release = holdAnchoring(element, "line");
+    expect(anchor(document.body)).toBe("");
+    release();
+  });
+
   it("turns anchoring off until the hold is released", () => {
     const element = document.createElement("div");
     const release = holdAnchoring(element, "row");

@@ -10,17 +10,27 @@ type Holds = Record<HoldKind, number>;
 
 const holds = new WeakMap<HTMLElement, Holds>();
 
+/*
+ * The page's scroller is `<html>`, but Chromium on Home honours `overflow-anchor`
+ * on `<body>` only (D-315-12): both are switched, and both come back.
+ */
+function switched(element: HTMLElement): HTMLElement[] {
+  return element === document.documentElement ? [element, document.body] : [element];
+}
+
 export function holdAnchoring(element: HTMLElement, kind: HoldKind): () => void {
   const counts = holds.get(element) ?? { row: 0, line: 0 };
   holds.set(element, counts);
   counts[kind] += 1;
-  element.style.setProperty("overflow-anchor", "none");
+  for (const target of switched(element)) target.style.setProperty("overflow-anchor", "none");
   let released = false;
   return () => {
     if (released) return;
     released = true;
     counts[kind] -= 1;
-    if (counts.row + counts.line === 0) element.style.removeProperty("overflow-anchor");
+    if (counts.row + counts.line === 0) {
+      for (const target of switched(element)) target.style.removeProperty("overflow-anchor");
+    }
   };
 }
 

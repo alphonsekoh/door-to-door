@@ -216,7 +216,7 @@ function FollowUpControls({
 
   return (
     <>
-      <SavedLine words={said} controls={controls} className="pt-2" />
+      <SavedLine words={said} controls={controls} className="mt-2" />
       {failure === null ? null : (
         <p role="alert" className="mt-2 notice-danger">
           {failure}

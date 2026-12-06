@@ -98,7 +98,7 @@ function AddToListCell({ said, onAdd }: { said: string | null; onAdd: () => void
         ref={button}
         type="button"
         onClick={onAdd}
-        className="min-h-11 btn-secondary rounded-lg px-4 text-body font-medium list-table:whitespace-nowrap"
+        className="min-h-11 btn-secondary scroll-clear-nav rounded-lg px-4 text-body font-medium list-table:whitespace-nowrap"
       >
         Add to list
       </button>

@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { LINE_HEIGHT, linesPushDown } from "@/components/ui/lines-push-down";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import { FollowUpsScreen, parseFollowUpView } from "@/components/follow-ups/follow-ups-screen";
 import type { FollowUp, FollowUpList } from "@/generated/types.gen";
@@ -1141,20 +1142,14 @@ describe("a read that fails after the list was shown (#301)", () => {
  */
 describe("a saved change whose re-read fails (#315)", () => {
   const OUT = "What is shown may be out of date.";
-  let scrolls: MockInstance<Element["scrollIntoView"]>;
-  let boxes: MockInstance<Element["getBoundingClientRect"]>;
+  let scrollBy: MockInstance<Window["scrollBy"]>;
 
   beforeEach(() => {
-    scrolls = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => undefined);
-    // jsdom lays nothing out: every box is on screen.
-    boxes = vi
-      .spyOn(Element.prototype, "getBoundingClientRect")
-      .mockReturnValue(new DOMRect(0, 100, 100, 40));
+    scrollBy = linesPushDown();
   });
 
   afterEach(() => {
-    boxes.mockRestore();
-    scrolls.mockRestore();
+    vi.restoreAllMocks();
   });
 
   /* The change saves when the test says; every read after it fails, until `heal`. */
@@ -1216,7 +1211,7 @@ describe("a saved change whose re-read fails (#315)", () => {
     );
   });
 
-  it("is brought into view, with the controls it pushed down, while the member is at the control", async () => {
+  it("keeps the pressed control where it was, and the rows above shift up, while the member is at it", async () => {
     const control = server([note("1")]);
     render(<FollowUpsScreen />);
     const button = await screen.findByRole("button", { name: "Mark done" });
@@ -1225,14 +1220,10 @@ describe("a saved change whose re-read fails (#315)", () => {
     await waitFor(() => {
       expect(savedLine()).toHaveLength(1);
     });
-
-    const [line] = savedLine();
-    expect(scrolls.mock.contexts).toContain(line);
-    expect(scrolls.mock.contexts).toContain(button.parentElement);
-    expect(scrolls).toHaveBeenCalledWith({ block: "nearest", behavior: "instant" });
+    expect(scrollBy).toHaveBeenCalledWith({ top: LINE_HEIGHT, behavior: "instant" });
   });
 
-  it("is not brought into view once the member has moved on to something else", async () => {
+  it("moves nothing once the member has moved on to something else", async () => {
     const control = server([note("1")]);
     render(<FollowUpsScreen />);
     fireEvent.click(await screen.findByRole("button", { name: "Mark done" }));
@@ -1241,7 +1232,7 @@ describe("a saved change whose re-read fails (#315)", () => {
     await waitFor(() => {
       expect(savedLine()).toHaveLength(1);
     });
-    expect(scrolls.mock.contexts).not.toContain(savedLine()[0]);
+    expect(scrollBy).not.toHaveBeenCalled();
   });
 
   it("keeps the first row's line when another row is pressed, and says both after the next failure", async () => {

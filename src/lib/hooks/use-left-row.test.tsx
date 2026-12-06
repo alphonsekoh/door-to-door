@@ -367,6 +367,17 @@ describe("useLeftRow keeping the screen still", () => {
     expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: 50, behavior: "instant" });
   });
 
+  it("scrolls nothing for a row that began below the view, whatever went above it", async () => {
+    const scrollBy = boxes({ row: [900, 1100], line: [850, 900] });
+    const held = setup();
+    fireEvent.click(screen.getByRole("button", { name: "Done b" }));
+    act(() => {
+      held.answer();
+    });
+    await screen.findByRole("status");
+    expect(scrollBy).not.toHaveBeenCalled();
+  });
+
   it("scrolls nothing when the browser already held the page, as Chromium's anchoring does", async () => {
     const scrollBy = boxes({ row: [-300, -100], line: [-300, -100] });
     const held = setup();
