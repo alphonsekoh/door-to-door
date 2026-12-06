@@ -25,6 +25,24 @@ let latest: Press | null = null;
  * it: focus not moved on and no scrolling since the press (D-213-3). The line
  * is nudged into view if it would land above the top.
  */
+/*
+ * Where the line goes: before the first button on the pressed button's visual line, so the
+ * pressed button keeps its horizontal place as well as its top (the slot is a full flex line of
+ * its own). Null, drawn in place, when that is the controls' first button. Read at press time.
+ */
+function lineStart(row: HTMLElement, pressed: HTMLButtonElement): HTMLElement | null {
+  const buttons = [...row.querySelectorAll("button")];
+  let at = buttons.indexOf(pressed);
+  if (at === -1) return null;
+  const top = pressed.getBoundingClientRect().top;
+  while (at > 0) {
+    const before = buttons[at - 1];
+    if (before === undefined || Math.abs(before.getBoundingClientRect().top - top) > 1) break;
+    at -= 1;
+  }
+  return at === 0 ? null : (buttons[at] ?? null);
+}
+
 export function SavedLine({
   words,
   controls,
@@ -90,9 +108,7 @@ export function SavedLine({
       focusAt.current = document.activeElement;
       scrolled.current = false;
       // Above the first button as it stands; between buttons when a later one was pressed.
-      if (said.current === null) {
-        placeAbove(row.querySelector("button") === button || row === button ? null : button);
-      }
+      if (said.current === null) placeAbove(lineStart(row, button));
       unwatch.current = watchScrolling(() => {
         scrolled.current = true;
       });
@@ -102,6 +118,8 @@ export function SavedLine({
       document.removeEventListener("click", onPress, { capture: true });
       stop();
       hostRef.current?.remove();
+      hostRef.current = null;
+      setHost(null);
     };
   }, [controls, stop, placeAbove]);
   // The line is drawn: the wait is over.

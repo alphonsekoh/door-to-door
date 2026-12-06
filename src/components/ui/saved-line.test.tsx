@@ -401,4 +401,76 @@ describe("SavedLine", () => {
     expect(remove).toHaveBeenCalledWith("wheel", expect.any(Function), expect.anything());
     unmount();
   });
+  describe("buttons that wrap onto lines", () => {
+    // Add to list on a line of its own; Edit, Withdraw and Dismiss sharing the next one.
+    const TOPS: Record<string, number> = { Add: 100, Edit: 150, Withdraw: 150, Dismiss: 150 };
+
+    function Wrapped({ words }: { words: string | null }) {
+      const ref = useRef<HTMLDivElement>(null);
+      return (
+        <div>
+          <SavedLine words={words} controls={ref} />
+          <div ref={ref}>
+            {Object.keys(TOPS).map((name) => (
+              <button key={name} type="button">
+                {name}
+              </button>
+            ))}
+          </div>
+        </div>
+      );
+    }
+
+    function stubTops(tops: Record<string, number>) {
+      vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+        this: Element,
+      ) {
+        return new DOMRect(0, tops[this.textContent] ?? 0, 10, 10);
+      });
+    }
+
+    it.each(["Withdraw", "Dismiss"])(
+      "puts the line before the first button on %s's line, so it keeps its place along the row",
+      (name) => {
+        stubTops(TOPS);
+        const { container } = render(<Wrapped words={null} />);
+        fireEvent.click(screen.getByText(name));
+        const host = container.querySelector("[data-slot-host]");
+        expect(host?.nextElementSibling).toBe(screen.getByText("Edit"));
+      },
+    );
+
+    it("draws in place when the pressed button shares the first button's line", () => {
+      stubTops({ Add: 100, Edit: 100, Withdraw: 100, Dismiss: 150 });
+      const { container } = render(<Wrapped words={null} />);
+      fireEvent.click(screen.getByText("Edit"));
+      expect(container.querySelector("[data-slot-host]")).toBeNull();
+    });
+
+    it("takes a button within a pixel of the pressed one's top for the same line", () => {
+      stubTops({ Add: 100, Edit: 149.5, Withdraw: 150, Dismiss: 152 });
+      const { container } = render(<Wrapped words={null} />);
+      fireEvent.click(screen.getByText("Withdraw"));
+      expect(container.querySelector("[data-slot-host]")?.nextElementSibling).toBe(
+        screen.getByText("Edit"),
+      );
+    });
+
+    it("goes before the pressed button itself when it begins its line", () => {
+      stubTops(TOPS);
+      const { container } = render(<Wrapped words={null} />);
+      fireEvent.click(screen.getByText("Edit"));
+      expect(container.querySelector("[data-slot-host]")?.nextElementSibling).toBe(
+        screen.getByText("Edit"),
+      );
+    });
+
+    it("leaves no host behind on leaving", () => {
+      stubTops(TOPS);
+      const { unmount } = render(<Wrapped words={null} />);
+      fireEvent.click(screen.getByText("Dismiss"));
+      unmount();
+      expect(document.querySelector("[data-slot-host]")).toBeNull();
+    });
+  });
 });
