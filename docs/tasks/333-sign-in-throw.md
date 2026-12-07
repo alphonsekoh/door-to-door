@@ -56,7 +56,7 @@ untouched (Auth.js routes are outside the contract, D-120-9).
 ## Evidence
 
 - Gates: 361 files, 7024 tests under coverage, `password-sign-in.ts` at 100%; lint,
-  typecheck and format clean. Linux E2E: to come.
+  typecheck and format clean. Linux container E2E on 11f25ee (dev f0ec1eb): 251 passed, 42 skipped, 0 failed.
 - Bite proofs, each failing the named tests:
   - M1 dropping the try/catch: 5 tests, plus unhandled rejections;
   - M2 resending on "unfinished"; M3 mapping it to the generic failure;
