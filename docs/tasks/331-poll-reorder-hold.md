@@ -88,7 +88,7 @@ Choices 1 to 4 below were taken as defaults by the orchestrator and are **open t
 ## Evidence
 
 - Gates: 363 files, 7075 tests under coverage, `src/lib/**` at 100%; lint, typecheck and
-  format clean. Linux E2E: to come.
+  format clean. Linux container E2E on 672886f (dev c711b99): 251 passed, 42 skipped, 0 failed.
 - Bite proofs, each failing the named tests: the plan's 11, plus `staying` returning every
   key; the fallback ignoring `staying`; the focused sentence not required to be staying; a
   focused moved control held anyway; `inStayingRow = false`; `still={polled !== null}`; the
