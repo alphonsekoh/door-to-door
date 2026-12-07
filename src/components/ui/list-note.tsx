@@ -4,6 +4,7 @@ import {
   type ReactNode,
   type RefObject,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -58,6 +59,8 @@ export function ListNote({
   words?: string;
 }) {
   const { notePress, giveBack } = usePressFocus();
+  /* Two lines can show in one dialog, each with a Try again: the id tells a screen reader which is which. */
+  const lineId = useId();
   const [retrying, setRetrying] = useState(false);
   const loaded = useRef<HTMLParagraphElement>(null);
   const tryAgainButton = useRef<HTMLButtonElement>(null);
@@ -102,6 +105,7 @@ export function ListNote({
         type="button"
         ref={tryAgainButton}
         disabled={retrying}
+        aria-describedby={lineId}
         onClick={() => void retry(onRetry)}
         className={
           note?.kind === "failed" && note.read === "pick"
@@ -136,6 +140,7 @@ export function ListNote({
         >
           <p
             key={held.n}
+            id={lineId}
             ref={alertRef}
             tabIndex={alertRef ? -1 : undefined}
             className="px-3 py-2 text-body"
@@ -149,7 +154,7 @@ export function ListNote({
 
     return (
       <div className="flex flex-wrap items-center gap-x-3">
-        <p key={held.n} role="status" className="text-caption text-foreground-muted">
+        <p key={held.n} id={lineId} role="status" className="text-caption text-foreground-muted">
           {words ?? `${held.message} ${OUT_OF_DATE}`}
         </p>
         {tryAgain}

@@ -33,6 +33,22 @@ describe("ListNote", () => {
     expect(document.body).toHaveFocus();
   });
 
+  it("describes each Try again by its own line, so two in one dialog can be told apart", () => {
+    render(
+      <>
+        <ListNote note={reload()} onRetry={() => Promise.resolve()} />
+        <PanelNote note={reload()} onRetry={() => Promise.resolve()} />
+        <ListNote note={pick()} onRetry={() => Promise.resolve()} />
+      </>,
+    );
+    const [own, panel, picked] = screen.getAllByRole("button", { name: "Try again" });
+    expect(own).toHaveAccessibleDescription("No. What is shown may be out of date.");
+    expect(panel).toHaveAccessibleDescription(
+      "The list behind this panel could not be read again.",
+    );
+    expect(picked).toHaveAccessibleDescription("No.");
+  });
+
   it("has no Try again where the pressed control is the retry", () => {
     render(<ListNote note={reload()} />);
     expect(screen.queryByRole("button")).toBeNull();

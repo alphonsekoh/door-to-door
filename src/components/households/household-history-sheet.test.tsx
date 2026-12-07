@@ -7,6 +7,7 @@ import { PanelNote } from "@/components/ui/list-note";
 import { SheetPresence } from "@/components/ui/sheet";
 import type { FollowUp, HouseholdHistory } from "@/generated/types.gen";
 import type * as ApiClientModule from "@/lib/api-client";
+import { ApiRequestError } from "@/lib/api-client";
 import { historyPath } from "@/lib/households/history-pages";
 import { focusDropped, pressByKey } from "../../../test/focus-dropped";
 
@@ -149,6 +150,37 @@ describe("HouseholdHistorySheet", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("says the server's own words when the first read is refused, and offers Try again", async () => {
+    apiFetch.mockImplementation(() =>
+      Promise.reject(
+        new ApiRequestError(404, { error: { code: "not_found", message: "No such unit." } }),
+      ),
+    );
+    render(<Opener />);
+    fireEvent.click(screen.getByRole("button", { name: "History" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("No such unit.");
+    expect(within(alert).getByRole("button", { name: "Try again" })).toBeInTheDocument();
+  });
+
+  it("says the server's own words when a read after a change is refused", async () => {
+    serve((call) =>
+      call === 1
+        ? { ...history, followUps: [owed] }
+        : Promise.reject(
+            new ApiRequestError(404, { error: { code: "not_found", message: "No such unit." } }),
+          ),
+    );
+    render(<Opener />);
+    fireEvent.click(screen.getByRole("button", { name: "History" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Mark done" }));
+
+    expect(await within(screen.getByRole("dialog")).findByRole("status")).toHaveTextContent(
+      "No such unit. What is shown may be out of date.",
+    );
+  });
+
   it("reads again after a change, and tells the screen under it", async () => {
     const onChanged = vi.fn();
     serve((call) =>
@@ -255,32 +287,36 @@ describe("HouseholdHistorySheet", () => {
     });
   });
 
-  it("keeps focus on Try again when it fails, and moves it to Loaded. when it reads", async () => {
+  it("gives focus back to Try again when a failed read leaves the press's focus dropped, and to Loaded. when it reads", async () => {
     const user = userEvent.setup();
     let reads = 0;
+    let fail: (reason: unknown) => void = () => undefined;
     let answer: (value: HouseholdHistory) => void = () => undefined;
     apiFetch.mockImplementation((_path: string, init?: { method?: string }) => {
       if (init?.method !== undefined) return Promise.resolve({});
       reads += 1;
       if (reads === 1) return Promise.resolve({ ...history, followUps: [owed] });
-      if (reads < 4) return Promise.reject(new TypeError("offline"));
-      return new Promise<HouseholdHistory>((resolve) => {
+      if (reads === 2) return Promise.reject(new TypeError("offline"));
+      return new Promise<HouseholdHistory>((resolve, reject) => {
         answer = resolve;
+        fail = reject;
       });
     });
     render(<Opener />);
     fireEvent.click(screen.getByRole("button", { name: "History" }));
     fireEvent.click(await screen.findByRole("button", { name: "Mark done" }));
     const panel = screen.getByRole("dialog");
-    const first = await within(panel).findByText(/^Could not load this unit\./);
+    await within(panel).findByText(/^Could not load this unit\./);
 
-    const tryAgain = within(panel).getByRole("button", { name: "Try again" });
-    tryAgain.focus();
-    fireEvent.click(tryAgain);
-    await waitFor(() => {
-      expect(within(panel).getByText(/^Could not load this unit\./)).not.toBe(first);
+    await pressByKey(user, within(panel).getByRole("button", { name: "Try again" }));
+    await focusDropped();
+    await act(async () => {
+      fail(new TypeError("offline"));
+      await Promise.resolve();
     });
-    expect(within(panel).getByRole("button", { name: "Try again" })).toHaveFocus();
+    await waitFor(() => {
+      expect(within(panel).getByRole("button", { name: "Try again" })).toHaveFocus();
+    });
 
     await pressByKey(user, within(panel).getByRole("button", { name: "Try again" }));
     await focusDropped();

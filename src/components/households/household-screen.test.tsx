@@ -632,7 +632,10 @@ describe("a saved change whose re-read fails (#324)", () => {
   const withOwed = { ...history, followUps: [owed] };
 
   it("puts the line after the header's notice and before the panel, and no line on the row for a header action", async () => {
-    const control = server({ ...history, followUps: [] });
+    const control = server({
+      ...history,
+      followUps: [{ ...owed, doneAt: AT, doneBy: { id: "u2", name: "Ben Lim", image: null } }],
+    });
     useRole.mockReturnValue({ userId: "u1", isAdmin: true });
     render(<HouseholdScreen householdId="h1" />);
     fireEvent.click(
@@ -655,27 +658,58 @@ describe("a saved change whose re-read fails (#324)", () => {
     const panel = screen.getByRole("region", { name: "What we know about this unit" });
     expect(sent.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(line.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText(/Done by Ben Lim/)).toBeInTheDocument();
     expect(rowLine()).toHaveLength(0);
+    expect(sent).toHaveFocus();
   });
 
-  it("re-sends the same read on Try again, which fails to a new line and keeps focus on it", async () => {
+  it("re-sends the same read on Try again, and gives focus back to it when the press dropped it", async () => {
+    const user = userEvent.setup();
     const control = server(withOwed);
     render(<HouseholdScreen householdId="h1" />);
     fireEvent.click(await screen.findByRole("button", { name: "Mark done" }));
     await land(control);
-    const before = await waitFor(screenLine);
+    await waitFor(screenLine);
 
-    const tryAgain = screen.getByRole("button", { name: "Try again" });
-    tryAgain.focus();
+    let fail: (reason: unknown) => void = () => undefined;
     apiFetch.mockClear();
-    fireEvent.click(tryAgain);
-    await waitFor(() => {
-      expect(apiFetch).toHaveBeenCalledWith(historyPath("h1"));
+    apiFetch.mockImplementation(
+      () =>
+        new Promise<HouseholdHistory>((_resolve, reject) => {
+          fail = reject;
+        }),
+    );
+    await pressByKey(user, screen.getByRole("button", { name: "Try again" }));
+    await focusDropped();
+    expect(apiFetch).toHaveBeenCalledWith(historyPath("h1"));
+    await act(async () => {
+      fail(new TypeError("offline"));
+      await Promise.resolve();
     });
     await waitFor(() => {
-      expect(screenLine()).not.toBe(before);
+      expect(screen.getByRole("button", { name: "Try again" })).toHaveFocus();
     });
-    expect(screen.getByRole("button", { name: "Try again" })).toHaveFocus();
+  });
+
+  it("says the server's own words when the re-read is refused", async () => {
+    const control = server(withOwed);
+    render(<HouseholdScreen householdId="h1" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Mark done" }));
+    apiFetch.mockImplementation((_path: string, init?: { method?: string }) => {
+      if (init?.method !== undefined) return Promise.resolve({});
+      return control.saved
+        ? Promise.reject(
+            new ApiRequestError(404, { error: { code: "not_found", message: "No such unit." } }),
+          )
+        : Promise.resolve(withOwed);
+    });
+    await act(async () => {
+      control.saved = true;
+      control.release();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(await screen.findByText(`No such unit. ${OUT}`)).toBeInTheDocument();
   });
 
   it("says Loaded. and takes focus there once Try again reads, and the unit is redrawn", async () => {
