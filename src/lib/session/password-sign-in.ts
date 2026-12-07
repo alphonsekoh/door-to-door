@@ -10,7 +10,8 @@ type CredentialsSignIn = (
  * those on one message (D-15-1). "expired" is only Auth.js's CSRF check,
  * which it makes before it reads the credentials, so telling it apart says
  * nothing about accounts.
- * "unfinished" is the request itself failing: it says nothing about the account.
+ * "unfinished" is the connection, not the account: a request that failed or
+ * had no answer, or none sent offline.
  */
 export type PasswordSignIn = "signed-in" | "refused" | "expired" | "unfinished";
 
@@ -22,7 +23,7 @@ async function attempt(
   email: string,
   password: string,
 ): Promise<PasswordSignIn> {
-  let answer;
+  let answer: Awaited<ReturnType<CredentialsSignIn>>;
   try {
     answer = await signIn("credentials", { email, password, redirect: false });
   } catch {

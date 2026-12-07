@@ -557,6 +557,23 @@ describe("SignInForm", () => {
         online.mockRestore();
       }
     });
+
+    it("reads whether the phone is online when it sends, not when it drew", async () => {
+      const user = userEvent.setup();
+      const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+      try {
+        render(<SignInForm />);
+        await user.type(screen.getByLabelText("Email"), "a@b.c");
+        await user.type(screen.getByLabelText("Password"), "password123");
+        online.mockReturnValue(false);
+        await user.click(screen.getByRole("button", { name: "Sign in" }));
+
+        expect(await screen.findByRole("alert")).toHaveTextContent(UNFINISHED);
+        expect(signIn).not.toHaveBeenCalled();
+      } finally {
+        online.mockRestore();
+      }
+    });
   });
 
   describe("after the app signed the member out", () => {
