@@ -483,6 +483,82 @@ describe("SignInForm", () => {
     });
   });
 
+  describe("when the request does not finish (#333)", () => {
+    const expired = { error: "MissingCSRF", code: undefined, status: 200, ok: true, url: null };
+    const UNFINISHED = "Sign-in didn't finish. Check your connection and try again.";
+
+    async function submit() {
+      const user = userEvent.setup();
+      render(<SignInForm />);
+      await user.type(screen.getByLabelText("Email"), "a@b.c");
+      await user.type(screen.getByLabelText("Password"), "password123");
+      await user.click(screen.getByRole("button", { name: "Sign in" }));
+      return user;
+    }
+
+    it("says so, lets the member try again and keeps what was typed, when the request throws", async () => {
+      signIn.mockRejectedValue(new TypeError("Failed to fetch"));
+      await submit();
+
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent(UNFINISHED);
+      expect(alert).not.toHaveTextContent(/unknown|no such|deactivated|exists/i);
+      expect(screen.getByRole("button", { name: "Sign in" })).toBeEnabled();
+      expect(signIn).toHaveBeenCalledOnce();
+      expect(goTo).not.toHaveBeenCalled();
+      expect(clearCaches).not.toHaveBeenCalled();
+      expect(clearLocalCopy).not.toHaveBeenCalled();
+      expect(screen.getByLabelText("Email")).toHaveValue("a@b.c");
+    });
+
+    it("says the same when the CSRF resend throws", async () => {
+      signIn.mockResolvedValueOnce(expired).mockRejectedValueOnce(new TypeError("Load failed"));
+      await submit();
+
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent(UNFINISHED);
+      expect(alert).not.toHaveTextContent(/expired|incorrect/i);
+      expect(signIn).toHaveBeenCalledTimes(2);
+    });
+
+    it("says the same when next-auth answers nothing", async () => {
+      signIn.mockResolvedValueOnce(undefined);
+      await submit();
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(UNFINISHED);
+      expect(screen.getByRole("button", { name: "Sign in" })).toBeEnabled();
+    });
+
+    it("puts focus back on Sign in when the request throws", async () => {
+      let fail: (reason: Error) => void = () => undefined;
+      signIn.mockReturnValue(
+        new Promise((_, reject) => {
+          fail = reject;
+        }),
+      );
+      await submit();
+      await screen.findByRole("button", { name: "Signing in…" });
+      await focusDropped();
+
+      fail(new TypeError("Failed to fetch"));
+      await screen.findByRole("alert");
+      expect(screen.getByRole("button", { name: "Sign in" })).toHaveFocus();
+    });
+
+    it("sends nothing and says so when the phone is offline", async () => {
+      const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+      try {
+        await submit();
+
+        expect(await screen.findByRole("alert")).toHaveTextContent(UNFINISHED);
+        expect(signIn).not.toHaveBeenCalled();
+        expect(screen.getByLabelText("Email")).toHaveValue("a@b.c");
+      } finally {
+        online.mockRestore();
+      }
+    });
+  });
+
   describe("after the app signed the member out", () => {
     it("says why they are here", () => {
       get.mockImplementation((key) => (key === "reason" ? "signed-out" : null));
