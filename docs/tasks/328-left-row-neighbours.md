@@ -104,6 +104,10 @@ the owner**; it is a separate commit (c4eb43f) and can move to its own issue.
      and the scroll jumps, so the sentence ends below the screen. Inferred to predate #328,
      not compared on a dev build. (The plan's claim that React moves other nodes, not the
      sentence, holds only when no row crosses it.)
+     **Answered by #331:** measured on dev f0ec1eb, it predates #328 and is not the sentence's
+     doing. React moves the rows a moved row passed, the browser re-anchors on the row React
+     left in place, and the page follows it, with or without a sentence. Focus is restored
+     within the commit (D-331-1).
 
 ## Relies on
 
