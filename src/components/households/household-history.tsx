@@ -38,6 +38,7 @@ import {
   timelineNotes,
 } from "@/lib/households/history-pages";
 import { formatDay, formatDayTime } from "@/lib/history/dates";
+import type { Read } from "@/lib/lists/held";
 import { type LeftRow, leftRowAttr } from "@/lib/lists/left-row";
 import { religionLabel } from "@/lib/households/religion";
 import type { QueuedVisit } from "@/lib/sync/types";
@@ -99,6 +100,12 @@ export type HistoryPanelHandle = {
      itself focusable, every button among it, focused the panel and
      scrolled the page to it, away from the line Show earlier visits says. */
   show: () => void;
+  /* The parent's read of this unit landed whole: what was saved is shown by it (D-315-7). */
+  fresh: () => void;
+  /* It failed: rows whose change saved say so (D-315-5), and a change's re-read
+     gives the pressed control back (D-301-8). Called with the parent's state,
+     so both land in one commit. */
+  failed: (read: Read) => void;
 };
 
 /* Whether the unit holds anything a household could ask to have erased. */
@@ -149,6 +156,7 @@ export function HouseholdHistoryPanel({
   /* A note that leaves its section after a change made from it is replaced
      there by what was done (D-300-2). */
   const rows = useLeftRow();
+  const { fresh, failed: rowsFailed, giveBack: giveBackRow } = rows;
   const endLine = useRef<HTMLParagraphElement>(null);
   const [earlier, setEarlier] = useState<EarlierVisits | null>(null);
   const [loadingEarlier, setLoadingEarlier] = useState(false);
@@ -166,8 +174,13 @@ export function HouseholdHistoryPanel({
         firstLine.current?.focus({ preventScroll: true });
         panel.current?.scrollIntoView({ block: "start" });
       },
+      fresh,
+      failed: (read) => {
+        rowsFailed(read);
+        if (read === "reload") giveBackRow();
+      },
     }),
-    [],
+    [fresh, rowsFailed, giveBackRow],
   );
   const earlierFailure = useRef<HTMLParagraphElement>(null);
   /* The first page shown last. When the parent reads it again, its visits
@@ -297,6 +310,7 @@ export function HouseholdHistoryPanel({
         }}
         onEdit={edit}
         onPromoted={leave}
+        said={rows.said(listName(list), note.id)}
       />
     );
   };
