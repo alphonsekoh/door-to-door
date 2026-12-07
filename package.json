@@ -91,6 +91,12 @@
     "vitest": "^5.1.0"
   },
   "overrides": {
-    "zod": "$zod"
+    "zod": "$zod",
+    "@hey-api/json-schema-ref-parser": {
+      "js-yaml@<4.3.2": "^4.3.2"
+    },
+    "@esbuild-kit/core-utils": {
+      "esbuild@<0.25.0": "^0.25.0"
+    }
   }
 }
