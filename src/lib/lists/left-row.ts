@@ -17,7 +17,7 @@ export type LeftRow = LeftPlace & {
   group: LeftPlace | null;
   words: string;
   n: number;
-  /* Said as a plain fact, not a refusal that took the row away. */
+  /* Said as a plain fact, not a success: a refusal that took the row away. */
   tone?: "info" | undefined;
 };
 

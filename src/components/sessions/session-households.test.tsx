@@ -672,6 +672,46 @@ describe("a household that leaves the session (#300)", () => {
     expect(line.parentElement?.previousElementSibling).toHaveTextContent("Blk 123");
   });
 
+  it("goes between the neighbouring blocks when the block's last two went one after the other", async () => {
+    const user = userEvent.setup();
+    const all = [pick("h0", "122"), pick("h1", "123"), pick("h2", "123"), pick("h3", "125")];
+    const order = ["h1", "h2"];
+    const left = new Set<string>();
+    let readFails = true;
+    server({
+      picks: () =>
+        left.size > 0 && readFails
+          ? Promise.reject(new TypeError("offline"))
+          : Promise.resolve({ data: all.filter((p) => !left.has(p.household.id)) }),
+      remove: () => {
+        const next = order.shift();
+        if (next) left.add(next);
+        return Promise.resolve(undefined);
+      },
+    });
+    mount();
+    await pressByKey(user, await removeButton("Blk 123 · #h1"));
+    await confirmRemove(user);
+    await screen.findByText(`${SAID} What is shown may be out of date.`);
+    expect(screen.getByRole("link", { name: /#h1/ })).toBeInTheDocument();
+
+    readFails = false;
+    await pressByKey(user, await removeButton("Blk 123 · #h2"));
+    await confirmRemove(user);
+    await waitFor(() => {
+      expect(screen.queryByRole("link", { name: /#h2/ })).toBeNull();
+    });
+    const line = await screen.findByText(SAID);
+    await waitFor(() => {
+      expect(line).toHaveFocus();
+    });
+    expect(screen.getAllByText(/^Removed from this session/)).toHaveLength(1);
+    expect(line.closest("ul")).toBeNull();
+    expect(line.parentElement?.previousElementSibling).toHaveTextContent("Blk 122");
+    expect(line.parentElement?.nextElementSibling).toHaveTextContent("Blk 125");
+    expect(screen.queryByRole("link", { name: /#h1/ })).toBeNull();
+  });
+
   it("after a tap, is drawn in place once the re-read lands, and takes no focus from the page", async () => {
     const user = userEvent.setup();
     const without = [pick("h1", "123"), pick("h3", "125")];
