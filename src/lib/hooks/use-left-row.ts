@@ -77,6 +77,8 @@ type Measured = {
   top: number;
   bottom: number;
   scroller: HTMLElement | null;
+  /* The scroll the member was looking at as the row left. */
+  scroll: number;
 };
 
 /*
@@ -98,7 +100,8 @@ type Measured = {
  * shared one (`holdAnchoring`), which a line above the rows (`HoldStill`) stands
  * aside for while this one is out: the sentence's arrival accounts for it, and
  * keeps its top where the row's was when the row began in view (D-315-3,
- * D-315-4).
+ * D-315-4). A scroll the browser lowered during the wait (a page that got shorter)
+ * is undone unless the member scrolled: the row is read against the view they left.
  *
  * It also keeps the rows whose change saved, for a row to say once the list's
  * re-read has failed (D-315-5), until a whole read lands (D-315-7).
@@ -173,6 +176,7 @@ export function useLeftRow(): LeftRows {
           top: box.top + scrolledBy(scroller),
           bottom: box.bottom + scrolledBy(scroller),
           scroller,
+          scroll: scrollOf(scroller),
         };
         if (!noted.current) {
           anchorAgain();
@@ -246,19 +250,27 @@ export function useLeftRow(): LeftRows {
         // Under a banner or the sync row, a row is as hidden as above the screen.
         const clearance =
           scroller === null ? parseFloat(getComputedStyle(sentence).scrollMarginTop) || 0 : 0;
-        // Against the scroll now, not at the press: the member may have read on past the row.
-        const above = before.top - scrollOf(scroller) < clearance;
+        // Read first: laying the page out is where a browser clamps its scroll.
+        const box = held.getBoundingClientRect();
+        const scrolled = scrollOf(scroller);
+        // A page that got shorter lowers its own scroll with no wheel, touch or key. With
+        // none of the member's since the press, the view is still the one they left (#330).
+        const drift = scrolledOn ? 0 : Math.min(0, scrolled - before.scroll);
+        const view = scrolled - drift;
+        // Against the view now, not at the press: the member may have read on past the row.
+        const above = before.top - view < clearance;
         // A row that began below the view moved nothing in it, whatever went above it.
         const reach = scroller === null ? window.innerHeight : scroller.clientHeight;
-        const below = before.top - scrollOf(scroller) >= reach;
+        const below = before.top - view >= reach;
+        const toContent = scrolledBy(scroller) - drift;
         // Above: keep what followed the row where it was, the sentence's foot at its old foot.
         // In view: keep the sentence's top at the row's, which a line going in the same
         // commit would otherwise have moved (D-315-4).
         const shift = below
           ? 0
           : above
-            ? held.getBoundingClientRect().bottom + scrolledBy(scroller) - before.bottom
-            : held.getBoundingClientRect().top + scrolledBy(scroller) - before.top;
+            ? box.bottom + toContent - before.bottom
+            : box.top + toContent - before.top;
         if (Math.abs(shift) > 0.5) {
           (scroller ?? window).scrollBy({ top: shift, behavior: "instant" });
         }

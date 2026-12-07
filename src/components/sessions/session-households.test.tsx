@@ -571,6 +571,10 @@ describe("an ended follow-up session", () => {
   });
 });
 
+function scrolledTo(y: number) {
+  Object.defineProperty(window, "scrollY", { value: y, configurable: true, writable: true });
+}
+
 /* A household that leaves after Remove is replaced, where it was, by a
    sentence that takes focus (#300). The notice for Add households stays above
    the list. */
@@ -745,6 +749,46 @@ describe("a household that leaves the session (#300)", () => {
     expect(line.closest("li")?.previousElementSibling).toHaveTextContent("#h1");
     expect(line).not.toHaveFocus();
     expect(document.body).toHaveFocus();
+  });
+
+  it("after a tap, puts the sentence where its block was in the view the member left, whatever the browser clamped on the re-read", async () => {
+    const user = userEvent.setup();
+    const without = [pick("h1", "123"), pick("h2", "123")];
+    let removed = false;
+    server({
+      picks: () => {
+        if (removed) scrolledTo(900);
+        return Promise.resolve({ data: removed ? without : PICKS });
+      },
+      remove: () => {
+        removed = true;
+        return Promise.resolve(undefined);
+      },
+    });
+    const scrollBy = vi.spyOn(window, "scrollBy").mockImplementation(() => undefined);
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: Element,
+    ) {
+      // Blk 125 is the row at 100 to 300 as it leaves; the sentence is 200 to 250 once drawn.
+      const [top, bottom] =
+        this.getAttribute("data-left-row") === "blocks:b125"
+          ? [100, 300]
+          : this.textContent === SAID
+            ? [200, 250]
+            : [0, 0];
+      return { top, bottom, height: bottom - top } as DOMRect;
+    });
+    onTestFinished(() => {
+      vi.restoreAllMocks();
+      scrolledTo(0);
+    });
+    scrolledTo(1000);
+    mount();
+    fireEvent.click(await removeButton("Blk 125 · #h3"));
+    await confirmRemove(user);
+    await screen.findByText(SAID);
+    // The page was lowered to 900 with no input of the member's: the sentence goes back to 100 above its place.
+    expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: 100, behavior: "instant" });
   });
 
   it("Keep it, with an earlier sentence showing, returns to the button that opened it", async () => {
