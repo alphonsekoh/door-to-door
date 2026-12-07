@@ -1337,6 +1337,77 @@ describe("a note that leaves its section (#300)", () => {
     });
   });
 
+  it("Reopen puts its sentence between the visits that stay when a note above it left in the same read (#328)", async () => {
+    asViewer("admin", true);
+    const visits = [1, 2, 3].map((n) =>
+      visit({
+        id: `v${String(n)}`,
+        description: `Visit ${String(n)}.`,
+        createdAt: `2026-03-0${String(n * 2 - 1)}T10:00:00.000Z`,
+      }),
+    );
+    const done = (n: number) =>
+      note({
+        id: `f${String(n)}`,
+        note: `Done ${String(n)}.`,
+        doneAt: DONE,
+        createdAt: `2026-03-0${String(n * 2)}T10:00:00.000Z`,
+      });
+    const reopened = [1, 2].map((n) => ({ ...done(n), doneAt: null }));
+    let answered = 0;
+    let go = noop;
+    apiFetch.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          go = () => {
+            resolve({});
+          };
+        }),
+    );
+    function Reads() {
+      const [followUps, setFollowUps] = useState([done(1), done(2)]);
+      return (
+        <HouseholdHistoryPanel
+          history={history({ visits, followUps })}
+          active={FOLLOW_UP}
+          onChanged={() => {
+            // The first re-read fails, so its note stays; the second takes both out.
+            answered += 1;
+            if (answered === 2) setFollowUps(reopened);
+          }}
+        />
+      );
+    }
+    const user = userEvent.setup();
+    render(<Reads />);
+    const timeline = () =>
+      within(screen.getByRole("list", { name: "Timeline" }))
+        .getAllByRole("listitem")
+        .map((item) => item.textContent);
+    expect(timeline()).toHaveLength(5);
+    await pressByKey(user, at(screen.getAllByRole("button", { name: "Reopen" }), 0));
+    await focusDropped();
+    act(() => {
+      go();
+    });
+    await waitFor(() => {
+      expect(answered).toBe(1);
+    });
+    await pressByKey(user, at(screen.getAllByRole("button", { name: "Reopen" }), 1));
+    await focusDropped();
+    act(() => {
+      go();
+    });
+
+    const line = await screen.findByText("Reopened.");
+    expect(line).toHaveFocus();
+    const items = within(screen.getByRole("list", { name: "Timeline" })).getAllByRole("listitem");
+    expect(items).toHaveLength(4);
+    expect(items[1]).toHaveTextContent("Visit 2.");
+    expect(items[2]).toContainElement(line);
+    expect(items[3]).toHaveTextContent("Visit 3.");
+  });
+
   it("Withdraw, a member's own suggestion, ends on Withdrawn. in the waiting list", async () => {
     const release = gate();
     const user = userEvent.setup();

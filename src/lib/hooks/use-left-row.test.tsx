@@ -23,7 +23,12 @@ function List({
   inSheet = false,
   clearsAfterPress = false,
   replaced = false,
+  dropsToo,
+  start = ["a", "b", "c"],
 }: {
+  /* The read that drops the row drops this one too. */
+  dropsToo?: string;
+  start?: string[];
   stays?: boolean;
   /* The list was read again, as a re-sent read does, not patched. */
   replaced?: boolean;
@@ -43,7 +48,7 @@ function List({
   clearsAfterPress?: boolean;
 }) {
   const rows = useLeftRow();
-  const [ids, setIds] = useState(["a", "b", "c"]);
+  const [ids, setIds] = useState(start);
   const [busy, setBusy] = useState(false);
   const [remounted, setRemounted] = useState(0);
   const gone = rows.placed("list", ids);
@@ -71,7 +76,7 @@ function List({
       // The re-read kept the row, and the list says so.
       rows.landed("list", ids);
     } else if (stays) rows.arrived(1, null);
-    else setIds((current) => current.filter((other) => other !== id));
+    else setIds((current) => current.filter((other) => other !== id && other !== dropsToo));
     setBusy(false);
   }
 
@@ -167,11 +172,20 @@ function setup(
     inSheet?: boolean;
     clearsAfterPress?: boolean;
     replaced?: boolean;
+    dropsToo?: string;
+    start?: string[];
   } = {},
 ) {
   const held = { answer: () => undefined, reread: () => undefined };
   render(<List {...props} held={held} />);
   return held;
+}
+
+/* What the list draws, in order: its rows by id, the sentence by its words. */
+function order(): string[] {
+  return screen
+    .getAllByRole("listitem")
+    .map((item) => item.querySelector("p")?.textContent ?? item.firstChild?.textContent ?? "");
 }
 
 describe("useLeftRow", () => {
@@ -867,6 +881,46 @@ describe("useLeftRow keeping the screen still", () => {
     expect(screen.getByText("y")).toBeInTheDocument();
     expect(screen.getByRole("status")).toBe(line);
     expect(line).toHaveFocus();
+    // Still between a and c, whatever came in around it.
+    expect(order()).toEqual(["y", "a", "Done b.", "c", "z"]);
+  });
+
+  it("goes between the rows that stay when a row above it leaves in the same read", async () => {
+    const user = userEvent.setup();
+    const held = setup({ start: ["a", "b", "c", "d"], dropsToo: "b" });
+    await pressByKey(user, screen.getByRole("button", { name: "Done c" }));
+    await focusDropped();
+    act(() => {
+      held.answer();
+    });
+    const line = await screen.findByRole("status");
+    expect(order()).toEqual(["a", "Done c.", "d"]);
+    expect(line).toHaveFocus();
+  });
+
+  it("goes between them with no press of the member's noted", async () => {
+    const held = setup({ start: ["a", "b", "c", "d"], dropsToo: "b", unpressed: true });
+    fireEvent.click(screen.getByRole("button", { name: "Done c" }));
+    act(() => {
+      held.answer();
+    });
+    await screen.findByRole("status");
+    expect(order()).toEqual(["a", "Done c.", "d"]);
+  });
+
+  it("goes by its index when the list was read again, whose old rows mean nothing", async () => {
+    const held = setup({
+      start: ["a", "b", "c", "d"],
+      dropsToo: "a",
+      replaced: true,
+      unpressed: true,
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Done b" }));
+    act(() => {
+      held.answer();
+    });
+    await screen.findByRole("status");
+    expect(order()).toEqual(["c", "Done b.", "d"]);
   });
 
   it("takes focus once for a sentence, whatever remounts it, not out of the next press", async () => {
@@ -1016,5 +1070,91 @@ describe("useLeftRow saved rows", () => {
     press("Fail reload");
     expect(said("a")).toBe("a saved.");
     expect(said("b")).toBe("b saved.");
+  });
+});
+
+/* Doors, each with notes: a note's sentence is drawn among the doors when its door goes too (D-328-6). */
+function Doors({ held }: { held: Held }) {
+  const rows = useLeftRow();
+  const [doors, setDoors] = useState([
+    { id: "d1", notes: ["n1"] },
+    { id: "d2", notes: ["n2", "n3"] },
+    { id: "d3", notes: ["n4"] },
+  ]);
+  const goneDoor = rows.placed(
+    "doors",
+    doors.map((door) => door.id),
+  );
+  return (
+    <ul>
+      {withLeftLine(
+        doors,
+        goneDoor,
+        (door) => door.id,
+        (door) => {
+          const goneNote = rows.placed(
+            `door:${door.id}`,
+            door.notes.map((note) => note),
+          );
+          return (
+            <li {...leftRowAttr("doors", door.id)}>
+              door {door.id}
+              <ul>
+                {withLeftLine(
+                  door.notes,
+                  goneNote,
+                  (note) => note,
+                  (note, at) => (
+                    <li {...leftRowAttr(`door:${door.id}`, note)}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          rows.notePress();
+                          void new Promise<void>((resolve) => {
+                            held.answer = resolve;
+                          }).then(() => {
+                            rows.leave({ list: `door:${door.id}`, id: note, at }, `Done ${note}.`);
+                            setDoors((current) => current.filter((other) => other.id !== door.id));
+                          });
+                        }}
+                      >
+                        {`Done ${note}`}
+                      </button>
+                    </li>
+                  ),
+                  (left) => (
+                    <LeftLine rows={rows} left={left} />
+                  ),
+                )}
+              </ul>
+            </li>
+          );
+        },
+        (left) => (
+          <LeftLine rows={rows} left={left} />
+        ),
+      )}
+    </ul>
+  );
+}
+
+describe("useLeftRow with rows inside rows (D-328-6)", () => {
+  it("draws the sentence among the doors, focused, when the note's door goes in the same read", async () => {
+    const user = userEvent.setup();
+    const held = { answer: () => undefined, reread: () => undefined };
+    render(<Doors held={held} />);
+    await pressByKey(user, screen.getByRole("button", { name: "Done n3" }));
+    act(() => {
+      held.answer();
+    });
+    const line = await screen.findByRole("status");
+    expect(line).toHaveFocus();
+    const among = line.closest("li")?.parentElement;
+    expect(among?.children).toHaveLength(3);
+    expect(among?.children[1]).toContainElement(line);
+    expect(screen.getAllByText(/^door d/).map((door) => door.textContent)).toEqual([
+      expect.stringContaining("d1"),
+      expect.stringContaining("d3"),
+    ]);
   });
 });

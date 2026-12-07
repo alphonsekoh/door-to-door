@@ -33,6 +33,9 @@ no contract, schema or server change.
   At the end if fewer remain; above the empty line if none remain, and the section is kept;
   in a grouped list, among the group's rows while the group keeps a row, otherwise among
   the groups. _Why:_ robust to re-reads from the first page and to grouped lists.
+  _Superseded in part by D-328-1:_ the first sentence's "row's index at the press" is now
+  the fallback; the place is between the row's neighbours still drawn. _Refined by D-328-6:_
+  the group rule is decided at placement, by the group's neighbours.
 - **D-300-5 · `useLeftRow` + `LeftLine` + `leftPlace`; focus moves as the line is first
   drawn.** One `useLeftRow` per list composes its `usePressFocus` and serves its refusals;
   a list notes a press made in a child row (`FollowUpItem onPress`, `onDone(words)`).
@@ -166,7 +169,7 @@ no contract, schema or server change.
 ## Known limits
 
 - The index-based place drifts after concurrent changes: two Mark dones in flight at once
-  place the second one row low.
+  place the second one row low. _Closed by #328 (D-328-1) as far as placement goes._
 - The "(0)" approvals section stays until another approval action or a remount.
 - A failed re-read leaves the sentence pending and anchoring off until the next press (the
   unit panel's parent re-read, until the next press in the panel or its unmount); two lists

@@ -462,7 +462,7 @@ export function HouseholdHistoryPanel({
             (entry) => entry.item.id,
             (entry, index) =>
               entry.kind === "visit" ? (
-                <li className="text-caption">
+                <li {...leftRowAttr(listName("timeline"), entry.item.id)} className="text-caption">
                   <span className="font-medium">
                     {INTEREST_LABEL[entry.item.interestLevel] ?? entry.item.interestLevel}
                   </span>
@@ -491,7 +491,10 @@ export function HouseholdHistoryPanel({
                   ) : null}
                 </li>
               ) : atDoor ? (
-                <li className="truncate text-caption text-foreground-muted">
+                <li
+                  {...leftRowAttr(listName("timeline"), entry.item.id)}
+                  className="truncate text-caption text-foreground-muted"
+                >
                   <span className="font-medium">Follow-up done</span>
                   {" · "}
                   {entry.item.note}
