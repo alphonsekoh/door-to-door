@@ -80,7 +80,8 @@ describe("HoldReorder", () => {
     );
     sentenceOf(container).focus();
     const before = topOf(sentenceOf(container));
-    rerender(<List ids={["d", "a", "b", "c"]} at={3} watch="two" />);
+    // Row c crosses the sentence to the top; d stays, so holding the first row in view would differ.
+    rerender(<List ids={["c", "a", "b", "d"]} at={3} watch="two" />);
     expect(scroll).toHaveBeenCalledExactlyOnceWith({ top: 100, behavior: "instant" });
     expect(topOf(sentenceOf(container))).toBe(before);
     expect(sentenceOf(container)).toHaveFocus();
