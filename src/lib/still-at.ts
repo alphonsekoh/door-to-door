@@ -20,6 +20,11 @@ export function onScreen(control: Element): boolean {
 }
 
 const EDITABLE = "input, textarea, select, [contenteditable]:not([contenteditable='false'])";
+/* A field has focus: on a phone its keyboard is up, and goes when the field does. */
+export function fieldFocused(): boolean {
+  return document.activeElement?.matches(EDITABLE) === true;
+}
+
 /* Where focus belongs to a sheet or a page behind one, not to the member's own going elsewhere. */
 const HELD = "[role='dialog'], [role='alertdialog'], [inert]";
 

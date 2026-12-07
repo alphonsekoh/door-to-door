@@ -14,6 +14,7 @@ import {
   savedRow,
   sayAt,
 } from "@/lib/lists/saved-rows";
+import { fieldFocused } from "@/lib/still-at";
 
 /* Where a sentence goes among a list's rows, and what it says. */
 export type Placed = { at: number; left: LeftRow };
@@ -79,6 +80,8 @@ type Measured = {
   scroller: HTMLElement | null;
   /* The scroll the member was looking at as the row left. */
   scroll: number;
+  /* A field had focus as the row left: its keyboard goes during the wait. */
+  typing: boolean;
 };
 
 /*
@@ -177,6 +180,9 @@ export function useLeftRow(): LeftRows {
           bottom: box.bottom + scrolledBy(scroller),
           scroller,
           scroll: scrollOf(scroller),
+          // D-315-21: a sheet's field is still focused; iOS can move the page as its keyboard
+          // goes. A sheet never sits in a panel's body.
+          typing: scroller === null && fieldFocused(),
         };
         if (!noted.current) {
           anchorAgain();
@@ -250,14 +256,13 @@ export function useLeftRow(): LeftRows {
         // Under a banner or the sync row, a row is as hidden as above the screen.
         const clearance =
           scroller === null ? parseFloat(getComputedStyle(sentence).scrollMarginTop) || 0 : 0;
-        // Read first: laying the page out is where a browser clamps its scroll.
         const box = held.getBoundingClientRect();
         const scrolled = scrollOf(scroller);
         // A page that got shorter lowers its own scroll with no wheel, touch or key. With
         // none of the member's since the press, the view is still the one they left (#330).
-        const drift = scrolledOn ? 0 : Math.min(0, scrolled - before.scroll);
+        const drift = scrolledOn || before.typing ? 0 : Math.min(0, scrolled - before.scroll);
         const view = scrolled - drift;
-        // Against the view now, not at the press: the member may have read on past the row.
+        // Against the member's view now: their own scroll since counts, the browser's lowering does not.
         const above = before.top - view < clearance;
         // A row that began below the view moved nothing in it, whatever went above it.
         const reach = scroller === null ? window.innerHeight : scroller.clientHeight;
@@ -271,8 +276,17 @@ export function useLeftRow(): LeftRows {
           : above
             ? box.bottom + toContent - before.bottom
             : box.top + toContent - before.top;
-        if (Math.abs(shift) > 0.5) {
-          (scroller ?? window).scrollBy({ top: shift, behavior: "instant" });
+        // Never past the end: WebKit can honour it while a sheet's overflow lock lifts, and
+        // leaves a blank band below the content.
+        const room = Math.max(
+          0,
+          scroller === null
+            ? document.documentElement.scrollHeight - window.innerHeight - window.scrollY
+            : scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop,
+        );
+        const asked = shift > 0 ? Math.min(shift, room) : shift;
+        if (Math.abs(asked) > 0.5) {
+          (scroller ?? window).scrollBy({ top: asked, behavior: "instant" });
         }
       }
       anchorAgain();

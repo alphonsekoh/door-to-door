@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { LeftLine, withLeftLine } from "@/components/ui/left-line";
 import { useLeftRow } from "@/lib/hooks/use-left-row";
 import { leftRowAttr } from "@/lib/lists/left-row";
@@ -297,17 +297,27 @@ describe("useLeftRow keeping the screen still", () => {
     vi.restoreAllMocks();
     scrolledTo(0);
     Reflect.deleteProperty(Element.prototype, "scrollBy");
+    Reflect.deleteProperty(document.documentElement, "scrollHeight");
   });
 
   /* The rows' boxes by the text they hold; the sentence's `li` holds "Done". */
-  function boxes(sizes: { row: [number, number]; line: [number, number] }) {
+  function boxes(sizes: {
+    row: [number, number];
+    line: [number, number];
+    body?: [number, number];
+  }) {
+    // jsdom lays nothing out: a page tall enough that a scroll down is never past its end.
+    Object.defineProperty(document.documentElement, "scrollHeight", {
+      value: 100000,
+      configurable: true,
+    });
     const scrollBy = vi.spyOn(window, "scrollBy").mockImplementation(() => undefined);
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
       this: Element,
     ) {
       // A scroller sits at the top of the viewport.
       const [top, bottom] = this.hasAttribute("data-sheet-body")
-        ? [0, 600]
+        ? (sizes.body ?? [0, 600])
         : this.textContent.startsWith("Done")
           ? sizes.line
           : sizes.row;
@@ -705,16 +715,28 @@ describe("useLeftRow keeping the screen still", () => {
       to: number,
       sizes: { row: [number, number]; line: [number, number] },
       input?: "wheel" | "touch",
+      /* What has focus as the row leaves, and loses it before the wait is over. */
+      typing?: "textarea" | "dialog",
     ) {
       const scrollBy = boxes({ row: sizes.row, line: sizes.row });
       const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView");
       const held = setup({ slow: true });
       scrolledTo(from);
+      const focused = document.createElement(typing === "dialog" ? "div" : "textarea");
+      if (typing !== undefined) {
+        focused.tabIndex = -1;
+        document.body.append(focused);
+        onTestFinished(() => {
+          focused.remove();
+        });
+        focused.focus();
+      }
       fireEvent.click(screen.getByRole("button", { name: "Done b" }));
       await act(async () => {
         held.answer();
         await Promise.resolve();
       });
+      focused.blur();
       scrolledTo(to);
       if (input === "wheel") fireEvent.wheel(document.body);
       if (input === "touch") fireEvent.touchMove(document.body);
@@ -780,27 +802,101 @@ describe("useLeftRow keeping the screen still", () => {
       expect(scrollBy).not.toHaveBeenCalled();
     });
 
-    it("undoes the clamp in a panel's body by its own scroll", async () => {
-      boxes({ row: [-300, -100], line: [-300, -100] });
+    /* The body sits 80 down the screen, so a content position is not a screen one. */
+    async function panelLowered(typing = false) {
+      boxes({ row: [-300, -100], line: [-300, -100], body: [80, 680] });
       const body = vi.fn();
       Element.prototype.scrollBy = body;
       const held = setup({ slow: true, inSheet: true });
       const sheetBody = document.querySelector<HTMLElement>("[data-sheet-body]");
       if (sheetBody === null) throw new Error("no panel body");
       sheetBody.scrollTop = 120;
+      if (typing) {
+        const notes = document.createElement("textarea");
+        document.body.append(notes);
+        onTestFinished(() => {
+          notes.remove();
+        });
+        notes.focus();
+      }
       fireEvent.click(screen.getByRole("button", { name: "Done b" }));
       await act(async () => {
         held.answer();
         await Promise.resolve();
       });
       sheetBody.scrollTop = 90;
-      boxes({ row: [-250, -200], line: [-250, -200] });
+      boxes({ row: [-250, -200], line: [-250, -200], body: [80, 680] });
       act(() => {
         held.reread();
       });
       await screen.findByRole("status");
-      expect(body).toHaveBeenCalledExactlyOnceWith({ top: -100, behavior: "instant" });
+      return body;
+    }
+
+    it("undoes the clamp in a panel's body by its own scroll", async () => {
+      expect(await panelLowered()).toHaveBeenCalledExactlyOnceWith({
+        top: -100,
+        behavior: "instant",
+      });
     });
+
+    it("undoes it in a panel's body though a field has focus: no sheet sits there, and no keyboard", async () => {
+      expect(await panelLowered(true)).toHaveBeenCalledExactlyOnceWith({
+        top: -100,
+        behavior: "instant",
+      });
+    });
+
+    it("leaves a lowering alone when a field had focus as the row left: its keyboard went", async () => {
+      const { scrollBy } = await lowered(
+        1000,
+        900,
+        { row: [100, 300], line: [200, 250] },
+        undefined,
+        "textarea",
+      );
+      expect(scrollBy).not.toHaveBeenCalled();
+    });
+
+    it("still undoes it when only a dialog's own panel had focus", async () => {
+      const { scrollBy } = await lowered(
+        1000,
+        900,
+        { row: [100, 300], line: [200, 250] },
+        undefined,
+        "dialog",
+      );
+      expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: 100, behavior: "instant" });
+    });
+
+    it.each([
+      ["100 of room", 2000, { top: 100, behavior: "instant" }],
+      ["none", 1900, undefined],
+    ] as const)(
+      "asks to scroll no further than the page has left: %s, where 132 was computed",
+      async (_room, height, asked) => {
+        // 768 in view at 1132: the page's foot is at 1900.
+        const scrollBy = boxes({ row: [100, 300], line: [100, 300] });
+        const held = setup({ slow: true });
+        scrolledTo(1132);
+        fireEvent.click(screen.getByRole("button", { name: "Done b" }));
+        await act(async () => {
+          held.answer();
+          await Promise.resolve();
+        });
+        boxes({ row: [232, 282], line: [232, 282] });
+        Object.defineProperty(document.documentElement, "scrollHeight", {
+          value: height,
+          configurable: true,
+        });
+        act(() => {
+          held.reread();
+        });
+        await screen.findByRole("status");
+        if (asked === undefined) expect(scrollBy).not.toHaveBeenCalled();
+        else expect(scrollBy).toHaveBeenCalledExactlyOnceWith(asked);
+      },
+    );
   });
 
   describe("scroll anchoring", () => {

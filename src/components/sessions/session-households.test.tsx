@@ -778,16 +778,23 @@ describe("a household that leaves the session (#300)", () => {
             : [0, 0];
       return { top, bottom, height: bottom - top } as DOMRect;
     });
+    // jsdom lays nothing out: a page tall enough that a scroll down is not past its end.
+    Object.defineProperty(document.documentElement, "scrollHeight", {
+      value: 100000,
+      configurable: true,
+    });
     onTestFinished(() => {
       vi.restoreAllMocks();
       scrolledTo(0);
+      Reflect.deleteProperty(document.documentElement, "scrollHeight");
     });
     scrolledTo(1000);
     mount();
     fireEvent.click(await removeButton("Blk 125 · #h3"));
     await confirmRemove(user);
     await screen.findByText(SAID);
-    // The page was lowered to 900 with no input of the member's: the sentence goes back to 100 above its place.
+    // Lowered to 900 with no input of the member's: the sentence, drawn 100 below the
+    // row's place, is scrolled back up to it.
     expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: 100, behavior: "instant" });
   });
 
