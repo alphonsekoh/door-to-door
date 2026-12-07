@@ -124,7 +124,7 @@ export function AdminRecords() {
 
   /* Null data is a session that is not running: an ordinary state, not a failure. */
   const [state, setState] = useState<Held<Records | null>>({ status: "loading" });
-  /* The answer a poll drew: a reorder it brings is unasked, so it is held (D-331). */
+  /* The answer a poll drew: a reorder it brings is unasked, so it is held (#331). */
   const [polled, setPolled] = useState<Records | null>(null);
   const [members, setMembers] = useState<User[]>([]);
   /* With where the row was among those drawn, for the sentence that replaces it. */

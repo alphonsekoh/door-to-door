@@ -4,7 +4,7 @@ import { Component, type ReactNode } from "react";
 import { heldForRow, holdAnchoring } from "@/lib/anchoring";
 import { clearanceOf, scrollerOf } from "@/lib/hold-still";
 import { leftRowAttr, leftRowElement } from "@/lib/lists/left-row";
-import { type Box, heldBox, reordered, withLine } from "@/lib/lists/reorder";
+import { type Box, heldBox, reordered, staying, withLine } from "@/lib/lists/reorder";
 
 type Props = {
   list: string;
@@ -28,8 +28,8 @@ type Snapshot = {
 
 /*
  * Holds what the member is looking at across a poll that reorders the rows a
- * list keeps (D-331): the focused element when it is in view, else the topmost
- * row in view while the list begins above it. React moves the rows a moved row
+ * list keeps (#331): the focused element when it is in view, else the topmost
+ * staying row in view (one that kept its place among the others) while the list begins above it. React moves the rows a moved row
  * passes, the sentence among them, and the browser then re-anchors on the row
  * that stayed, so the page follows it; this scrolls back by how far the held
  * element moved. React restores focus within the commit, so it takes none.
@@ -53,14 +53,18 @@ export class HoldReorder extends Component<Props, Record<string, never>, Snapsho
       const rect = element.getBoundingClientRect();
       return { top: rect.top - origin, bottom: rect.bottom - origin };
     };
-    const kept = new Set(ids.map((id) => leftRowAttr(list, id)["data-left-row"]));
+    // A row the poll moved is no place to hold: the page would follow it through the list.
+    const stay = staying(prev.ids, ids);
+    const kept = new Set(
+      ids.filter((id) => stay.has(id)).map((id) => leftRowAttr(list, id)["data-left-row"]),
+    );
     const rows = Array.from(container.children).filter(
       (child): child is HTMLElement =>
         child instanceof HTMLElement && kept.has(child.dataset["leftRow"] ?? ""),
     );
     const active = document.activeElement;
     const inside = active instanceof HTMLElement && container.contains(active) ? active : null;
-    const inKeptRow = inside !== null && rows.some((row) => row.contains(inside));
+    const inStayingRow = inside !== null && rows.some((row) => row.contains(inside));
     const inAnyRow =
       inside !== null &&
       Array.from(container.children).some(
@@ -69,7 +73,7 @@ export class HoldReorder extends Component<Props, Record<string, never>, Snapsho
           child.hasAttribute("data-left-row") &&
           child.contains(inside),
       );
-    const focused = inside !== null && (inKeptRow || (!inAnyRow && at !== null)) ? inside : null;
+    const focused = inside !== null && (inStayingRow || (!inAnyRow && at !== null)) ? inside : null;
 
     const picked = heldBox({
       focused: focused === null ? null : boxOf(focused),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { heldBox, reordered, withLine } from "@/lib/lists/reorder";
+import { heldBox, reordered, staying, withLine } from "@/lib/lists/reorder";
 
 describe("withLine", () => {
   it("is the ids when there is no sentence", () => {
@@ -54,6 +54,40 @@ describe("reordered", () => {
   it("is false for lists with nothing in common, or empty", () => {
     expect(reordered(["a", "b"], ["c", "d"])).toBe(false);
     expect(reordered([], [])).toBe(false);
+  });
+});
+
+describe("staying", () => {
+  const of = (before: string[], after: string[]) => [...staying(before, after)].sort();
+
+  it("keeps every row when the order is the same", () => {
+    expect(of(["a", "b", "c"], ["a", "b", "c"])).toEqual(["a", "b", "c"]);
+  });
+
+  it("leaves out the one row moved down", () => {
+    expect(of(["a", "b", "c", "d"], ["b", "c", "d", "a"])).toEqual(["b", "c", "d"]);
+  });
+
+  it("leaves out the one row moved up", () => {
+    expect(of(["a", "b", "c", "d"], ["d", "a", "b", "c"])).toEqual(["a", "b", "c"]);
+  });
+
+  it("keeps one of two that swapped, the later in the old order", () => {
+    expect(of(["a", "b"], ["b", "a"])).toEqual(["b"]);
+    expect(of(["a", "b", "c"], ["a", "c", "b"])).toEqual(["a", "c"]);
+  });
+
+  it("keeps one row when all are reversed", () => {
+    expect(staying(["a", "b", "c", "d"], ["d", "c", "b", "a"]).size).toBe(1);
+  });
+
+  it("ignores rows added or dropped", () => {
+    expect(of(["a", "x", "b", "c"], ["c", "a", "n", "b"])).toEqual(["a", "b"]);
+  });
+
+  it("is empty for nothing, and for lists with no key in common", () => {
+    expect(staying([], []).size).toBe(0);
+    expect(staying(["a", "b"], ["c", "d"]).size).toBe(0);
   });
 });
 

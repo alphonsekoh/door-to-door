@@ -2411,6 +2411,49 @@ describe("a poll that reorders the records (#331)", () => {
     }
   });
 
+  it("holds nothing for the admin's own amendment, though a poll answered before it", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      openAt("/admin/records?sort=interest");
+      const levels = (): HistoryEntry[] => [
+        entry("#05-1", { interestLevel: "high" }),
+        entry("#05-2", { interestLevel: "medium" }),
+        entry("#05-3", { interestLevel: "medium" }),
+        entry("#05-4", { interestLevel: "medium" }),
+      ];
+      const serve = () =>
+        apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
+          if (path.startsWith("/sessions/active")) return Promise.resolve(activeSession);
+          if (path === "/sessions/s1/teams") return Promise.resolve(teamList);
+          if (path.startsWith("/users")) return Promise.resolve(userPage);
+          if (init?.method === "PATCH") {
+            const found = levels().find((candidate) => candidate.visit.id === path.split("/")[2]);
+            return Promise.resolve({ ...found?.visit, interestLevel: "low" });
+          }
+          return Promise.resolve(page(levels()));
+        });
+      serve();
+      await shown();
+      // A poll answers with the same order: a new answer, nothing reordered.
+      await poll();
+      const { scroll } = model(-150);
+
+      await pressByKey(user, screen.getByRole("button", amendRow("#05-1")));
+      await user.click(screen.getByRole("radio", { name: "Low" }));
+      await user.click(screen.getByRole("button", { name: "Save changes" }));
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).toBeNull();
+      });
+
+      // The amended record went from the top of the sort to the bottom, under the same filters.
+      expect(doors()).toEqual(["#05-2", "#05-3", "#05-4", "#05-1"]);
+      expect(scroll).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("says nothing and moves nothing when a poll fails", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     try {
