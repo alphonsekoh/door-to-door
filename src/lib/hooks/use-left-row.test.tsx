@@ -23,7 +23,12 @@ function List({
   inSheet = false,
   clearsAfterPress = false,
   replaced = false,
+  dropsToo,
+  start = ["a", "b", "c"],
 }: {
+  /* The read that drops the row drops this one too. */
+  dropsToo?: string;
+  start?: string[];
   stays?: boolean;
   /* The list was read again, as a re-sent read does, not patched. */
   replaced?: boolean;
@@ -43,7 +48,7 @@ function List({
   clearsAfterPress?: boolean;
 }) {
   const rows = useLeftRow();
-  const [ids, setIds] = useState(["a", "b", "c"]);
+  const [ids, setIds] = useState(start);
   const [busy, setBusy] = useState(false);
   const [remounted, setRemounted] = useState(0);
   const gone = rows.placed("list", ids);
@@ -71,7 +76,7 @@ function List({
       // The re-read kept the row, and the list says so.
       rows.landed("list", ids);
     } else if (stays) rows.arrived(1, null);
-    else setIds((current) => current.filter((other) => other !== id));
+    else setIds((current) => current.filter((other) => other !== id && other !== dropsToo));
     setBusy(false);
   }
 
@@ -167,11 +172,20 @@ function setup(
     inSheet?: boolean;
     clearsAfterPress?: boolean;
     replaced?: boolean;
+    dropsToo?: string;
+    start?: string[];
   } = {},
 ) {
   const held = { answer: () => undefined, reread: () => undefined };
   render(<List {...props} held={held} />);
   return held;
+}
+
+/* What the list draws, in order: its rows by id, the sentence by its words. */
+function order(): string[] {
+  return screen
+    .getAllByRole("listitem")
+    .map((item) => item.querySelector("p")?.textContent ?? item.firstChild?.textContent ?? "");
 }
 
 describe("useLeftRow", () => {
@@ -867,6 +881,46 @@ describe("useLeftRow keeping the screen still", () => {
     expect(screen.getByText("y")).toBeInTheDocument();
     expect(screen.getByRole("status")).toBe(line);
     expect(line).toHaveFocus();
+    // Still between a and c, whatever came in around it.
+    expect(order()).toEqual(["y", "a", "Done b.", "c", "z"]);
+  });
+
+  it("goes between the rows that stay when a row above it leaves in the same read", async () => {
+    const user = userEvent.setup();
+    const held = setup({ start: ["a", "b", "c", "d"], dropsToo: "b" });
+    await pressByKey(user, screen.getByRole("button", { name: "Done c" }));
+    await focusDropped();
+    act(() => {
+      held.answer();
+    });
+    const line = await screen.findByRole("status");
+    expect(order()).toEqual(["a", "Done c.", "d"]);
+    expect(line).toHaveFocus();
+  });
+
+  it("goes between them with no press of the member's noted", async () => {
+    const held = setup({ start: ["a", "b", "c", "d"], dropsToo: "b", unpressed: true });
+    fireEvent.click(screen.getByRole("button", { name: "Done c" }));
+    act(() => {
+      held.answer();
+    });
+    await screen.findByRole("status");
+    expect(order()).toEqual(["a", "Done c.", "d"]);
+  });
+
+  it("goes by its index when the list was read again, whose old rows mean nothing", async () => {
+    const held = setup({
+      start: ["a", "b", "c", "d"],
+      dropsToo: "a",
+      replaced: true,
+      unpressed: true,
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Done b" }));
+    act(() => {
+      held.answer();
+    });
+    await screen.findByRole("status");
+    expect(order()).toEqual(["c", "Done b.", "d"]);
   });
 
   it("takes focus once for a sentence, whatever remounts it, not out of the next press", async () => {

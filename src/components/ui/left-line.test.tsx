@@ -4,7 +4,14 @@ import { EmptyUnderLine, LeftLine } from "@/components/ui/left-line";
 import type { LeftRows } from "@/lib/hooks/use-left-row";
 import type { LeftRow } from "@/lib/lists/left-row";
 
-const left: LeftRow = { list: "x", id: "a", at: 0, words: "Marked done.", n: 1 };
+const left: LeftRow = {
+  list: "x",
+  id: "a",
+  at: 0,
+  drawn: [],
+  words: "Marked done.",
+  n: 1,
+};
 
 function rows(arrived = vi.fn()): LeftRows {
   return {

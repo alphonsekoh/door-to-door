@@ -1,9 +1,12 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { HouseholdScreen } from "@/components/households/household-screen";
 import type { FollowUp, HouseholdHistory } from "@/generated/types.gen";
 import { ApiRequestError } from "@/lib/api-client";
 import type * as ApiClientModule from "@/lib/api-client";
+import { at } from "../../../test/at";
+import { pressByKey } from "../../../test/focus-dropped";
 
 const { apiFetch } = vi.hoisted(() => ({ apiFetch: vi.fn() }));
 vi.mock("@/lib/api-client", async () => {
@@ -556,5 +559,40 @@ describe("the page's notice takes focus as the sheet closes (#300)", () => {
     await waitFor(() => {
       expect(header).toHaveFocus();
     });
+  });
+});
+
+/* A row that leaves above the pressed one in the same read does not move its sentence (#328). */
+describe("the sentence of a note whose neighbour above left in the same read (#328)", () => {
+  it("is drawn between the notes that stay, by key, after an earlier read failed", async () => {
+    useRole.mockReturnValue({ userId: "admin", isAdmin: true });
+    const notes = [1, 2, 3, 4, 5, 6].map((n) => ({
+      ...owed,
+      id: `f${String(n)}`,
+      note: `Note ${String(n)}`,
+    }));
+    serve((call) => {
+      if (call === 1) return { ...history, followUps: notes };
+      if (call === 2) return Promise.reject(new TypeError("offline"));
+      return { ...history, followUps: notes.filter((one) => one.id !== "f3" && one.id !== "f4") };
+    });
+    const user = userEvent.setup();
+    render(<HouseholdScreen householdId="h1" />);
+    const first = await screen.findAllByRole("button", { name: "Mark done" });
+    fireEvent.click(at(first, 2));
+    await waitFor(() => {
+      expect(apiFetch).toHaveBeenCalledTimes(3);
+    });
+    const marks = screen.getAllByRole("button", { name: "Mark done" });
+    expect(marks).toHaveLength(6);
+    await pressByKey(user, at(marks, 3));
+
+    const line = await screen.findByText("Marked done.");
+    await waitFor(() => {
+      expect(line).toHaveFocus();
+    });
+    const item = line.closest("li");
+    expect(item?.previousElementSibling).toHaveTextContent("Note 2");
+    expect(item?.nextElementSibling).toHaveTextContent("Note 5");
   });
 });

@@ -5,7 +5,7 @@ import { holdAnchoring } from "@/lib/anchoring";
 import { scrollOf, scrolledBy, scrollerOf } from "@/lib/hold-still";
 import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import type { Read } from "@/lib/lists/held";
-import { type LeftRow, leftPlace, leftRowElement } from "@/lib/lists/left-row";
+import { type LeftRow, drawnRows, leftPlace, leftRowElement } from "@/lib/lists/left-row";
 import {
   NO_SAVED_ROWS,
   type SavedRows,
@@ -26,16 +26,17 @@ export type LeftRows = {
   /*
    * Records that the row left. It is drawn once the list no longer has it.
    * The row is the element marked with `leftRowAttr(list, id)`, which is
-   * what the sentence takes the place of. `replaced` says the list was read
-   * again, not patched: the row's old place means nothing in the new rows, so
-   * the sentence keeps nothing still.
+   * what the sentence takes the place of, and whose neighbours at this moment
+   * place it among the rows drawn later. `replaced` says the list was read
+   * again, not patched: the row's old place and neighbours mean nothing in
+   * the new rows, so it is placed by `at` and keeps nothing still.
    */
   leave: (
     row: { list: string; id: string; at: number; replaced?: true },
     words: string,
     tone?: "info",
   ) => void;
-  /* Where it goes among `ids`, and what it says, or null. */
+  /* Where it goes among `ids` (before that index), and what it says, or null. */
   placed: (list: string, ids: readonly string[]) => Placed | null;
   /* Forgets the sentence: a refusal whose row stayed, or a new press. Not the saved rows. */
   clear: () => void;
@@ -160,8 +161,8 @@ export function useLeftRow(): LeftRows {
       pressed.current = false;
       failedRead.current = false;
       gaveBack.current = false;
-      const element =
-        wasPressed && replaced === undefined ? leftRowElement(row.list, row.id) : null;
+      const found = replaced === undefined ? leftRowElement(row.list, row.id) : null;
+      const element = wasPressed ? found : null;
       if (element === null) {
         measured.current = null;
       } else {
@@ -182,6 +183,8 @@ export function useLeftRow(): LeftRows {
       count.current += 1;
       current.current = {
         ...row,
+        // Read now, while the page still draws the row among its neighbours (D-328-3).
+        drawn: found === null ? [] : drawnRows(row.list),
         words,
         n: count.current,
         ...(tone === undefined ? {} : { tone }),
