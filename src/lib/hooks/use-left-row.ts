@@ -14,6 +14,7 @@ import {
   savedRow,
   sayAt,
 } from "@/lib/lists/saved-rows";
+import { EDITABLE, fieldFocused } from "@/lib/still-at";
 
 /* Where a sentence goes among a list's rows, and what it says. */
 export type Placed = { at: number; left: LeftRow };
@@ -77,6 +78,10 @@ type Measured = {
   top: number;
   bottom: number;
   scroller: HTMLElement | null;
+  /* The scroll the member was looking at as the row left. */
+  scroll: number;
+  /* A field had focus as the row left: its keyboard goes during the wait. */
+  typing: boolean;
 };
 
 /*
@@ -98,7 +103,8 @@ type Measured = {
  * shared one (`holdAnchoring`), which a line above the rows (`HoldStill`) stands
  * aside for while this one is out: the sentence's arrival accounts for it, and
  * keeps its top where the row's was when the row began in view (D-315-3,
- * D-315-4).
+ * D-315-4). A scroll the browser lowered during the wait (a page that got shorter)
+ * is undone unless the member scrolled: the row is read against the view they left.
  *
  * It also keeps the rows whose change saved, for a row to say once the list's
  * re-read has failed (D-315-5), until a whole read lands (D-315-7).
@@ -125,6 +131,9 @@ export function useLeftRow(): LeftRows {
   const gaveBack = useRef(false);
   /* What had its scroll anchoring turned off for the wait. */
   const unanchored = useRef<(() => void) | null>(null);
+  /* A field took focus since the press; its listener, which `leave` or the unmount removes. */
+  const fieldWasFocused = useRef(false);
+  const watching = useRef<(() => void) | null>(null);
   /* Rows whose change saved, said only once a re-read has failed (D-315-7). */
   const [saved, setSaved] = useState<SavedRows>(NO_SAVED_ROWS);
 
@@ -133,6 +142,12 @@ export function useLeftRow(): LeftRows {
     unanchored.current = null;
   }, []);
   useEffect(() => anchorAgain, [anchorAgain]);
+
+  const unwatch = useCallback(() => {
+    watching.current?.();
+    watching.current = null;
+  }, []);
+  useEffect(() => unwatch, [unwatch]);
 
   const giveBack = useCallback<typeof giveBackPress>(
     (...args) => {
@@ -148,8 +163,19 @@ export function useLeftRow(): LeftRows {
     notePressed();
     anchorAgain();
     pressed.current = true;
+    unwatch();
+    fieldWasFocused.current = false;
+    const onFocus = (event: FocusEvent) => {
+      if (event.target instanceof Element && event.target.matches(EDITABLE)) {
+        fieldWasFocused.current = true;
+      }
+    };
+    document.addEventListener("focusin", onFocus);
+    watching.current = () => {
+      document.removeEventListener("focusin", onFocus);
+    };
     noted.current = document.activeElement instanceof HTMLButtonElement;
-  }, [notePressed, anchorAgain]);
+  }, [notePressed, anchorAgain, unwatch]);
 
   const leave = useCallback(
     (
@@ -159,6 +185,7 @@ export function useLeftRow(): LeftRows {
     ) => {
       const wasPressed = pressed.current;
       pressed.current = false;
+      unwatch();
       failedRead.current = false;
       gaveBack.current = false;
       const found = replaced === undefined ? leftRowElement(row.list, row.id) : null;
@@ -173,6 +200,11 @@ export function useLeftRow(): LeftRows {
           top: box.top + scrolledBy(scroller),
           bottom: box.bottom + scrolledBy(scroller),
           scroller,
+          scroll: scrollOf(scroller),
+          // D-315-21: on a phone the keyboard was up during this press, and goes around the tap,
+          // maybe after the row left; a tap on the sheet's button has already moved focus off the
+          // field. A sheet never sits in a panel's body.
+          typing: scroller === null && (fieldWasFocused.current || fieldFocused()),
         };
         if (!noted.current) {
           anchorAgain();
@@ -192,7 +224,7 @@ export function useLeftRow(): LeftRows {
       };
       setLeft(current.current);
     },
-    [anchorAgain],
+    [anchorAgain, unwatch],
   );
   /* Not `stop`: a press site clears right after `notePress`, which is watching. */
   const clear = useCallback(() => {
@@ -246,21 +278,37 @@ export function useLeftRow(): LeftRows {
         // Under a banner or the sync row, a row is as hidden as above the screen.
         const clearance =
           scroller === null ? parseFloat(getComputedStyle(sentence).scrollMarginTop) || 0 : 0;
-        // Against the scroll now, not at the press: the member may have read on past the row.
-        const above = before.top - scrollOf(scroller) < clearance;
+        const box = held.getBoundingClientRect();
+        const scrolled = scrollOf(scroller);
+        // A page that got shorter lowers its own scroll with no wheel, touch or key. With
+        // none of the member's since the press, the view is still the one they left (#330).
+        const drift = scrolledOn || before.typing ? 0 : Math.min(0, scrolled - before.scroll);
+        const view = scrolled - drift;
+        // Against the member's view now: their own scroll since counts, the browser's lowering does not.
+        const above = before.top - view < clearance;
         // A row that began below the view moved nothing in it, whatever went above it.
         const reach = scroller === null ? window.innerHeight : scroller.clientHeight;
-        const below = before.top - scrollOf(scroller) >= reach;
+        const below = before.top - view >= reach;
+        const toContent = scrolledBy(scroller) - drift;
         // Above: keep what followed the row where it was, the sentence's foot at its old foot.
         // In view: keep the sentence's top at the row's, which a line going in the same
         // commit would otherwise have moved (D-315-4).
         const shift = below
           ? 0
           : above
-            ? held.getBoundingClientRect().bottom + scrolledBy(scroller) - before.bottom
-            : held.getBoundingClientRect().top + scrolledBy(scroller) - before.top;
-        if (Math.abs(shift) > 0.5) {
-          (scroller ?? window).scrollBy({ top: shift, behavior: "instant" });
+            ? box.bottom + toContent - before.bottom
+            : box.top + toContent - before.top;
+        // Never past the end: WebKit has honoured a scroll past a page that just got shorter,
+        // leaving a blank band below the content until the next scroll.
+        const room = Math.max(
+          0,
+          scroller === null
+            ? document.documentElement.scrollHeight - window.innerHeight - window.scrollY
+            : scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop,
+        );
+        const asked = shift > 0 ? Math.min(shift, room) : shift;
+        if (Math.abs(asked) > 0.5) {
+          (scroller ?? window).scrollBy({ top: asked, behavior: "instant" });
         }
       }
       anchorAgain();
