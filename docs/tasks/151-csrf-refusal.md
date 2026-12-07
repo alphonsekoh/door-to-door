@@ -113,6 +113,8 @@ authorization code changed.
   (read in its code). This predates #151. The Google path catches a throw and shows
   `GOOGLE_UNFINISHED` (D-14-6). It is a possible follow-up issue (reviewer), with none
   filed yet.
+  **Answered by #333** (D-333-1 to D-333-5), except the one-bar case, which is its
+  Known limit 2.
 - **A failed token fetch reads as `MissingCSRF`.** next-auth sends an empty token when it
   cannot fetch one. On a patchy signal, the form resends and can end on "This page
   expired" though the signal was the cause. This is reasoned from next-auth's code
