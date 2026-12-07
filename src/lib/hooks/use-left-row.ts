@@ -14,7 +14,7 @@ import {
   savedRow,
   sayAt,
 } from "@/lib/lists/saved-rows";
-import { fieldFocused } from "@/lib/still-at";
+import { EDITABLE, fieldFocused } from "@/lib/still-at";
 
 /* Where a sentence goes among a list's rows, and what it says. */
 export type Placed = { at: number; left: LeftRow };
@@ -131,6 +131,9 @@ export function useLeftRow(): LeftRows {
   const gaveBack = useRef(false);
   /* What had its scroll anchoring turned off for the wait. */
   const unanchored = useRef<(() => void) | null>(null);
+  /* A field took focus since the press; its listener, which `leave` or the unmount removes. */
+  const fieldWasFocused = useRef(false);
+  const watching = useRef<(() => void) | null>(null);
   /* Rows whose change saved, said only once a re-read has failed (D-315-7). */
   const [saved, setSaved] = useState<SavedRows>(NO_SAVED_ROWS);
 
@@ -139,6 +142,12 @@ export function useLeftRow(): LeftRows {
     unanchored.current = null;
   }, []);
   useEffect(() => anchorAgain, [anchorAgain]);
+
+  const unwatch = useCallback(() => {
+    watching.current?.();
+    watching.current = null;
+  }, []);
+  useEffect(() => unwatch, [unwatch]);
 
   const giveBack = useCallback<typeof giveBackPress>(
     (...args) => {
@@ -154,8 +163,19 @@ export function useLeftRow(): LeftRows {
     notePressed();
     anchorAgain();
     pressed.current = true;
+    unwatch();
+    fieldWasFocused.current = false;
+    const onFocus = (event: FocusEvent) => {
+      if (event.target instanceof Element && event.target.matches(EDITABLE)) {
+        fieldWasFocused.current = true;
+      }
+    };
+    document.addEventListener("focusin", onFocus);
+    watching.current = () => {
+      document.removeEventListener("focusin", onFocus);
+    };
     noted.current = document.activeElement instanceof HTMLButtonElement;
-  }, [notePressed, anchorAgain]);
+  }, [notePressed, anchorAgain, unwatch]);
 
   const leave = useCallback(
     (
@@ -165,6 +185,7 @@ export function useLeftRow(): LeftRows {
     ) => {
       const wasPressed = pressed.current;
       pressed.current = false;
+      unwatch();
       failedRead.current = false;
       gaveBack.current = false;
       const found = replaced === undefined ? leftRowElement(row.list, row.id) : null;
@@ -180,9 +201,10 @@ export function useLeftRow(): LeftRows {
           bottom: box.bottom + scrolledBy(scroller),
           scroller,
           scroll: scrollOf(scroller),
-          // D-315-21: a sheet's field is still focused; iOS can move the page as its keyboard
-          // goes. A sheet never sits in a panel's body.
-          typing: scroller === null && fieldFocused(),
+          // D-315-21: on a phone the keyboard was up during this press, and goes around the tap,
+          // maybe after the row left; a tap on the sheet's button has already moved focus off the
+          // field. A sheet never sits in a panel's body.
+          typing: scroller === null && (fieldWasFocused.current || fieldFocused()),
         };
         if (!noted.current) {
           anchorAgain();
@@ -202,7 +224,7 @@ export function useLeftRow(): LeftRows {
       };
       setLeft(current.current);
     },
-    [anchorAgain],
+    [anchorAgain, unwatch],
   );
   /* Not `stop`: a press site clears right after `notePress`, which is watching. */
   const clear = useCallback(() => {
@@ -276,8 +298,8 @@ export function useLeftRow(): LeftRows {
           : above
             ? box.bottom + toContent - before.bottom
             : box.top + toContent - before.top;
-        // Never past the end: WebKit can honour it while a sheet's overflow lock lifts, and
-        // leaves a blank band below the content.
+        // Never past the end: WebKit has honoured a scroll past a page that just got shorter,
+        // leaving a blank band below the content until the next scroll.
         const room = Math.max(
           0,
           scroller === null

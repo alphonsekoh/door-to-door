@@ -19,7 +19,7 @@ export function onScreen(control: Element): boolean {
   return bottom > 0 && top < window.innerHeight;
 }
 
-const EDITABLE = "input, textarea, select, [contenteditable]:not([contenteditable='false'])";
+export const EDITABLE = "input, textarea, select, [contenteditable]:not([contenteditable='false'])";
 /* A field has focus: on a phone its keyboard is up, and goes when the field does. */
 export function fieldFocused(): boolean {
   return document.activeElement?.matches(EDITABLE) === true;
