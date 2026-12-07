@@ -752,6 +752,12 @@ describe("useLeftRow keeping the screen still", () => {
       expect(scrollBy).not.toHaveBeenCalled();
     });
 
+    it("reads a row near the view's foot as in view, though the lowered page would put it below", async () => {
+      // 700 down at 1000 is in a 768 view; at the lowered 900 it would read as 800, below.
+      const { scrollBy } = await lowered(1000, 900, { row: [700, 900], line: [800, 850] });
+      expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: 100, behavior: "instant" });
+    });
+
     it.each([
       ["a wheel", "wheel"],
       ["a touch", "touch"],
