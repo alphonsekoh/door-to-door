@@ -1,11 +1,15 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { HouseholdHistorySheet } from "@/components/households/household-history-sheet";
+import { PanelNote } from "@/components/ui/list-note";
 import { SheetPresence } from "@/components/ui/sheet";
 import type { FollowUp, HouseholdHistory } from "@/generated/types.gen";
 import type * as ApiClientModule from "@/lib/api-client";
+import { ApiRequestError } from "@/lib/api-client";
+import { historyPath } from "@/lib/households/history-pages";
+import { focusDropped, pressByKey } from "../../../test/focus-dropped";
 
 const { apiFetch } = vi.hoisted(() => ({ apiFetch: vi.fn() }));
 vi.mock("@/lib/api-client", async () => {
@@ -72,7 +76,7 @@ const serve = (read: (call: number) => HouseholdHistory | Promise<HouseholdHisto
   );
 };
 
-function Opener({ onChanged = vi.fn() }: { onChanged?: () => void }) {
+function Opener({ onChanged = vi.fn(), above }: { onChanged?: () => void; above?: ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -93,6 +97,7 @@ function Opener({ onChanged = vi.fn() }: { onChanged?: () => void }) {
               setOpen(false);
             }}
             onChanged={onChanged}
+            above={above}
           />
         ) : null}
       </SheetPresence>
@@ -145,6 +150,37 @@ describe("HouseholdHistorySheet", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("says the server's own words when the first read is refused, and offers Try again", async () => {
+    apiFetch.mockImplementation(() =>
+      Promise.reject(
+        new ApiRequestError(404, { error: { code: "not_found", message: "No such unit." } }),
+      ),
+    );
+    render(<Opener />);
+    fireEvent.click(screen.getByRole("button", { name: "History" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("No such unit.");
+    expect(within(alert).getByRole("button", { name: "Try again" })).toBeInTheDocument();
+  });
+
+  it("says the server's own words when a read after a change is refused", async () => {
+    serve((call) =>
+      call === 1
+        ? { ...history, followUps: [owed] }
+        : Promise.reject(
+            new ApiRequestError(404, { error: { code: "not_found", message: "No such unit." } }),
+          ),
+    );
+    render(<Opener />);
+    fireEvent.click(screen.getByRole("button", { name: "History" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Mark done" }));
+
+    expect(await within(screen.getByRole("dialog")).findByRole("status")).toHaveTextContent(
+      "No such unit. What is shown may be out of date.",
+    );
+  });
+
   it("reads again after a change, and tells the screen under it", async () => {
     const onChanged = vi.fn();
     serve((call) =>
@@ -165,7 +201,7 @@ describe("HouseholdHistorySheet", () => {
     expect(onChanged).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps the history on screen when a read after a change fails", async () => {
+  it("keeps the history on screen when a read after a change fails, and says so in the panel", async () => {
     serve((call) =>
       call === 1 ? { ...history, followUps: [owed] } : Promise.reject(new TypeError("offline")),
     );
@@ -176,8 +212,16 @@ describe("HouseholdHistorySheet", () => {
     await waitFor(() => {
       expect(apiFetch).toHaveBeenCalledTimes(3);
     });
+    const panel = screen.getByRole("dialog");
     expect(screen.getByText("Mr Tan")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).toBeNull();
+    expect(await within(panel).findByRole("status")).toHaveTextContent(
+      "Could not load this unit. What is shown may be out of date.",
+    );
+    expect(within(panel).getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    const row = within(panel).getByText("Marked done. What is shown may be out of date.");
+    expect(row).toHaveClass("notice-info");
+    expect(row).not.toHaveAttribute("role");
   });
 
   it("lets only the newest of two reads land, though the older one answers late", async () => {
@@ -203,6 +247,113 @@ describe("HouseholdHistorySheet", () => {
     late({ ...history, followUps: [owed] });
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(screen.getByText("Mrs Lee")).toBeInTheDocument();
+  });
+
+  it("shows the unit's own line after the list's, before the unit, each Try again on its own read", async () => {
+    const retryList = vi.fn(() => Promise.resolve());
+    serve((call) =>
+      call === 1 ? { ...history, followUps: [owed] } : Promise.reject(new TypeError("offline")),
+    );
+    render(
+      <Opener
+        above={
+          <PanelNote
+            note={{ kind: "failed", read: "reload", message: "raw", n: 1 }}
+            onRetry={retryList}
+          />
+        }
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "History" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Mark done" }));
+    const panel = screen.getByRole("dialog");
+    const own = await within(panel).findByText(
+      "Could not load this unit. What is shown may be out of date.",
+    );
+    const list = within(panel).getByText("The list behind this panel could not be read again.");
+    const section = within(panel).getByRole("region", { name: "What we know about this unit" });
+    expect(list.compareDocumentPosition(own) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(own.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    const [listRetry, ownRetry] = within(panel).getAllByRole("button", { name: "Try again" });
+    if (listRetry === undefined || ownRetry === undefined) throw new Error("two retries");
+    apiFetch.mockClear();
+    fireEvent.click(listRetry);
+    expect(retryList).toHaveBeenCalledTimes(1);
+    expect(apiFetch).not.toHaveBeenCalled();
+    fireEvent.click(ownRetry);
+    await waitFor(() => {
+      expect(apiFetch).toHaveBeenCalledWith(historyPath("h1"));
+    });
+  });
+
+  it("gives focus back to Try again when a failed read leaves the press's focus dropped, and to Loaded. when it reads", async () => {
+    const user = userEvent.setup();
+    let reads = 0;
+    let fail: (reason: unknown) => void = () => undefined;
+    let answer: (value: HouseholdHistory) => void = () => undefined;
+    apiFetch.mockImplementation((_path: string, init?: { method?: string }) => {
+      if (init?.method !== undefined) return Promise.resolve({});
+      reads += 1;
+      if (reads === 1) return Promise.resolve({ ...history, followUps: [owed] });
+      if (reads === 2) return Promise.reject(new TypeError("offline"));
+      return new Promise<HouseholdHistory>((resolve, reject) => {
+        answer = resolve;
+        fail = reject;
+      });
+    });
+    render(<Opener />);
+    fireEvent.click(screen.getByRole("button", { name: "History" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Mark done" }));
+    const panel = screen.getByRole("dialog");
+    await within(panel).findByText(/^Could not load this unit\./);
+
+    await pressByKey(user, within(panel).getByRole("button", { name: "Try again" }));
+    await focusDropped();
+    await act(async () => {
+      fail(new TypeError("offline"));
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(within(panel).getByRole("button", { name: "Try again" })).toHaveFocus();
+    });
+
+    await pressByKey(user, within(panel).getByRole("button", { name: "Try again" }));
+    await focusDropped();
+    await act(async () => {
+      answer({ ...history, household: { ...history.household, name: "Mrs Lee" }, followUps: [] });
+      await Promise.resolve();
+    });
+    expect(within(panel).getByText("Loaded.")).toHaveFocus();
+    expect(within(panel).getByText("Mrs Lee")).toBeInTheDocument();
+    expect(within(panel).queryByText(/may be out of date/)).toBeNull();
+  });
+
+  it("says nothing for a late failure of a read a newer one overtook", async () => {
+    let failLate: (reason: unknown) => void = () => undefined;
+    serve((call) => {
+      if (call === 1) return { ...history, followUps: [owed] };
+      if (call === 2) {
+        return new Promise<HouseholdHistory>((_resolve, reject) => {
+          failLate = reject;
+        });
+      }
+      return { ...history, household: { ...history.household, name: "Mrs Lee" }, followUps: [] };
+    });
+    render(<Opener />);
+    fireEvent.click(screen.getByRole("button", { name: "History" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Mark done" }));
+    await waitFor(() => {
+      expect(apiFetch).toHaveBeenCalledTimes(3);
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Mark done" }));
+    expect(await screen.findByText("Mrs Lee")).toBeInTheDocument();
+
+    await act(async () => {
+      failLate(new TypeError("offline"));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(screen.queryByText(/may be out of date/)).toBeNull();
   });
 
   it("closes on Escape and gives focus back to the button that opened it", async () => {

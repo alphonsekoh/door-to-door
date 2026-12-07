@@ -195,4 +195,5 @@ in three (iPhone 13 and Pixel 5, 16 and 32px, by key and by tap).
 
 - **Follow-up (not filed):** the household page and the history panel fail their own
   re-read silently; `HouseholdHistorySheet` keeps the history and says nothing. Saying so is
-  a separate change.
+  a separate change. **Answered by #324** (D-324-2): both screens now show the reload line,
+  and the pressed row says what saved.

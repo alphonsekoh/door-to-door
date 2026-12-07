@@ -1,15 +1,18 @@
 "use client";
 
 import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
-import { HouseholdHistoryPanel } from "@/components/households/household-history";
+import {
+  type HistoryPanelHandle,
+  HouseholdHistoryPanel,
+} from "@/components/households/household-history";
+import { ListNote } from "@/components/ui/list-note";
 import { Sheet } from "@/components/ui/sheet";
 import type { HouseholdHistory } from "@/generated/types.gen";
 import { apiFetch } from "@/lib/api-client";
+import { failureLine } from "@/lib/failure-line";
 import { historyPath } from "@/lib/households/history-pages";
+import { answered, failed, type Held, type Read } from "@/lib/lists/held";
 import { useActiveSession } from "@/lib/hooks/use-active-session";
-
-type State =
-  { status: "loading" } | { status: "ready"; history: HouseholdHistory } | { status: "error" };
 
 /*
  * A household's history beside the screen it was opened from: a right-hand
@@ -35,24 +38,35 @@ export function HouseholdHistorySheet({
   /* The screen's own note about its list, which the panel covers or locks out of reach. */
   above?: ReactNode;
 }) {
-  const [state, setState] = useState<State>({ status: "loading" });
+  const [state, setState] = useState<Held<HouseholdHistory>>({ status: "loading" });
   const active = useActiveSession();
   /* Two quick changes read twice; only the newest answer may land. */
   const generation = useRef(0);
 
-  const load = useCallback(async () => {
-    const mine = ++generation.current;
-    try {
-      const history = await apiFetch<HouseholdHistory>(historyPath(householdId));
-      if (mine === generation.current) setState({ status: "ready", history });
-    } catch {
-      /* A failed read after a change keeps the history on screen, whichever read it was. */
-      setState((current) => (current.status === "ready" ? current : { status: "error" }));
-    }
-  }, [householdId]);
+  const panel = useRef<HistoryPanelHandle>(null);
+
+  const load = useCallback(
+    async (read: Read) => {
+      const mine = ++generation.current;
+      try {
+        const history = await apiFetch<HouseholdHistory>(historyPath(householdId));
+        if (mine !== generation.current) return;
+        panel.current?.fresh();
+        setState((current) => answered(current, history, read));
+      } catch (error) {
+        /* A late failure must not say a fresher answer is out of date. */
+        if (mine !== generation.current) return;
+        panel.current?.failed(read);
+        setState((current) =>
+          failed(current, read, failureLine(error, "Could not load this unit.")),
+        );
+      }
+    },
+    [householdId],
+  );
 
   useEffect(() => {
-    const timer = setTimeout(() => void load(), 0);
+    const timer = setTimeout(() => void load("first"), 0);
     return () => {
       clearTimeout(timer);
     };
@@ -73,12 +87,12 @@ export function HouseholdHistorySheet({
           <p className="text-body text-foreground-muted">Loading…</p>
         ) : state.status === "error" ? (
           <div role="alert" className="rounded-xl border border-border bg-surface-muted p-4">
-            <p className="text-body">Could not load this unit.</p>
+            <p className="text-body">{state.message}</p>
             <button
               type="button"
               onClick={() => {
                 setState({ status: "loading" });
-                void load();
+                void load("first");
               }}
               className="mt-3 min-h-11 btn-primary rounded-lg px-4 text-body font-medium"
             >
@@ -86,16 +100,24 @@ export function HouseholdHistorySheet({
             </button>
           </div>
         ) : (
-          <HouseholdHistoryPanel
-            key={state.history.household.id}
-            history={state.history}
-            active={active}
-            onChanged={() => {
-              void load();
-              onChanged();
-            }}
-            anchorVisits
-          />
+          <>
+            <ListNote
+              note={state.note}
+              onRetry={() => load("retry")}
+              className={state.note === null ? undefined : "mb-3"}
+            />
+            <HouseholdHistoryPanel
+              ref={panel}
+              key={state.data.household.id}
+              history={state.data}
+              active={active}
+              onChanged={() => {
+                void load("reload");
+                onChanged();
+              }}
+              anchorVisits
+            />
+          </>
         )}
       </div>
     </Sheet>
