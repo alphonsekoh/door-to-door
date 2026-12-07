@@ -2342,6 +2342,23 @@ describe("a poll that reorders the records (#331)", () => {
     }
   });
 
+  it("holds the topmost record in view when no sentence is drawn", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      serveOrder(["1", "2", "3", "4"]);
+      await shown();
+      const { scroll } = model(-150);
+      serveOrder(["4", "1", "2", "3"]);
+      await poll();
+
+      expect(doors()).toEqual(["#05-4", "#05-1", "#05-2", "#05-3"]);
+      // The second record is the first in view; it moved down a row.
+      expect(scroll).toHaveBeenCalledExactlyOnceWith({ top: 100, behavior: "instant" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("leaves a poll that only adds a record to the browser", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     try {

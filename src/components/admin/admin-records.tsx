@@ -675,7 +675,7 @@ export function AdminRecords() {
                     ids={visibleIds}
                     at={gone?.at ?? null}
                     watch={state.data}
-                    still={gone !== null && polled !== null && state.data === polled}
+                    still={polled !== null && state.data === polled}
                   >
                     {withLeftLine(
                       visible,
