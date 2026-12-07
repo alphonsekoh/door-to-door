@@ -128,10 +128,12 @@ and an iPad sheet): passed.
   note 4 with reads through, and "Marked done." lands between notes 5 and 6. Likely cause:
   `leftPlace` in `src/lib/lists/left-row.ts` places the sentence at the press-time index
   among the new rows. #300's known limit covers only two presses in flight at once.
+  _Answered by #328 (D-328-1):_ the sentence goes between the neighbours still drawn.
 - Safari does not focus a tapped button (#301's limit), so after a tap on Try again focus may
   stay on the panel. The screen-reader limits of D-196-25 still apply.
 
 ## Open items
 
 - **Not filed:** the sentence placed one row too low after a failed re-read (above).
+  _Answered by #328._
 - **For the owner:** confirm choices A (D-324-10), B (D-324-3) and C (D-324-6).
