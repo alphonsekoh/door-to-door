@@ -178,7 +178,8 @@ no contract, schema or server change.
   drawn with no focus and no scroll.
 - Scrolling that sends no events (VoiceOver's three-finger scroll, Switch Control and
   Voice Control, Firefox's scrollbar, middle-click autoscroll) goes unseen, so the sentence
-  can be pulled into view with a nearest scroll; never a jump. Scrolling inside a sheet
+  can be pulled into view with a nearest scroll; never a jump. _Amended by D-330-9: such a
+  scroll up during the wait is now taken back to the row's place._ Scrolling inside a sheet
   counts as the member scrolling. `pointerdown` on `<html>` also catches a click outside a
   short body (rare).
 - A scrollbar drag was not tested in a real desktop browser; the probe's member scroll on
