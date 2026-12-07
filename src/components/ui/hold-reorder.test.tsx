@@ -152,6 +152,28 @@ describe("HoldReorder", () => {
     expect(scroll).not.toHaveBeenCalled();
   });
 
+  it("holds the next whole staying row, not a sliver under the head", () => {
+    // Row c shows 2px above the clearance (56).
+    const { state, scroll } = layout(-146);
+    const { container, rerender } = render(<List ids={["a", "b", "c", "d", "e"]} watch="one" />);
+    const e = buttonOf(container, "e").closest("[data-left-row]");
+    if (e === null) throw new Error("no row");
+    const before = topOf(e);
+    // d, the row below c, moves to the end: holding c would let e rise a full row.
+    rerender(<List ids={["a", "b", "c", "e", "d"]} watch="two" />);
+    expect(scroll).toHaveBeenCalledExactlyOnceWith({ top: -100, behavior: "instant" });
+    expect(state.scrolled).toBe(-100);
+    expect(topOf(e)).toBe(before);
+  });
+
+  it("holds a sliver under the head when no staying row is wholly in view", () => {
+    const { scroll } = layout(-146);
+    const { rerender } = render(<List ids={["a", "b", "c", "d"]} watch="one" />);
+    // c is the only staying row in view (d, which moves to the top, is not one).
+    rerender(<List ids={["d", "a", "b", "c"]} watch="two" />);
+    expect(scroll).toHaveBeenCalledExactlyOnceWith({ top: 100, behavior: "instant" });
+  });
+
   it("holds the next staying row when the first in view is dropped in the same commit", () => {
     const { scroll } = layout(-150);
     const { rerender } = render(<List ids={["a", "b", "c", "d", "e"]} watch="one" />);

@@ -1,7 +1,7 @@
 /*
  * What a list holds still when a poll reorders the rows it keeps (#331): the
- * pure parts of `HoldReorder`. React keeps the row that moved up and moves the
- * rows it passed, and the browser follows the kept one, so the page goes with it.
+ * pure parts of `HoldReorder`. React leaves one row in place and moves the rows
+ * it passed, and the browser anchors on the row React left, so the page goes with it.
  */
 
 /* Stands for a left row's sentence among row ids: no id can be this. */
@@ -50,9 +50,11 @@ export type Box = { top: number; bottom: number };
 /*
  * What to hold still, from boxes measured from the scroller's top: the focused
  * element when it is in view; else, when the list begins above the view, the
- * first row in view, as its index in `rows`; else nothing, as what is above a
- * list that begins in view does not move. A box is in view when it ends below
- * `clearance` and begins above `reach`.
+ * first row wholly in view (its top at or below `clearance`), else the first
+ * partly in view, as its index in `rows`; else nothing, as what is above a list
+ * that begins in view does not move. A sliver under the sticky head is a poor
+ * anchor: when the row below it moves, every row after it rises a full row. A
+ * box is in view when it ends below `clearance` and begins above `reach`.
  */
 export function heldBox({
   focused,
@@ -70,6 +72,7 @@ export function heldBox({
   const seen = (box: Box) => box.bottom > clearance && box.top < reach;
   if (focused !== null && seen(focused)) return "focused";
   if (listTop >= clearance) return null;
-  const first = rows.findIndex(seen);
+  const whole = rows.findIndex((box) => seen(box) && box.top >= clearance);
+  const first = whole < 0 ? rows.findIndex(seen) : whole;
   return first < 0 ? null : first;
 }

@@ -130,8 +130,26 @@ describe("heldBox", () => {
   it("takes the first partly visible row, never one ending exactly at the clearance", () => {
     // The second row ends at 56, the clearance: not in view, so the third is held.
     expect(heldBox({ focused: null, rows, listTop: -150, ...view })).toBe(2);
-    const partly = [{ top: -44, bottom: 57 }, ...rows.slice(2)];
+    const partly = [{ top: -44, bottom: 57 }];
     expect(heldBox({ focused: null, rows: partly, listTop: -44, ...view })).toBe(0);
+  });
+
+  it("prefers a row wholly in view over a sliver above it", () => {
+    const sliver = [
+      { top: 54, bottom: 154 },
+      { top: 154, bottom: 254 },
+    ];
+    expect(heldBox({ focused: null, rows: sliver, listTop: -46, ...view })).toBe(1);
+    const whole = [{ top: 56, bottom: 156 }, ...sliver.slice(1)];
+    expect(heldBox({ focused: null, rows: whole, listTop: -46, ...view })).toBe(0);
+  });
+
+  it("holds a sliver when no row is wholly in view", () => {
+    const only = [
+      { top: -40, bottom: 60 },
+      { top: 700, bottom: 800 },
+    ];
+    expect(heldBox({ focused: null, rows: only, listTop: -140, ...view })).toBe(0);
   });
 
   it("holds nothing for a row that begins at the reach", () => {

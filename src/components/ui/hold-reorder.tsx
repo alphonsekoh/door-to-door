@@ -29,10 +29,11 @@ type Snapshot = {
 /*
  * Holds what the member is looking at across a poll that reorders the rows a
  * list keeps (#331): the focused element when it is in view, else the topmost
- * staying row in view (one that kept its place among the others) while the list begins above it. React moves the rows a moved row
- * passes, the sentence among them, and the browser then re-anchors on the row
- * that stayed, so the page follows it; this scrolls back by how far the held
- * element moved. React restores focus within the commit, so it takes none.
+ * staying row in view (one that kept its place among the others, wholly in
+ * view if any is) while the list begins above it. React moves the rows a moved
+ * row passes, the sentence among them, and the browser then re-anchors on the
+ * row React left in place, so the page follows it; this scrolls back by how far
+ * the held element moved. React restores focus within the commit, so it takes none.
  * A class, for `getSnapshotBeforeUpdate` (D-315-2). Draws no box of its own.
  */
 export class HoldReorder extends Component<Props, Record<string, never>, Snapshot | null> {
