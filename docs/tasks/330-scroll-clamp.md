@@ -77,7 +77,7 @@ lowering as the member's. UI logic and tests only (`src/lib/hooks/use-left-row.t
 ## Evidence
 
 - Gates: 361 files, about 7045 tests under coverage, `src/lib/**` at 100%; lint, typecheck
-  and format clean. Native E2E: 251 passed, 0 failed. Linux container E2E: _pending_.
+  and format clean. Native E2E: 251 passed, 0 failed. Linux container E2E on 40f4756 (dev c711b99): 251 passed, 42 skipped, 0 failed.
 - Device (iPhone 13 by tap, 16px; dev f0ec1eb against this branch):
 
   | Path                                      | dev | this branch                        |
@@ -131,7 +131,6 @@ D-315-21, D-324-4, D-328-7.
   2. C2 (D-330-8): `HoldStill`'s clamp as its own issue;
   3. C3 (D-330-9): an unseen scroll up during the wait is taken back.
 - **Not filed:** `HoldStill`'s clamp (Known limit 1).
-- The Linux E2E result is to be added to Evidence.
 - #332 will replace the `above` arm only; `drift`, `view` and `toContent` sit outside the
   arms for it.
 
