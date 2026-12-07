@@ -9,6 +9,7 @@ const left: LeftRow = {
   id: "a",
   at: 0,
   drawn: [],
+  group: null,
   words: "Marked done.",
   n: 1,
 };

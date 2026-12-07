@@ -6,6 +6,7 @@ const left = (at: number, list = "mine"): LeftRow => ({
   id: "gone",
   at,
   drawn: [],
+  group: null,
   words: "Marked done.",
   n: 1,
 });
@@ -123,6 +124,32 @@ describe("leftPlace", () => {
 
     it("goes by index when nothing was recorded", () => {
       expect(leftPlace(left(2), "mine", ids)).toBe(2);
+    });
+  });
+
+  describe("among the groups when its group left (D-328-6)", () => {
+    const inGroup = (): LeftRow => ({
+      ...left(1, "door:d2"),
+      id: "n2",
+      drawn: ["n1", "n2"],
+      group: { list: "doors", id: "d2", at: 1, drawn: ["d1", "d2", "d3"] },
+    });
+
+    it("goes among the groups, where its group was", () => {
+      expect(leftPlace(inGroup(), "doors", ["d1", "d3"])).toBe(1);
+    });
+
+    it("waits for the groups' list while the group is still drawn", () => {
+      expect(leftPlace(inGroup(), "doors", ["d1", "d2", "d3"])).toBeNull();
+    });
+
+    it("leaves a list that is neither the row's nor its group's out", () => {
+      expect(leftPlace(inGroup(), "other", ["d1"])).toBeNull();
+    });
+
+    it("is placed by its own list while that list draws it", () => {
+      expect(leftPlace(inGroup(), "door:d2", ["n1", "n2"])).toBeNull();
+      expect(leftPlace(inGroup(), "door:d2", ["n1"])).toBe(1);
     });
   });
 });

@@ -13,6 +13,8 @@ export type LeftPlace = {
 };
 
 export type LeftRow = LeftPlace & {
+  /* The row it was drawn inside, as a note is inside its door: placed among those if that leaves too. */
+  group: LeftPlace | null;
   words: string;
   n: number;
   /* Said as a plain fact, not a refusal that took the row away. */
@@ -43,6 +45,17 @@ export function drawnRows(list: string): string[] {
     if (id !== null) ids.push(id);
   }
   return ids;
+}
+
+/* The marked row `element` is drawn inside, if any, with what its list drew. */
+export function groupOf(element: HTMLElement): LeftPlace | null {
+  const parent = element.parentElement?.closest<HTMLElement>("[data-left-list]");
+  const list = parent?.dataset["leftList"];
+  const id =
+    parent === null || parent === undefined || list === undefined ? null : idIn(parent, list);
+  if (list === undefined || id === null) return null;
+  const drawn = drawnRows(list);
+  return { list, id, at: drawn.indexOf(id), drawn };
 }
 
 export function leftRowElement(list: string, id: string): HTMLElement | null {
@@ -85,13 +98,16 @@ function among(place: LeftPlace, ids: readonly string[]): number {
 /*
  * Where the sentence goes among `ids`, the rows of `list` now drawn: before
  * the index returned, or after the last. Null when there is nothing to place:
- * no sentence, another list's, or the row is still drawn.
+ * no sentence, another list's, or the row is still drawn. When the row's
+ * group is the list and has gone, it goes among the groups where the group was.
  */
 export function leftPlace(
   left: LeftRow | null,
   list: string,
   ids: readonly string[],
 ): number | null {
-  if (left?.list !== list || ids.includes(left.id)) return null;
-  return among(left, ids);
+  if (left === null) return null;
+  if (left.list === list) return ids.includes(left.id) ? null : among(left, ids);
+  if (left.group?.list === list && !ids.includes(left.group.id)) return among(left.group, ids);
+  return null;
 }

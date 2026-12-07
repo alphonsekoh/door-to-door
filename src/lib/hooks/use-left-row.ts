@@ -5,7 +5,7 @@ import { holdAnchoring } from "@/lib/anchoring";
 import { scrollOf, scrolledBy, scrollerOf } from "@/lib/hold-still";
 import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import type { Read } from "@/lib/lists/held";
-import { type LeftRow, drawnRows, leftPlace, leftRowElement } from "@/lib/lists/left-row";
+import { type LeftRow, drawnRows, groupOf, leftPlace, leftRowElement } from "@/lib/lists/left-row";
 import {
   NO_SAVED_ROWS,
   type SavedRows,
@@ -185,6 +185,7 @@ export function useLeftRow(): LeftRows {
         ...row,
         // Read now, while the page still draws the row among its neighbours (D-328-3).
         drawn: found === null ? [] : drawnRows(row.list),
+        group: found === null ? null : groupOf(found),
         words,
         n: count.current,
         ...(tone === undefined ? {} : { tone }),

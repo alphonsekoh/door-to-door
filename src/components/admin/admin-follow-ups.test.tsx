@@ -663,6 +663,38 @@ describe("a note that leaves its tab (#300)", () => {
       expect(line.closest("li")?.querySelector("a")).toHaveTextContent("#05-ha");
     });
 
+    it("Mark done on a door's second note, after the first's re-read failed, puts the sentence among the doors when the door goes (#328)", async () => {
+      const grouped = [listed("0", "h0"), listed("1", "ha"), listed("2", "ha"), listed("3", "hc")];
+      let changes = 0;
+      let failed = false;
+      apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
+        if (init?.method !== undefined) {
+          changes += 1;
+          return Promise.resolve({});
+        }
+        if (changes === 1 && !failed && !/limit=1(&|$)/.test(path)) {
+          failed = true;
+          return Promise.reject(new TypeError("offline"));
+        }
+        return read(path, {
+          list: changes === 2 ? grouped.filter((one) => one.id === "0" || one.id === "3") : grouped,
+        });
+      });
+      const user = userEvent.setup();
+      render(<AdminFollowUps />);
+      await pressByKey(user, at(await screen.findAllByRole("button", { name: "Mark done" }), 1));
+      await waitFor(() => {
+        expect(failed).toBe(true);
+      });
+      await pressByKey(user, at(screen.getAllByRole("button", { name: "Mark done" }), 2));
+
+      const line = await screen.findByText("Marked done.");
+      await waitFor(() => {
+        expect(line).toHaveFocus();
+      });
+      between(line, "Note 0", "Note 3");
+    });
+
     it("Remove from list ends on its sentence after the last door", async () => {
       const change = serveChange({ list: notes }, { list: without(notes, "3") });
       const user = userEvent.setup();

@@ -1,6 +1,6 @@
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { drawnRows, leftRowAttr } from "@/lib/lists/left-row";
+import { drawnRows, groupOf, leftRowAttr, leftRowElement } from "@/lib/lists/left-row";
 
 afterEach(cleanup);
 
@@ -28,5 +28,33 @@ describe("drawnRows", () => {
     expect(drawnRows("list")).toEqual(["d1", "d2"]);
     expect(drawnRows("list:d2")).toEqual(["n2", "n3"]);
     expect(drawnRows("list:d")).toEqual([]);
+  });
+});
+
+describe("groupOf", () => {
+  it("finds the row a row is drawn inside, with its place among its list", () => {
+    render(<Doors />);
+    expect(leftRowElement("list:d2", "n3")).toBe(screen.getByTestId("n3"));
+    expect(groupOf(screen.getByTestId("n3"))).toEqual({
+      list: "list",
+      id: "d2",
+      at: 1,
+      drawn: ["d1", "d2"],
+    });
+  });
+
+  it("is null for a row that is inside no other", () => {
+    const { getByTestId } = render(<Doors />);
+    expect(groupOf(getByTestId("loose"))).toBeNull();
+    expect(groupOf(document.body)).toBeNull();
+  });
+
+  it("is null inside a marker that names no row", () => {
+    const { getByTestId } = render(
+      <div data-left-list="list">
+        <p data-testid="p">x</p>
+      </div>,
+    );
+    expect(groupOf(getByTestId("p"))).toBeNull();
   });
 });
