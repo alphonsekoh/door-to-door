@@ -77,7 +77,7 @@ Choices 1 to 3 below were taken as defaults by the orchestrator and are **open t
 
 ## Evidence
 
-- Gates: about 7178 tests; lint, typecheck and format clean. Linux container E2E: _pending_.
+- Gates on the merged head 477c4bd (dev 29091de): 366 files, 7190 tests; lint, typecheck and format clean. Linux container E2E on 477c4bd: 251 passed, 42 skipped, 0 failed.
 - Bite proofs, each failing the named tests: the plan's 10, plus the snapshot-offset
   conversion dropped (D-342-6).
 - Device check (production builds, dev c80fffe against the branch):
