@@ -294,7 +294,7 @@ export function AdminRecords() {
     return next;
   }
 
-  function setFilter<K extends Exclude<keyof RecordFilters, "q">>(
+  function setFilter<K extends Exclude<keyof RecordFilters, "q" | "sort">>(
     key: K,
     value: RecordFilters[K],
   ): void {

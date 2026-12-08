@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { useLayoutEffect } from "react";
 import { render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { HoldReorder } from "@/components/ui/hold-reorder";
@@ -10,9 +11,23 @@ type Props = {
   watch: string;
   still?: boolean;
   order?: string;
+  /* Runs in a child's layout effect: after the snapshot, before the list's own update. */
+  during?: () => void;
 };
 
-function List({ ids, at = null, watch, still = true, order = "recorded:descending" }: Props) {
+function During({ run }: { run: (() => void) | undefined }) {
+  useLayoutEffect(() => run?.());
+  return null;
+}
+
+function List({
+  ids,
+  at = null,
+  watch,
+  still = true,
+  order = "recorded:descending",
+  during,
+}: Props) {
   const sentence = <div key="line" tabIndex={-1} data-line="" />;
   const rows = ids.map((id) => (
     <div key={id} data-left-row={`records:${id}`} data-left-list="records">
@@ -20,6 +35,7 @@ function List({ ids, at = null, watch, still = true, order = "recorded:descendin
     </div>
   ));
   if (at !== null) rows.splice(at, 0, sentence);
+  rows.push(<During key="during" run={during} />);
   return (
     <div data-container="">
       <HoldReorder list="records" ids={ids} at={at} watch={watch} still={still} order={order}>
@@ -84,6 +100,21 @@ describe("HoldReorder", () => {
       expect(first && topOf(first)).toBe(56);
       expect(state.anchoring).toEqual(["none"]);
       expect(document.documentElement.style.getPropertyValue("overflow-anchor")).toBe("");
+    });
+
+    it("measures from where the page was at the snapshot, not where the browser left it", () => {
+      const { state, scroll } = layout(-150);
+      let scrollY = 650;
+      vi.spyOn(window, "scrollY", "get").mockImplementation(() => scrollY);
+      const { rerender } = render(<List ids={["a", "b", "c"]} watch="one" />);
+      // WebKit moves the page to the top inside the commit when anchoring goes off.
+      const webkit = () => {
+        scrollY = 0;
+        state.scrolled = -650;
+      };
+      rerender(<List ids={["c", "b", "a"]} watch="one" order="door:ascending" during={webkit} />);
+      // The first row sits at -150 in the snapshot's frame: 206 up to the clearance, from 0 that is 444 down.
+      expect(scroll).toHaveBeenCalledExactlyOnceWith({ top: 444, behavior: "instant" });
     });
 
     it("does the same when no row moved", () => {

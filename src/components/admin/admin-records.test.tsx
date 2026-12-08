@@ -2442,7 +2442,16 @@ describe("a poll that reorders the records (#331)", () => {
       await poll();
       const { state, scroll } = model(-150);
       const head = headButton(/Door/);
+      const asked = () =>
+        apiFetch.mock.calls.filter(([path]) => String(path).startsWith("/history?")).length;
+      const before = asked();
       await pressByKey(user, head);
+      // The pick's answer must land before the scroll is judged: a second one would show here.
+      // Past a frame: the fake clock holds jsdom's frame timer, so a real nextFrame() never comes.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(50);
+      });
+      expect(asked()).toBeGreaterThan(before);
       expect(doors()).toEqual(["#05-1", "#05-2", "#05-3"]);
       // jsdom has no scroll-margin, so the clearance is 0: the first row's top goes from -150 to it.
       expect(scroll).toHaveBeenCalledExactlyOnceWith({ top: -150, behavior: "instant" });
@@ -2617,9 +2626,14 @@ describe("Newest first on cards (#342)", () => {
     await user.selectOptions(screen.getByLabelText("Filter by block"), "b1");
     expect(screen.queryByText(SAID)).toBeNull();
 
-    await user.click(
-      within(screen.getByRole("columnheader", { name: /Door/ })).getByRole("button"),
-    );
+    const door = () =>
+      within(screen.getByRole("columnheader", { name: /Door/ })).getByRole("button");
+    await user.click(door());
+    await user.click(screen.getByRole("button", { name: "Newest first" }));
+    await screen.findByText(SAID);
+    await user.click(door());
+    expect(screen.queryByText(SAID)).toBeNull();
+
     await user.click(screen.getByRole("button", { name: "Newest first" }));
     await screen.findByText(SAID);
     await user.type(search(), "1");

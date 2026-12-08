@@ -79,9 +79,10 @@ export function heldBox({
 
 /*
  * How far to scroll to bring a list's first row into view as
- * `scrollIntoView({ block: "nearest" })` would, in viewport px: measured from
- * the row's own scroll margins, as `HoldReorder` measures, as an engine may
- * ignore scroll-margin on a table row.
+ * `scrollIntoView({ block: "nearest" })` would, in viewport px. The caller
+ * reads the margins from the row rather than calling `scrollIntoView`, which
+ * an engine may not honour on a table row. A row covering the whole view gets
+ * its top aligned.
  */
 export function firstRowShift({
   top,

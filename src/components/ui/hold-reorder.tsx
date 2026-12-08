@@ -21,7 +21,10 @@ type Props = {
   at: number | null;
   /* What the list says: a new value is a change that may reorder rows. */
   watch: unknown;
-  /* The order the member asked for: a change brings the list's first row into view instead of holding a place (#342). */
+  /*
+   * The order the member asked for: a change brings the list's first row into
+   * view instead of holding a place (#342).
+   */
   order: string;
   /* False where the change was asked for (a sort, an amend, a pick), not a poll's answer. */
   still: boolean;
@@ -36,7 +39,10 @@ type Snapshot =
       scroller: HTMLElement | null;
       release: () => void;
     }
-  | { kind: "first"; scroller: HTMLElement | null; release: () => void };
+  | { kind: "first"; scroller: HTMLElement | null; offset: number; release: () => void };
+
+const offsetOf = (scroller: HTMLElement | null): number =>
+  scroller === null ? window.scrollY : scroller.scrollTop;
 
 /*
  * Holds what the member is looking at across a poll that reorders the rows a
@@ -60,6 +66,8 @@ export class HoldReorder extends Component<Props, Record<string, never>, Snapsho
       return {
         kind: "first",
         scroller,
+        // WebKit moves the page itself when anchoring goes off on <body>: the shift is measured from here.
+        offset: offsetOf(scroller),
         release: holdAnchoring(scroller ?? document.documentElement, "line"),
       };
     }
@@ -136,12 +144,15 @@ export class HoldReorder extends Component<Props, Record<string, never>, Snapsho
       const row = id === undefined ? null : leftRowElement(list, id);
       if (row !== null) {
         const rect = row.getBoundingClientRect();
-        shift = firstRowShift({
-          top: rect.top,
-          bottom: rect.bottom,
-          clearance: (scroller?.getBoundingClientRect().top ?? 0) + clearanceOf(row, scroller),
-          ceiling: ceilingOf(row, scroller),
-        });
+        // The row's box as it would be had the page not moved since the snapshot.
+        const moved = offsetOf(scroller) - snapshot.offset;
+        shift =
+          firstRowShift({
+            top: rect.top + moved,
+            bottom: rect.bottom + moved,
+            clearance: (scroller?.getBoundingClientRect().top ?? 0) + clearanceOf(row, scroller),
+            ceiling: ceilingOf(row, scroller),
+          }) - moved;
       }
     }
     if (Math.abs(shift) > 0.5) (scroller ?? window).scrollBy({ top: shift, behavior: "instant" });
