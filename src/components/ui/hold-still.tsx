@@ -2,12 +2,15 @@
 
 import { Component, createRef, type ReactNode } from "react";
 import { heldForRow, holdAnchoring } from "@/lib/anchoring";
+import { type CommitHold, joinCommit } from "@/lib/hold-commit";
 import {
   ceilingOf,
   clearanceOf,
+  commitShift,
   holdShift,
   keepShift,
   measureSlot,
+  scrollEndOf,
   scrollOf,
   scrolledBy,
   scrollerOf,
@@ -33,7 +36,7 @@ type Snapshot = {
   scroller: HTMLElement | null;
   slotTop: number;
   before: number;
-  scroll: number;
+  commit: CommitHold;
   clearance: number;
   keeping: { control: HTMLElement; top: number; bottom: number } | null;
   ceiling: number;
@@ -50,6 +53,12 @@ type Snapshot = {
  * (D-315-13): the control goes back to its place and the rows above shift, and
  * the line is nudged into view only if that leaves it above the top, and never
  * so far that the control ends under the nav (the control's clearance wins).
+ *
+ * Holds in one commit on one scroller share the frame from before it (#338): each scrolls
+ * the page to where the member was plus the changes so far, never past its end, so a
+ * browser clamp or move in the commit is not kept as if the member scrolled. The target is
+ * absolute, so it also undoes any earlier scroll on its scroller in the same commit; safe
+ * while HoldReorder and every scrolling layout effect run after it.
  *
  * A class, for `getSnapshotBeforeUpdate`: the only lifecycle that runs before
  * the DOM changes (D-315-2). Two lines changing in one commit, on the page and
@@ -73,21 +82,24 @@ export class HoldStill extends Component<Props, Record<string, never>, Snapshot 
     const scroll = scrollOf(scroller);
     const clearance = clearanceOf(slot, scroller);
     const control = this.props.open ? (this.props.keep?.() ?? null) : null;
+    const box = control?.getBoundingClientRect() ?? null;
+    const ceiling = ceilingOf(slot, scroller);
+    const slotTop = top + scrolledBy(scroller);
+    // The last thing that can throw: nothing above it may leak the commit record.
+    const commit = joinCommit(scroller ?? document.documentElement, scroll);
+    // In the commit's frame: an earlier hold's snapshot may have seen the browser move the page since.
+    const toBase = scroll - commit.base;
     return {
       scroller,
-      slotTop: top + scrolledBy(scroller),
+      slotTop,
       before: extent,
-      scroll,
+      commit,
       clearance,
       keeping:
-        control === null
+        control === null || box === null
           ? null
-          : {
-              control,
-              top: control.getBoundingClientRect().top,
-              bottom: control.getBoundingClientRect().bottom,
-            },
-      ceiling: ceilingOf(slot, scroller),
+          : { control, top: box.top + toBase, bottom: box.bottom + toBase },
+      ceiling,
       // The page behind a panel is inert: nobody can scroll it from under the member.
       locked: scroller === null && slot.closest("[inert]") !== null,
       release: holdAnchoring(scroller ?? document.documentElement, "line"),
@@ -100,32 +112,46 @@ export class HoldStill extends Component<Props, Record<string, never>, Snapshot 
     snapshot: Snapshot | null,
   ): void {
     if (snapshot === null) return;
-    const slot = this.slot.current;
-    if (slot !== null) {
+    const { commit, scroller } = snapshot;
+    try {
+      const slot = this.slot.current;
+      if (slot === null) return;
       // A control replaced by the change has no place to go back to.
       const keeping = snapshot.keeping?.control.isConnected === true ? snapshot.keeping : null;
-      const shift =
-        keeping === null
-          ? holdShift({
-              slotTop: snapshot.slotTop,
-              before: snapshot.before,
-              after: measureSlot(slot).extent,
-              scroll: snapshot.scroll,
-              clearance: snapshot.clearance,
-              locked: snapshot.locked,
-              reach: window.innerHeight,
-            })
-          : keepShift({
+      const now = scrollOf(scroller);
+      let target: number;
+      if (keeping === null) {
+        const change = holdShift({
+          slotTop: snapshot.slotTop,
+          before: snapshot.before,
+          after: measureSlot(slot).extent,
+          // The view the member left: a clamp or the browser's own move in this commit is not it.
+          scroll: commit.base,
+          clearance: snapshot.clearance,
+          locked: snapshot.locked,
+          reach: window.innerHeight,
+        });
+        if (change === 0) return;
+        target = commit.add(change);
+      } else {
+        target = commit.put(
+          now +
+            keepShift({
               controlTop: keeping.top,
               controlBottom: keeping.bottom,
               controlNow: keeping.control.getBoundingClientRect().top,
               lineTop: (slot.firstElementChild ?? slot).getBoundingClientRect().top,
-              floor: (snapshot.scroller?.getBoundingClientRect().top ?? 0) + snapshot.clearance,
+              floor: (scroller?.getBoundingClientRect().top ?? 0) + snapshot.clearance,
               ceiling: snapshot.ceiling,
-            });
-      if (shift !== 0) (snapshot.scroller ?? window).scrollBy({ top: shift, behavior: "instant" });
+            }),
+        );
+      }
+      const shift = commitShift({ target, now, end: scrollEndOf(scroller) });
+      if (shift !== 0) (scroller ?? window).scrollBy({ top: shift, behavior: "instant" });
+    } finally {
+      commit.leave();
+      snapshot.release();
     }
-    snapshot.release();
   }
 
   override render(): ReactNode {

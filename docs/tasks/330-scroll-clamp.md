@@ -137,3 +137,7 @@ D-315-21, D-324-4, D-328-7.
 ## Open questions
 
 None beyond the three choices above.
+
+## Notes from later issues
+
+- _#338, D-338-2, D-338-10:_ D-330-8 is answered by `hold-commit.ts`'s per-commit accounting. Known limit 1 is answered in both parts: the 84px was HoldStill adding its own change to the browser's clamp, and the 549px was `failed()` stopping the member-scroll watch.

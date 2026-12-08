@@ -1067,13 +1067,10 @@ describe("useLeftRow keeping the screen still", () => {
       expect(scrollIntoView).not.toHaveBeenCalled();
     });
 
-    it.each([
-      ["a refusal whose row stayed", { refuses: true }],
-      ["a failed re-read", { fails: true }],
-    ])("stops listening for the member on %s", async (_name, props) => {
+    it("stops listening for the member on a refusal whose row stayed", async () => {
       boxes({ row: [-300, -100], line: [-300, -250] });
       const remove = vi.spyOn(document, "removeEventListener");
-      const held = setup({ slow: true, ...props });
+      const held = setup({ slow: true, refuses: true });
       fireEvent.click(screen.getByRole("button", { name: "Done b" }));
       await act(async () => {
         held.answer();
@@ -1084,6 +1081,26 @@ describe("useLeftRow keeping the screen still", () => {
         held.reread();
         await Promise.resolve();
       });
+      expect(remove.mock.calls.filter(([type]) => type === "wheel")).toHaveLength(1);
+      remove.mockRestore();
+    });
+
+    it("keeps listening after a failed re-read, until the sentence a later read draws", async () => {
+      boxes({ row: [-300, -100], line: [-300, -250] });
+      const remove = vi.spyOn(document, "removeEventListener");
+      const held = setup({ slow: true, fails: true });
+      fireEvent.click(screen.getByRole("button", { name: "Done b" }));
+      await act(async () => {
+        held.answer();
+        await Promise.resolve();
+      });
+      await act(async () => {
+        held.reread();
+        await Promise.resolve();
+      });
+      expect(remove.mock.calls.filter(([type]) => type === "wheel")).toHaveLength(0);
+      fireEvent.click(screen.getByRole("button", { name: "Drop b" }));
+      await screen.findByRole("status");
       expect(remove.mock.calls.filter(([type]) => type === "wheel")).toHaveLength(1);
       remove.mockRestore();
     });
@@ -1142,6 +1159,37 @@ describe("useLeftRow keeping the screen still", () => {
         fireEvent.click(screen.getByRole("button", { name: "Drop b" }));
         await screen.findByRole("status");
         expect(scrollIntoView).toHaveBeenCalled();
+      },
+    );
+
+    it.each([
+      ["a keyed press", false],
+      ["a tap that focused its button", true],
+    ])(
+      "scrolls nothing for a sentence a later read draws when the member scrolled after a failed re-read, %s that kept its button",
+      async (_what, tap) => {
+        boxes({ row: [-300, -100], line: [-300, -250] });
+        const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView");
+        const user = userEvent.setup();
+        const held = setup({ slow: true, fails: true });
+        const done = screen.getByRole("button", { name: "Done b" });
+        if (tap) {
+          done.focus();
+          fireEvent.click(done, { detail: 1, clientY: 330 });
+        } else await pressByKey(user, done);
+        await act(async () => {
+          held.answer();
+          await Promise.resolve();
+        });
+        await act(async () => {
+          held.reread();
+          await Promise.resolve();
+        });
+        fireEvent.wheel(document.body);
+        fireEvent.click(screen.getByRole("button", { name: "Drop b" }));
+        const line = await screen.findByRole("status");
+        expect(line).toHaveFocus();
+        expect(scrollIntoView).not.toHaveBeenCalled();
       },
     );
 

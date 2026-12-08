@@ -8,6 +8,33 @@ export function scrollOf(scroller: HTMLElement | null): number {
   return scroller === null ? window.scrollY : scroller.scrollTop;
 }
 
+/* The furthest the scroller can scroll now: the page's foot, or a panel body's. */
+export function scrollEndOf(scroller: HTMLElement | null): number {
+  const end =
+    scroller === null
+      ? document.documentElement.scrollHeight - window.innerHeight
+      : scroller.scrollHeight - scroller.clientHeight;
+  return Math.max(0, end);
+}
+
+/*
+ * How far to scroll to put the scroller at `target` (D-338-2), never past its end: a browser
+ * clamp already moved the page, and asking for the change again would move it twice.
+ */
+export function commitShift({
+  target,
+  now,
+  end,
+}: {
+  target: number;
+  now: number;
+  end: number;
+}): number {
+  // A page already past its end (the iOS keyboard) is not scrolled back by the overshoot.
+  const shift = Math.min(target, Math.max(end, now)) - now;
+  return Math.abs(shift) > 0.5 ? shift : 0;
+}
+
 /* What adds a box's viewport position up to its position in the scroller. */
 export function scrolledBy(scroller: HTMLElement | null): number {
   return scroller === null

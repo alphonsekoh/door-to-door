@@ -197,3 +197,7 @@ in three (iPhone 13 and Pixel 5, 16 and 32px, by key and by tap).
   re-read silently; `HouseholdHistorySheet` keeps the history and says nothing. Saying so is
   a separate change. **Answered by #324** (D-324-2): both screens now show the reload line,
   and the pressed row says what saved.
+
+## Notes from later issues
+
+- _#338, D-338-2, D-338-5:_ D-315-1's measure is refined: a commit's line holds on one scroller share a frame (the scroll before the commit plus their own changes), capped at the scroller's end. Known limit 2's clamp part is answered; the unheld row-to-sentence change above the view stays (D-338-14).

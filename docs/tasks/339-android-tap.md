@@ -118,3 +118,7 @@ D-332-10, D-332-13, D-340-1, D-340-6, D-340-9.
 ## Open questions
 
 None beyond C1 to C3.
+
+## Notes from later issues
+
+- _#338, D-338-10:_ C3 (D-301-22 unchanged for a Chromium tap that kept its button after a failed re-read) is refined: if the member scrolled after the failure, no nearest scroll; an unseen scroll still gets it.
