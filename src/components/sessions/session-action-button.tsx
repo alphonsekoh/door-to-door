@@ -1,5 +1,6 @@
 "use client";
 
+import { BusyLabel } from "@/components/ui/busy-label";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { OutingSession } from "@/generated/types.gen";
 import { ApiRequestError, apiFetch } from "@/lib/api-client";
@@ -146,7 +147,7 @@ export function SessionActionButton({
             : "min-h-11 rounded-lg px-3 text-body font-medium"
         }`}
       >
-        {busy && !confirming ? "Working…" : spec.label}
+        <BusyLabel busy={busy && !confirming} label={spec.label} busyLabel="Working…" />
       </button>
 
       {blocked === null ? null : (

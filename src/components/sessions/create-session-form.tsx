@@ -1,5 +1,6 @@
 "use client";
 
+import { BusyLabel } from "@/components/ui/busy-label";
 import Link from "next/link";
 import { startTransition, useEffect, useRef, useState } from "react";
 import { HouseholdHistorySheet } from "@/components/households/household-history-sheet";
@@ -317,7 +318,7 @@ export function CreateSessionForm({ onCreated }: { onCreated: (session: OutingSe
               aria-describedby={blocker === null ? undefined : "create-blocker"}
               className="min-h-12 flex-[1_1_12ch] btn-primary rounded-xl text-body font-semibold"
             >
-              {saving ? "Creating…" : "Create draft"}
+              <BusyLabel busy={saving} label="Create draft" busyLabel="Creating…" />
             </button>
             <button
               type="button"

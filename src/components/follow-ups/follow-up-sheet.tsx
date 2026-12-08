@@ -1,5 +1,6 @@
 "use client";
 
+import { BusyLabel } from "@/components/ui/busy-label";
 import { type RefObject, useRef, useState } from "react";
 import { AlsoAddRow, useAlsoAdd } from "@/components/follow-ups/also-add";
 import type { FollowUp } from "@/generated/types.gen";
@@ -335,7 +336,7 @@ export function FollowUpSheet({
           </p>
         )}
         {partial === null ? null : (
-          <p ref={partialSaid} role="alert" className="mt-3 notice-danger">
+          <p ref={partialSaid} role="alert" className="mt-3 notice-danger wrap-anywhere">
             {partialMessage(partial)}
           </p>
         )}
@@ -350,7 +351,7 @@ export function FollowUpSheet({
               onClick={submit}
               className="min-h-14 w-full btn-primary rounded-xl text-title font-semibold"
             >
-              {busy ? "Saving…" : copy.submit}
+              <BusyLabel busy={busy} label={copy.submit} busyLabel="Saving…" />
             </button>
           ) : partial.refused === null ? (
             <button
@@ -359,9 +360,9 @@ export function FollowUpSheet({
               onClick={() => {
                 retry(partial);
               }}
-              className="min-h-14 w-full btn-primary rounded-xl text-title font-semibold break-words"
+              className="min-h-14 w-full btn-primary rounded-xl text-title font-semibold wrap-anywhere"
             >
-              {busy ? "Saving…" : `Add to ${partial.target.title}`}
+              <BusyLabel busy={busy} label={`Add to ${partial.target.title}`} busyLabel="Saving…" />
             </button>
           ) : (
             <button

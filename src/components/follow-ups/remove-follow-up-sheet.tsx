@@ -1,5 +1,6 @@
 "use client";
 
+import { BusyLabel } from "@/components/ui/busy-label";
 import { useRef, useState } from "react";
 import type { FollowUp } from "@/generated/types.gen";
 import { apiFetch } from "@/lib/api-client";
@@ -128,7 +129,7 @@ export function RemoveFollowUpSheet({
           onClick={() => void remove()}
           className="min-h-14 w-full btn-danger rounded-xl text-title font-semibold"
         >
-          {busy ? "Working…" : copy.button}
+          <BusyLabel busy={busy} label={copy.button} busyLabel="Working…" />
         </button>
       </SheetActions>
     </Sheet>

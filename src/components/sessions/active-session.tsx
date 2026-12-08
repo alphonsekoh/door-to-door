@@ -1,5 +1,6 @@
 "use client";
 
+import { BusyLabel } from "@/components/ui/busy-label";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BlockCard } from "@/components/blocks/block-card";
 import { RevisitList } from "@/components/follow-ups/revisit-list";
@@ -207,7 +208,7 @@ function SessionBody({
           disabled={refreshing}
           className="min-h-11 shrink-0 btn-secondary rounded-lg px-3 text-caption font-medium"
         >
-          {refreshing ? "Refreshing…" : "Refresh"}
+          <BusyLabel busy={refreshing} label="Refresh" busyLabel="Refreshing…" />
         </button>
       </div>
 

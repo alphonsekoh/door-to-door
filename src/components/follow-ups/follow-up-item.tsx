@@ -1,5 +1,6 @@
 "use client";
 
+import { BusyLabel } from "@/components/ui/busy-label";
 import Link from "next/link";
 import { useRef, useState } from "react";
 import { PromoteSheet } from "@/components/follow-ups/promote-sheet";
@@ -245,7 +246,7 @@ function FollowUpControls({
               onClick={() => void change({ done: !done })}
               className="min-h-11 btn-secondary rounded-lg bg-background px-4 text-body font-medium"
             >
-              {busy ? "Saving…" : done ? "Reopen" : "Mark done"}
+              <BusyLabel busy={busy} label={done ? "Reopen" : "Mark done"} busyLabel="Saving…" />
             </button>
           ) : null}
           {editable ? (

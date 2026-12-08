@@ -1,5 +1,6 @@
 "use client";
 
+import { BusyLabel } from "@/components/ui/busy-label";
 import { type RefObject, useId, useRef, useState } from "react";
 import { Sheet, SheetActions } from "@/components/ui/sheet";
 import type { ErasureRequest, ErasureWithdrawReason } from "@/generated/types.gen";
@@ -124,7 +125,7 @@ export function WithdrawRequestSheet({
           onClick={() => void submit()}
           className="min-h-14 w-full btn-primary rounded-xl text-title font-semibold"
         >
-          {busy ? "Working…" : "Withdraw request"}
+          <BusyLabel busy={busy} label="Withdraw request" busyLabel="Working…" />
         </button>
       </SheetActions>
     </Sheet>

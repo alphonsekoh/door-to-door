@@ -484,8 +484,10 @@ look for the same names. Only the plain-http runs, E2E and Compose, turn it off
   - `scroll-edge`.
   - The short-screen switch: `--short-by`, read through `clamp()` by `control-compact`,
     `target-compact` and `space-under-tabs`, so it holds on the first paint.
-  - `hold-text` keeps an element as tall as the words in its `data-hold`, drawn by a
-    hidden `::after`, so the words changing to them moves nothing below.
+  - `hold-text` keeps an element as wide and as tall as the words in its `data-hold`, drawn by a
+    hidden `::after`, so the words changing to them moves nothing. A button whose words
+    change while busy uses `BusyLabel` (`ui/busy-label.tsx`), and `busy-labels.test.ts`
+    enforces it (D-341-1).
   - The Saved line is a container (`saved-line`). Under 18.75 reader-rems its offer has
     a row of its own (`offer-row`), held by `offer-pending` until the server has the
     visit, and its words are held by `hold-text-narrow`.

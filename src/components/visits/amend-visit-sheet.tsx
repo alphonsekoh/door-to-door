@@ -1,5 +1,6 @@
 "use client";
 
+import { BusyLabel } from "@/components/ui/busy-label";
 import { type RefObject, useLayoutEffect, useRef, useState } from "react";
 import { InterestPicker } from "@/components/ui/interest-picker";
 import { OutcomeOnlyNote } from "@/components/visits/outcome-only-note";
@@ -334,7 +335,7 @@ export function AmendVisitSheet({ entry, teamIds = [], returnFocus, onClose, onS
               disabled={saving}
               className="min-h-14 w-full btn-primary rounded-xl text-title font-semibold"
             >
-              {saving ? "Saving…" : "Save changes"}
+              <BusyLabel busy={saving} label="Save changes" busyLabel="Saving…" />
             </button>
           </SheetActions>
         </form>

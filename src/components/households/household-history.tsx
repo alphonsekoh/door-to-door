@@ -1,5 +1,6 @@
 "use client";
 
+import { BusyLabel } from "@/components/ui/busy-label";
 import {
   type Ref,
   startTransition,
@@ -324,7 +325,7 @@ export function HouseholdHistoryPanel({
         onClick={showEarlier}
         className="min-h-11 w-full btn-secondary rounded-lg px-3 text-body font-medium"
       >
-        {loadingEarlier ? "Loading…" : "Show earlier visits"}
+        <BusyLabel busy={loadingEarlier} label="Show earlier visits" busyLabel="Loading…" />
       </button>
       {/* Only the door has a Save pinned over the page. */}
       {earlierFailed ? (
