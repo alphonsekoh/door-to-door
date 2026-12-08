@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { useLayoutEffect } from "react";
 import { render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { HoldReorder } from "@/components/ui/hold-reorder";
@@ -9,9 +10,24 @@ type Props = {
   at?: number | null;
   watch: string;
   still?: boolean;
+  order?: string;
+  /* Runs in a child's layout effect: after the snapshot, before the list's own update. */
+  during?: () => void;
 };
 
-function List({ ids, at = null, watch, still = true }: Props) {
+function During({ run }: { run: (() => void) | undefined }) {
+  useLayoutEffect(() => run?.());
+  return null;
+}
+
+function List({
+  ids,
+  at = null,
+  watch,
+  still = true,
+  order = "recorded:descending",
+  during,
+}: Props) {
   const sentence = <div key="line" tabIndex={-1} data-line="" />;
   const rows = ids.map((id) => (
     <div key={id} data-left-row={`records:${id}`} data-left-list="records">
@@ -19,9 +35,10 @@ function List({ ids, at = null, watch, still = true }: Props) {
     </div>
   ));
   if (at !== null) rows.splice(at, 0, sentence);
+  rows.push(<During key="during" run={during} />);
   return (
     <div data-container="">
-      <HoldReorder list="records" ids={ids} at={at} watch={watch} still={still}>
+      <HoldReorder list="records" ids={ids} at={at} watch={watch} still={still} order={order}>
         {rows}
       </HoldReorder>
     </div>
@@ -73,6 +90,90 @@ const sentenceOf = (container: HTMLElement) => {
 };
 
 describe("HoldReorder", () => {
+  describe("when the order changes (#342)", () => {
+    it("brings the new first row to the clearance, with anchoring off for the scroll", () => {
+      const { state, scroll } = layout(-150);
+      const { container, rerender } = render(<List ids={["a", "b", "c"]} watch="one" />);
+      rerender(<List ids={["c", "b", "a"]} watch="one" order="door:ascending" />);
+      expect(scroll).toHaveBeenCalledExactlyOnceWith({ top: -206, behavior: "instant" });
+      const first = container.querySelector("[data-left-row='records:c']");
+      expect(first && topOf(first)).toBe(56);
+      expect(state.anchoring).toEqual(["none"]);
+      expect(document.documentElement.style.getPropertyValue("overflow-anchor")).toBe("");
+    });
+
+    it("measures from where the page was at the snapshot, not where the browser left it", () => {
+      const { state, scroll } = layout(-150);
+      let scrollY = 650;
+      vi.spyOn(window, "scrollY", "get").mockImplementation(() => scrollY);
+      const { rerender } = render(<List ids={["a", "b", "c"]} watch="one" />);
+      // WebKit moves the page to the top inside the commit when anchoring goes off.
+      const webkit = () => {
+        scrollY = 0;
+        state.scrolled = -650;
+      };
+      rerender(<List ids={["c", "b", "a"]} watch="one" order="door:ascending" during={webkit} />);
+      // The first row sits at -150 in the snapshot's frame: 206 up to the clearance, so
+      // from 0 that is 444 down.
+      expect(scroll).toHaveBeenCalledExactlyOnceWith({ top: 444, behavior: "instant" });
+    });
+
+    it("does the same when no row moved", () => {
+      const { scroll } = layout(-150);
+      const { rerender } = render(<List ids={["a", "b", "c"]} watch="one" />);
+      rerender(<List ids={["a", "b", "c"]} watch="one" order="door:ascending" />);
+      expect(scroll).toHaveBeenCalledExactlyOnceWith({ top: -206, behavior: "instant" });
+    });
+
+    it("scrolls nothing for a list in view, and releases anchoring", () => {
+      const { scroll } = layout(100);
+      const { rerender } = render(<List ids={["a", "b", "c"]} watch="one" />);
+      rerender(<List ids={["c", "b", "a"]} watch="one" order="door:ascending" />);
+      expect(scroll).not.toHaveBeenCalled();
+      expect(document.documentElement.style.getPropertyValue("overflow-anchor")).toBe("");
+    });
+
+    it("holds no place in the same commit as a poll that reorders", () => {
+      const { scroll } = layout(-150);
+      const { rerender } = render(<List ids={["a", "b", "c", "d"]} watch="one" still={false} />);
+      rerender(<List ids={["d", "a", "b", "c"]} watch="two" order="door:ascending" />);
+      expect(scroll).toHaveBeenCalledExactlyOnceWith({ top: -206, behavior: "instant" });
+    });
+
+    it("scrolls nothing when the list was empty and still is", () => {
+      const { scroll } = layout(-150);
+      const { rerender } = render(<List ids={[]} watch="one" />);
+      rerender(<List ids={[]} watch="one" order="door:ascending" />);
+      expect(scroll).not.toHaveBeenCalled();
+    });
+
+    it("scrolls the panel's body, not the page", () => {
+      layout(0, 0);
+      const bodyScroll = vi.fn();
+      const { container, rerender } = render(
+        <div data-sheet-body="">
+          <List ids={["a", "b"]} watch="one" />
+        </div>,
+      );
+      const body = container.querySelector<HTMLElement>("[data-sheet-body]");
+      if (body === null) throw new Error("no body");
+      body.scrollBy = bodyScroll;
+      vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+        this: Element,
+      ) {
+        if (this.hasAttribute("data-sheet-body"))
+          return { top: 100, bottom: 700, height: 600 } as DOMRect;
+        return { top: -40, bottom: 60, height: 100 } as DOMRect;
+      });
+      rerender(
+        <div data-sheet-body="">
+          <List ids={["b", "a"]} watch="one" order="door:ascending" />
+        </div>,
+      );
+      expect(bodyScroll).toHaveBeenCalledExactlyOnceWith({ top: -140, behavior: "instant" });
+    });
+  });
+
   it("keeps a focused sentence where it was when a row crosses it upward", () => {
     const { state, scroll } = layout(-150);
     const { container, rerender } = render(
