@@ -138,3 +138,49 @@ export function keepShift({
   const shift = back + nudge;
   return Math.abs(shift) > 0.5 ? shift : 0;
 }
+
+/*
+ * Where a pointer press landed on its button, read from its click while that is still being
+ * dispatched (D-332-2). Null for a key press (detail 0), a click already over, or a press on
+ * no button.
+ */
+export function tapOf(
+  click: MouseEvent | null,
+): { control: HTMLButtonElement; offset: number } | null {
+  if (click === null || click.eventPhase === Event.NONE || click.detail === 0) return null;
+  const control = click.target instanceof Element ? click.target.closest("button") : null;
+  return control === null
+    ? null
+    : { control, offset: click.clientY - control.getBoundingClientRect().top };
+}
+
+/*
+ * How far to scroll for a sentence that took the place of a row that began above the view
+ * (D-300-17's "above" arm, after a tap, D-332-1). All in the scroller's content coordinates.
+ * The sentence's foot goes to the row's old foot, unless that leaves the old tap point above
+ * the sentence's middle: then its middle goes on the tap point, or its top on `floor` when
+ * that puts the middle lower. The foot still wins when it asks for the larger scroll, and the
+ * top may then sit above `floor`.
+ */
+export function aboveShift({
+  top,
+  bottom,
+  rowBottom,
+  tap,
+  floor,
+}: {
+  /* The sentence as drawn. */
+  top: number;
+  bottom: number;
+  /* The row's foot as it left. */
+  rowBottom: number;
+  /* The old tap point, or null when there is none to keep. */
+  tap: number | null;
+  /* The view's top plus what the banner covers, or 12px above the tap point if that is higher. */
+  floor: number;
+}): number {
+  const foot = bottom - rowBottom;
+  if (tap === null) return foot;
+  const half = (bottom - top) / 2;
+  return Math.max(foot, top + half - Math.max(tap, floor + half));
+}

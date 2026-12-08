@@ -1,7 +1,16 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type ReactNode, useRef } from "react";
-import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  type MockInstance,
+  onTestFinished,
+  vi,
+} from "vitest";
 import { AdminRecords } from "@/components/admin/admin-records";
 import type { HistoryEntry, InterestLevel } from "@/generated/types.gen";
 import { focusDropped, pressByKey } from "../../../test/focus-dropped";
@@ -1409,6 +1418,53 @@ describe("an amendment (#304)", () => {
         expect(line).toHaveFocus();
       });
       expect(line.closest("tr")?.previousElementSibling).toHaveTextContent("#05-1");
+    });
+
+    it("puts the sentence under the old tap of the row-wide Amend, whose button is 1px at the row's top (#332)", async () => {
+      const user = userEvent.setup();
+      serveAmend(three(), 3, { interestLevel: "medium" });
+      // The page at 1000; the row 788 tall and begun above the view, tapped 498 down it, as
+      // 330 on the screen; the sentence drawn 82 tall where the row began.
+      Object.defineProperty(window, "scrollY", { value: 1000, configurable: true, writable: true });
+      onTestFinished(() => {
+        Object.defineProperty(window, "scrollY", { value: 0, configurable: true, writable: true });
+      });
+      Object.defineProperty(document.documentElement, "scrollHeight", {
+        value: 100000,
+        configurable: true,
+      });
+      onTestFinished(() => {
+        Reflect.deleteProperty(document.documentElement, "scrollHeight");
+      });
+      const scrollBy = vi.spyOn(window, "scrollBy").mockImplementation(() => undefined);
+      const real = window.getComputedStyle.bind(window);
+      vi.spyOn(window, "getComputedStyle").mockImplementation((element, pseudo) =>
+        element.getAttribute("role") === "status"
+          ? ({ scrollMarginTop: "56px" } as CSSStyleDeclaration)
+          : real(element, pseudo),
+      );
+      vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+        this: Element,
+      ) {
+        const [top, bottom] =
+          this.getAttribute("data-left-row") === "records:v-#05-2"
+            ? [-168, 620]
+            : this.getAttribute("aria-label") === amendRow("#05-2").name
+              ? [-168, -167]
+              : this.getAttribute("role") === "status" || this.querySelector("[role=status]")
+                ? [-168, -86]
+                : [0, 0];
+        return { top, bottom, height: bottom - top } as DOMRect;
+      });
+      render(<AdminRecords />);
+      await screen.findByText("#05-2");
+
+      fireEvent.click(screen.getByRole("button", amendRow("#05-2")), { detail: 1, clientY: 330 });
+      await user.click(screen.getByRole("radio", { name: "Medium" }));
+      await user.click(screen.getByRole("button", { name: "Save changes" }));
+      await screen.findByText(GONE);
+
+      expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: -457, behavior: "instant" });
     });
 
     it("is drawn above the empty line when the last record goes, and goes with the next filter", async () => {

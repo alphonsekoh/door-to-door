@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  aboveShift,
   ceilingOf,
   clearanceOf,
   holdShift,
@@ -9,6 +10,7 @@ import {
   scrollOf,
   scrolledBy,
   scrollerOf,
+  tapOf,
 } from "@/lib/hold-still";
 
 afterEach(() => {
@@ -250,5 +252,123 @@ describe("keepShift", () => {
     expect(
       keepShift({ ...held, controlTop: 300, controlBottom: 344, controlNow: 300.4, lineTop: 300 }),
     ).toBe(0);
+  });
+});
+
+describe("tapOf", () => {
+  /* The click as a listener sees it during dispatch, and after. */
+  function clicked(target: Element, init: MouseEventInit) {
+    const seen: { during: MouseEvent | null; phase: number } = { during: null, phase: -1 };
+    const listener = (event: MouseEvent) => {
+      seen.during = event;
+      seen.phase = event.eventPhase;
+    };
+    document.addEventListener("click", listener, { capture: true });
+    target.dispatchEvent(new MouseEvent("click", { bubbles: true, ...init }));
+    document.removeEventListener("click", listener, { capture: true });
+    return seen;
+  }
+
+  function button() {
+    document.body.innerHTML = "<button><span>Done</span></button>";
+    const control = document.querySelector("button");
+    const label = document.querySelector("span");
+    if (control === null || label === null) throw new Error("no button");
+    box(control, 200, 298);
+    return { control, label };
+  }
+
+  it("is the button and how far down it the pointer landed, for a click on a span inside it", () => {
+    const { control, label } = button();
+    let tap: ReturnType<typeof tapOf> = null;
+    const listener = (event: MouseEvent) => {
+      tap = tapOf(event);
+    };
+    document.addEventListener("click", listener, { capture: true });
+    label.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1, clientY: 230 }));
+    document.removeEventListener("click", listener, { capture: true });
+    expect(tap).toEqual({ control, offset: 30 });
+  });
+
+  it("is null for no click", () => {
+    expect(tapOf(null)).toBeNull();
+  });
+
+  it("is null for a click already over", () => {
+    const { label } = button();
+    const { during } = clicked(label, { detail: 1, clientY: 230 });
+    expect(during?.eventPhase).toBe(Event.NONE);
+    expect(tapOf(during)).toBeNull();
+  });
+
+  it("is null for a key press, which has no pointer", () => {
+    const { label } = button();
+    let tap: ReturnType<typeof tapOf> = { control: document.createElement("button"), offset: 0 };
+    const listener = (event: MouseEvent) => {
+      tap = tapOf(event);
+    };
+    document.addEventListener("click", listener, { capture: true });
+    label.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0, clientY: 230 }));
+    document.removeEventListener("click", listener, { capture: true });
+    expect(tap).toBeNull();
+  });
+
+  it("is null for a press in no button", () => {
+    document.body.innerHTML = "<p>text</p>";
+    let tap: ReturnType<typeof tapOf> = { control: document.createElement("button"), offset: 0 };
+    const listener = (event: MouseEvent) => {
+      tap = tapOf(event);
+    };
+    document.addEventListener("click", listener, { capture: true });
+    document
+      .querySelector("p")
+      ?.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1, clientY: 5 }));
+    document.removeEventListener("click", listener, { capture: true });
+    expect(tap).toBeNull();
+  });
+
+  it("is null when the target is not an element", () => {
+    let tap: ReturnType<typeof tapOf> = { control: document.createElement("button"), offset: 0 };
+    const listener = (event: MouseEvent) => {
+      tap = tapOf(event);
+    };
+    window.addEventListener("click", listener, { capture: true });
+    window.dispatchEvent(new MouseEvent("click", { detail: 1, clientY: 5 }));
+    window.removeEventListener("click", listener, { capture: true });
+    expect(tap).toBeNull();
+  });
+});
+
+describe("aboveShift", () => {
+  /* A sentence 82 tall at [100, 182], its row's foot at 400: at the foot it would sit at
+     [318, 400], its middle at 359. The view's top, with the banner, is 56. */
+  const sentence = { top: 100, bottom: 182, rowBottom: 400, floor: 56 };
+
+  it("puts the sentence's foot at the row's foot when there is no tap to keep", () => {
+    expect(aboveShift({ ...sentence, tap: null })).toBe(-218);
+  });
+
+  it("keeps the foot for a tap in the sentence's lower half there", () => {
+    expect(aboveShift({ ...sentence, tap: 380 })).toBe(-218);
+  });
+
+  it("keeps the foot for a tap exactly at its middle", () => {
+    expect(aboveShift({ ...sentence, tap: 359 })).toBe(-218);
+  });
+
+  it("puts the sentence's middle on a tap in its upper half", () => {
+    expect(aboveShift({ ...sentence, tap: 330 })).toBe(-189);
+  });
+
+  it("puts the sentence's middle on a tap above where it would land", () => {
+    expect(aboveShift({ ...sentence, tap: 200 })).toBe(-59);
+  });
+
+  it("keeps the sentence's top at the floor for a tap too near the view's top", () => {
+    expect(aboveShift({ ...sentence, tap: 60 })).toBe(44);
+  });
+
+  it("keeps the foot for a tap below the row's foot", () => {
+    expect(aboveShift({ ...sentence, tap: 450 })).toBe(-218);
   });
 });
