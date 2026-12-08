@@ -88,7 +88,7 @@ owner**.
 ## Evidence
 
 - Gates: 363 files, 7129 tests under coverage, `src/lib/**` at 100%; lint, typecheck and
-  format clean. Linux container E2E: _pending_.
+  format clean. Linux container E2E on d96305c (dev 5f0d1cd): 251 passed, 42 skipped, 0 failed.
 - Bite proofs: the plan's 15, plus the floor without the tap, the cap dropped, and the margin
   dropped.
 - Reviews: round 1 passed with S1 (the top band), S2 (the page foot and a cap test), S3 (docs)
