@@ -184,3 +184,43 @@ export function aboveShift({
   const half = (bottom - top) / 2;
   return Math.max(foot, top + half - Math.max(tap, floor + half));
 }
+
+/*
+ * At least 12px of sentence above the tap, so a fingertip does not reach the control above;
+ * it also keeps the top clear of a pinned sync row, which ends 12px above the clearance.
+ */
+export const TAP_MARGIN = 12;
+
+/*
+ * How far to scroll for a sentence that took the place of a row that began in view
+ * (D-300-17's in-view arm, D-315-4, after a tap, D-340). All in the scroller's content
+ * coordinates. Top to top when that holds the tap with TAP_MARGIN either side, or when there
+ * is no tap to keep; otherwise the sentence's middle goes on the tap, its foot no lower than
+ * `ceiling` and its top no higher than `floor`, which wins when both cannot hold.
+ */
+export function inViewShift({
+  top,
+  bottom,
+  rowTop,
+  tap,
+  floor,
+  ceiling,
+}: {
+  /* The sentence as drawn. */
+  top: number;
+  bottom: number;
+  /* The row's top as it left. */
+  rowTop: number;
+  /* The old tap point, or null when there is none to keep. */
+  tap: number | null;
+  /* As `aboveShift`'s. */
+  floor: number;
+  /* The lowest the sentence's foot may go: above the nav, or a panel body's foot. */
+  ceiling: number;
+}): number {
+  const kept = top - rowTop;
+  if (tap === null) return kept;
+  const height = bottom - top;
+  if (tap >= rowTop + TAP_MARGIN && tap <= rowTop + height - TAP_MARGIN) return kept;
+  return top - Math.max(floor, Math.min(tap - height / 2, ceiling - height));
+}

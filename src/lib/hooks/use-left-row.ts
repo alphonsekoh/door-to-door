@@ -2,7 +2,16 @@
 
 import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { holdAnchoring } from "@/lib/anchoring";
-import { aboveShift, scrollOf, scrolledBy, scrollerOf, tapOf } from "@/lib/hold-still";
+import {
+  TAP_MARGIN,
+  aboveShift,
+  ceilingOf,
+  inViewShift,
+  scrollOf,
+  scrolledBy,
+  scrollerOf,
+  tapOf,
+} from "@/lib/hold-still";
 import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import type { Read } from "@/lib/lists/held";
 import { type LeftRow, drawnRows, groupOf, leftPlace, leftRowElement } from "@/lib/lists/left-row";
@@ -75,10 +84,6 @@ export type LeftRows = {
 };
 
 /* Where the row sat in its scroller, which stays put as the member scrolls. */
-/* At least 12px of sentence above the tap, so a fingertip does not reach the control above;
-   it also keeps the top clear of a pinned sync row, which ends 12px above the clearance. */
-const TAP_MARGIN = 12;
-
 type Measured = {
   /* Both in the scroller's own coordinates: a scroll since changes nothing here. */
   top: number;
@@ -105,7 +110,8 @@ type Measured = {
  * puts the sentence in the tapped row's place. After a tap the sentence
  * lands under the thumb, even in the top band the clearance sets aside, unless
  * the row's foot rule already holds the tap, and then the next row stays
- * where it was (D-332-1). A noted press needs none: its focus scrolls the
+ * where it was (D-332-1). A row that began in view keeps the sentence's top at the row's
+ * when that holds the tap, and otherwise puts its middle there (D-340). A noted press needs none: its focus scrolls the
  * sentence into view, and Chromium anchors the rest.
  *
  * WebKit anchors some of the time (a row's going held the page for a row
@@ -328,25 +334,30 @@ export function useLeftRow(): LeftRows {
         const below = before.top - view >= reach;
         const toContent = scrolledBy(scroller) - drift;
         const tap = scrolledOn || movedToField(before.focusAt) ? null : before.tap;
+        const top = box.top + toContent;
+        const bottom = box.bottom + toContent;
+        // A click that reached the row's button was under no banner: the sentence may rise
+        // to it, with TAP_MARGIN of sentence above the tap.
+        const floor =
+          tap === null ? view + clearance : Math.min(view + clearance, tap - TAP_MARGIN);
         // Above: keep what followed the row where it was, the sentence's foot at its old foot,
         // unless that leaves the old tap point above the sentence's middle (D-332-1). A member
         // who scrolled or went to a field keeps their view (D-315-13, D-315-21).
         // In view: keep the sentence's top at the row's, which a line going in the same
-        // commit would otherwise have moved (D-315-4).
+        // commit would otherwise have moved (D-315-4); after a tap that top does not hold,
+        // the sentence's middle goes on the tap point, its foot clear of the nav (D-340).
         const shift = below
           ? 0
           : above
-            ? aboveShift({
-                top: box.top + toContent,
-                bottom: box.bottom + toContent,
-                rowBottom: before.bottom,
+            ? aboveShift({ top, bottom, rowBottom: before.bottom, tap, floor })
+            : inViewShift({
+                top,
+                bottom,
+                rowTop: before.top,
                 tap,
-                // A click that reached the row's button was under no banner: the sentence may rise
-                // to it, with TAP_MARGIN of sentence above the tap.
-                floor:
-                  tap === null ? view + clearance : Math.min(view + clearance, tap - TAP_MARGIN),
-              })
-            : box.top + toContent - before.top;
+                floor,
+                ceiling: ceilingOf(sentence, scroller) + toContent,
+              });
         // Never past the end: WebKit has honoured a scroll past a page that just got shorter,
         // leaving a blank band below the content until the next scroll.
         const room = Math.max(

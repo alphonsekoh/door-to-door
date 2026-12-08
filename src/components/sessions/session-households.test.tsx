@@ -798,6 +798,49 @@ describe("a household that leaves the session (#300)", () => {
     expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: 100, behavior: "instant" });
   });
 
+  it("after a tap low in a row taller than its sentence, puts the sentence under the old tap, not the next block's link (#340)", async () => {
+    const user = userEvent.setup();
+    const answer = serveRemove([pick("h1", "123"), pick("h3", "125")]);
+    const scrollBy = vi.spyOn(window, "scrollBy").mockImplementation(() => undefined);
+    const real = window.getComputedStyle.bind(window);
+    vi.spyOn(window, "getComputedStyle").mockImplementation((element, pseudo) =>
+      element.getAttribute("role") === "status"
+        ? ({ scrollMarginTop: "56px" } as CSSStyleDeclaration)
+        : real(element, pseudo),
+    );
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: Element,
+    ) {
+      // The row is 176 tall, its Remove sits low in it, and the sentence is 66 tall.
+      const [top, bottom] =
+        this.getAttribute("data-left-row") === "block:b123:h2"
+          ? [184, 360]
+          : this.getAttribute("aria-label") === "Remove Blk 123 · #h2 from this session"
+            ? [308, 352]
+            : this.matches("[role=status]") || this.querySelector("[role=status]") !== null
+              ? [184, 250]
+              : [0, 0];
+      return { top, bottom, height: bottom - top } as DOMRect;
+    });
+    Object.defineProperty(document.documentElement, "scrollHeight", {
+      value: 100000,
+      configurable: true,
+    });
+    onTestFinished(() => {
+      vi.restoreAllMocks();
+      scrolledTo(0);
+      Reflect.deleteProperty(document.documentElement, "scrollHeight");
+    });
+    scrolledTo(1000);
+    mount();
+    // The confirm's click is not the tap: the opener's is kept (D-332-7).
+    fireEvent.click(await removeButton("Blk 123 · #h2"), { detail: 1, clientY: 330 });
+    await confirmRemove(user);
+    answer.go();
+    await screen.findByText(SAID);
+    expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: -113, behavior: "instant" });
+  });
+
   it("Keep it, with an earlier sentence showing, returns to the button that opened it", async () => {
     const user = userEvent.setup();
     const answer = serveRemove([pick("h1", "123"), pick("h3", "125")]);

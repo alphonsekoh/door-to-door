@@ -5,6 +5,7 @@ import {
   ceilingOf,
   clearanceOf,
   holdShift,
+  inViewShift,
   keepShift,
   measureSlot,
   scrollOf,
@@ -370,5 +371,62 @@ describe("aboveShift", () => {
 
   it("keeps the foot for a tap below the row's foot", () => {
     expect(aboveShift({ ...sentence, tap: 450 })).toBe(-218);
+  });
+});
+
+describe("inViewShift", () => {
+  const row = { top: 1184, bottom: 1250, rowTop: 1184, floor: 1056, ceiling: 1596 };
+
+  it("puts the sentence's top at the row's when there is no tap, though it was drawn 40 higher", () => {
+    expect(inViewShift({ ...row, top: 1144, bottom: 1210, tap: null })).toBe(-40);
+  });
+
+  it("keeps the top at the row's when it holds the tap with 12px either side", () => {
+    expect(inViewShift({ ...row, tap: 1220 })).toBe(0);
+  });
+
+  it("judges held at the row's top, not where the sentence was drawn", () => {
+    expect(inViewShift({ ...row, top: 1144, bottom: 1210, tap: 1220 })).toBe(-40);
+  });
+
+  it("holds a tap exactly 12px inside either edge", () => {
+    expect(inViewShift({ ...row, tap: 1196 })).toBe(0);
+    expect(inViewShift({ ...row, tap: 1238 })).toBe(0);
+  });
+
+  it("puts the middle on a tap 11px from the foot", () => {
+    expect(inViewShift({ ...row, tap: 1239 })).toBe(-22);
+  });
+
+  it("puts the middle on a tap 11px from the top", () => {
+    expect(inViewShift({ ...row, tap: 1195 })).toBe(22);
+  });
+
+  it("puts the middle on a tap low in a row much taller than the sentence", () => {
+    expect(inViewShift({ ...row, tap: 1330 })).toBe(-113);
+  });
+
+  it("absorbs a line that arrived above in the same commit", () => {
+    expect(inViewShift({ ...row, top: 1224, bottom: 1290, tap: 1330 })).toBe(-73);
+  });
+
+  it("stops the foot at the ceiling for a tap near the nav", () => {
+    expect(inViewShift({ ...row, tap: 1580 })).toBe(-346);
+  });
+
+  it("puts the middle on a tap above the row", () => {
+    expect(inViewShift({ ...row, tap: 1180 })).toBe(37);
+  });
+
+  it("stops the top at the floor for a top-edge tap near the view's top", () => {
+    expect(
+      inViewShift({ top: 1060, bottom: 1126, rowTop: 1060, tap: 1064, floor: 1052, ceiling: 1596 }),
+    ).toBe(8);
+  });
+
+  it("lets the floor win when the sentence cannot clear both", () => {
+    expect(
+      inViewShift({ top: 1100, bottom: 1700, rowTop: 1100, tap: 1690, floor: 1056, ceiling: 1596 }),
+    ).toBe(44);
   });
 });
