@@ -113,7 +113,8 @@ describe("HoldReorder", () => {
         state.scrolled = -650;
       };
       rerender(<List ids={["c", "b", "a"]} watch="one" order="door:ascending" during={webkit} />);
-      // The first row sits at -150 in the snapshot's frame: 206 up to the clearance, from 0 that is 444 down.
+      // The first row sits at -150 in the snapshot's frame: 206 up to the clearance, so
+      // from 0 that is 444 down.
       expect(scroll).toHaveBeenCalledExactlyOnceWith({ top: 444, behavior: "instant" });
     });
 

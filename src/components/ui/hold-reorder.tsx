@@ -2,7 +2,7 @@
 
 import { Component, type ReactNode } from "react";
 import { heldForRow, holdAnchoring } from "@/lib/anchoring";
-import { ceilingOf, clearanceOf, scrollerOf } from "@/lib/hold-still";
+import { ceilingOf, clearanceOf, scrollOf, scrollerOf } from "@/lib/hold-still";
 import { leftRowAttr, leftRowElement } from "@/lib/lists/left-row";
 import {
   type Box,
@@ -41,9 +41,6 @@ type Snapshot =
     }
   | { kind: "first"; scroller: HTMLElement | null; offset: number; release: () => void };
 
-const offsetOf = (scroller: HTMLElement | null): number =>
-  scroller === null ? window.scrollY : scroller.scrollTop;
-
 /*
  * Holds what the member is looking at across a poll that reorders the rows a
  * list keeps (#331): the focused element when it is in view, else the topmost
@@ -66,8 +63,9 @@ export class HoldReorder extends Component<Props, Record<string, never>, Snapsho
       return {
         kind: "first",
         scroller,
-        // WebKit moves the page itself when anchoring goes off on <body>: the shift is measured from here.
-        offset: offsetOf(scroller),
+        // WebKit moves the page itself when anchoring goes off on <body>: the shift is
+        // measured from here.
+        offset: scrollOf(scroller),
         release: holdAnchoring(scroller ?? document.documentElement, "line"),
       };
     }
@@ -145,7 +143,7 @@ export class HoldReorder extends Component<Props, Record<string, never>, Snapsho
       if (row !== null) {
         const rect = row.getBoundingClientRect();
         // The row's box as it would be had the page not moved since the snapshot.
-        const moved = offsetOf(scroller) - snapshot.offset;
+        const moved = scrollOf(scroller) - snapshot.offset;
         shift =
           firstRowShift({
             top: rect.top + moved,
