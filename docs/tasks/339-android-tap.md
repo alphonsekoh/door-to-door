@@ -62,8 +62,8 @@ Choices C1 to C3 below were taken as defaults by the orchestrator and are **open
 
 ## Evidence
 
-- Gates: 366 files, 7182 tests under coverage; lint, typecheck and format clean. Linux E2E:
-  _pending (placeholder)_.
+- Gates: 366 files, 7182 tests under coverage; lint, typecheck and format clean. Linux container E2E
+  on 618a825 (dev 29091de): 251 passed, 42 skipped, 0 failed.
 - Device check, production builds, dev a55522d against this branch:
   - **Pixel 5 by tap, 16/32px, 28 cases:** the sentence is under the old tap point in all but
     three expected page-edge shortfalls (page head, scroller end, page foot), none with a control
