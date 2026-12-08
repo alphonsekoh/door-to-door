@@ -151,7 +151,7 @@ export function PromoteSheet({
         </p>
       )}
       {partial === null ? null : (
-        <p ref={partialSaid} role="alert" className="mt-3 notice-danger">
+        <p ref={partialSaid} role="alert" className="mt-3 notice-danger wrap-anywhere">
           {partialMessage(partial)}
         </p>
       )}

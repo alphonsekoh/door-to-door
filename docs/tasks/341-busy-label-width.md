@@ -38,6 +38,9 @@ owner**.
   away from the sentence it ends (owner's call after the device check).
 - **D-341-6 · The two "Add to {title}" retry buttons use `wrap-anywhere`, not `break-words`.**
   _Why:_ a long word does not break inside the grid's auto column under `break-words`.
+  The half-added alert above them (`partialSaid` in both sheets), which names the same title,
+  takes `wrap-anywhere` too. It had no wrapping class since #239, so a long one-word title ran
+  out of its box and widened the sheet by 190-262px at 32px; found by the fix round's recheck.
 - **D-341-7 · A source guard, `src/components/busy-labels.test.ts`, fails on any bare busy
   ternary whose branch is a string ending in "..." (backticks included).** Two non-buttons
   are allowed: create-session-form's blocker note and unit-list's chip. It also checks
@@ -69,8 +72,9 @@ owner**.
 
 ## Evidence
 
-- Gates: 366 files, 7141 tests under coverage; lint, typecheck and format clean. Linux E2E:
-  _pending_.
+- Gates: 366 files, 7141 tests under coverage; lint, typecheck and format clean. Linux E2E on
+  57ef8b7 (dev c80fffe): 251 passed, 42 skipped, 0 failed; rerun after dev a55522d was merged
+  in, with the alert class: E2E_MERGED.
 - Review: passed. All 40 sites' words and flags match the old ternaries; no three-state
   button lost. Should-fixes (`wrap-anywhere`, `items-center`) and nits (Undo's start
   alignment, the guard's backticks, the CSS comment) done.
@@ -91,7 +95,12 @@ owner**.
   - one name, the words shown, on both engines (Playwright aria snapshot, Chromium AX tree);
   - focus by key identical to dev, 16 of 16; no overflow in 176 screen visits; 173 E2E specs
     passed on both phones;
-  - the fix round's short recheck: _pending_.
+  - the fix round's recheck (57ef8b7, both phones, 32px, 320 and device width): "Working..."
+    in a wrapping ConfirmDialog 0 to 0.5px from centre (was 26.5 above); member detail's Sign
+    out centred at rest; Undo starts at its button's left edge (0px inset; Records at 32px on
+    the text column, x 57); "Add to TampinesCentralFollowUpsDecember" breaks inside the button
+    at 320 wide (3 lines, ends at 284 of 288) with no sideways scroll; Mark done, Refresh and
+    Google unchanged in size and through a press.
 
 ## Known limits
 
