@@ -74,7 +74,7 @@ owner**.
 
 - Gates: 366 files, 7141 tests under coverage; lint, typecheck and format clean. Linux E2E on
   57ef8b7 (dev c80fffe): 251 passed, 42 skipped, 0 failed; rerun after dev a55522d was merged
-  in, with the alert class: E2E_MERGED.
+  in, with the alert class: 251 passed, 42 skipped, 0 failed on 251c130 (gates: 366 files, 7171 tests).
 - Review: passed. All 40 sites' words and flags match the old ternaries; no three-state
   button lost. Should-fixes (`wrap-anywhere`, `items-center`) and nits (Undo's start
   alignment, the guard's backticks, the CSS comment) done.
