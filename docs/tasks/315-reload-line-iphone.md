@@ -47,7 +47,7 @@ contract, schema or server change.
   for one line.
 - **D-315-4 · A sentence whose row did not begin above the view is kept where the row's top
   was,** unless the row began below the view, which gets no pin. Refines D-300-17's "none"
-  branch. _Why:_ D-315-3 leaves a commit where a line goes to the arrival.
+  branch. _Why:_ D-315-3 leaves a commit where a line goes to the arrival. _(Refined by #340: top to top only where the tap is held, or there is no tap, D-340-1.)_
 - **D-315-5 · Owner ruling 1.** After a change made from a row saves and the re-read fails,
   the row says "<what was done> What is shown may be out of date." It is a plain line in the
   info tone, with no role, no focus and no control (D-300-3, D-300-9); the words are
