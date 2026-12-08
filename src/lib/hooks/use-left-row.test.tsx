@@ -1162,26 +1162,36 @@ describe("useLeftRow keeping the screen still", () => {
       },
     );
 
-    it("scrolls nothing for a sentence a later read draws when the member scrolled after a failed re-read, a keyed press that kept its button", async () => {
-      boxes({ row: [-300, -100], line: [-300, -250] });
-      const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView");
-      const user = userEvent.setup();
-      const held = setup({ slow: true, fails: true });
-      await pressByKey(user, screen.getByRole("button", { name: "Done b" }));
-      await act(async () => {
-        held.answer();
-        await Promise.resolve();
-      });
-      await act(async () => {
-        held.reread();
-        await Promise.resolve();
-      });
-      fireEvent.wheel(document.body);
-      fireEvent.click(screen.getByRole("button", { name: "Drop b" }));
-      const line = await screen.findByRole("status");
-      expect(line).toHaveFocus();
-      expect(scrollIntoView).not.toHaveBeenCalled();
-    });
+    it.each([
+      ["a keyed press", false],
+      ["a tap that focused its button", true],
+    ])(
+      "scrolls nothing for a sentence a later read draws when the member scrolled after a failed re-read, %s that kept its button",
+      async (_what, tap) => {
+        boxes({ row: [-300, -100], line: [-300, -250] });
+        const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView");
+        const user = userEvent.setup();
+        const held = setup({ slow: true, fails: true });
+        const done = screen.getByRole("button", { name: "Done b" });
+        if (tap) {
+          done.focus();
+          fireEvent.click(done, { detail: 1, clientY: 330 });
+        } else await pressByKey(user, done);
+        await act(async () => {
+          held.answer();
+          await Promise.resolve();
+        });
+        await act(async () => {
+          held.reread();
+          await Promise.resolve();
+        });
+        fireEvent.wheel(document.body);
+        fireEvent.click(screen.getByRole("button", { name: "Drop b" }));
+        const line = await screen.findByRole("status");
+        expect(line).toHaveFocus();
+        expect(scrollIntoView).not.toHaveBeenCalled();
+      },
+    );
 
     it("keeps listening through the clear a press site makes right after the press", async () => {
       boxes({ row: [-300, -100], line: [-300, -250] });

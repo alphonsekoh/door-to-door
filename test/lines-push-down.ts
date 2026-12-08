@@ -19,5 +19,12 @@ export function linesPushDown() {
     }
     return new DOMRect(0, 100 + lines * LINE_HEIGHT, 100, 40);
   });
-  return vi.spyOn(window, "scrollBy").mockImplementation(() => undefined);
+  return vi.spyOn(window, "scrollBy").mockImplementation((options?: unknown) => {
+    if (typeof options === "object" && options !== null && "top" in options) {
+      Object.defineProperty(window, "scrollY", {
+        configurable: true,
+        value: window.scrollY + Number(options.top),
+      });
+    }
+  });
 }

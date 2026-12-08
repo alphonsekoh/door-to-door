@@ -513,6 +513,25 @@ describe("at the page's end and in one commit (#338)", () => {
     expect(control.current?.getBoundingClientRect().top).toBe(86);
   });
 
+  it("puts a kept control back in the commit's frame when the browser moved the page between two snapshots", () => {
+    moves = true;
+    const { page } = model();
+    const control = createRef<HTMLButtonElement>();
+    y = 400;
+    const items = (l: string, lHeight: number | null, s: string, sHeight: number | null) => [
+      line(l, lHeight),
+      { gap: 500 },
+      line(s, sHeight, true),
+      { control: true as const },
+    ];
+    const { rerender } = render(<Live control={control} items={items("l0", null, "s0", null)} />);
+    const before = control.current?.getBoundingClientRect().top;
+    rerender(<Live control={control} items={items("l1", 60, "s1", 40)} />);
+    expect(before).toBe(100);
+    expect(control.current?.getBoundingClientRect().top).toBe(100);
+    expect(page).toHaveBeenCalled();
+  });
+
   it("measures a commit from its own start once one whose line was in view has ended", () => {
     const { page } = model();
     y = 400;

@@ -8,7 +8,7 @@ export function scrollOf(scroller: HTMLElement | null): number {
   return scroller === null ? window.scrollY : scroller.scrollTop;
 }
 
-/* The furthest the scroller can scroll now: the page's foot, or a panel body's. Never below 0. */
+/* The furthest the scroller can scroll now: the page's foot, or a panel body's. */
 export function scrollEndOf(scroller: HTMLElement | null): number {
   const end =
     scroller === null
@@ -30,7 +30,8 @@ export function commitShift({
   now: number;
   end: number;
 }): number {
-  const shift = Math.min(target, end) - now;
+  // A page already past its end (the iOS keyboard) is not scrolled back by the overshoot.
+  const shift = Math.min(target, Math.max(end, now)) - now;
   return Math.abs(shift) > 0.5 ? shift : 0;
 }
 

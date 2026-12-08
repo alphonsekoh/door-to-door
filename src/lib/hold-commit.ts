@@ -11,7 +11,6 @@ const commits = new WeakMap<HTMLElement, Commit>();
 export type CommitHold = {
   /* The scroll before the commit, as the first hold on this scroller read it. */
   base: number;
-  /* A line's own change: moves the target and returns it. */
   add: (change: number) => number;
   /* A kept control measured its own place: the target is wherever that left the page. */
   put: (target: number) => number;

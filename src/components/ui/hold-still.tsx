@@ -56,7 +56,9 @@ type Snapshot = {
  *
  * Holds in one commit on one scroller share the frame from before it (#338): each scrolls
  * the page to where the member was plus the changes so far, never past its end, so a
- * browser clamp or move in the commit is not kept as if the member scrolled.
+ * browser clamp or move in the commit is not kept as if the member scrolled. The target is
+ * absolute, so it also undoes any earlier scroll on its scroller in the same commit; safe
+ * while HoldReorder and every scrolling layout effect run after it.
  *
  * A class, for `getSnapshotBeforeUpdate`: the only lifecycle that runs before
  * the DOM changes (D-315-2). Two lines changing in one commit, on the page and
@@ -77,24 +79,27 @@ export class HoldStill extends Component<Props, Record<string, never>, Snapshot 
     if (heldForRow(scroller ?? document.documentElement)) return null;
     // Measured before anchoring goes off, so changes already pending are still anchored as usual.
     const { top, extent } = measureSlot(slot);
-    const commit = joinCommit(scroller ?? document.documentElement, scrollOf(scroller));
+    const scroll = scrollOf(scroller);
     const clearance = clearanceOf(slot, scroller);
     const control = this.props.open ? (this.props.keep?.() ?? null) : null;
+    const box = control?.getBoundingClientRect() ?? null;
+    const ceiling = ceilingOf(slot, scroller);
+    const slotTop = top + scrolledBy(scroller);
+    // The last thing that can throw: nothing above it may leak the commit record.
+    const commit = joinCommit(scroller ?? document.documentElement, scroll);
+    // In the commit's frame: an earlier hold's snapshot may have seen the browser move the page since.
+    const toBase = scroll - commit.base;
     return {
       scroller,
-      slotTop: top + scrolledBy(scroller),
+      slotTop,
       before: extent,
       commit,
       clearance,
       keeping:
-        control === null
+        control === null || box === null
           ? null
-          : {
-              control,
-              top: control.getBoundingClientRect().top,
-              bottom: control.getBoundingClientRect().bottom,
-            },
-      ceiling: ceilingOf(slot, scroller),
+          : { control, top: box.top + toBase, bottom: box.bottom + toBase },
+      ceiling,
       // The page behind a panel is inert: nobody can scroll it from under the member.
       locked: scroller === null && slot.closest("[inert]") !== null,
       release: holdAnchoring(scroller ?? document.documentElement, "line"),

@@ -460,6 +460,11 @@ describe("commitShift", () => {
     ["a move to the top inside the commit is undone", { target: 916, now: 0, end: 5000 }, 916],
     ["a line appearing at the end: the end has grown", { target: 1696, now: 1636, end: 1696 }, 60],
     ["a target past the end goes to the end", { target: 3000, now: 2000, end: 2500 }, 500],
+    [
+      "a page already past its end: the cap adds no movement",
+      { target: 1500, now: 1584, end: 1384 },
+      -84,
+    ],
     ["within half a pixel", { target: 400.4, now: 400, end: 5000 }, 0],
   ])("%s", (_name, input, expected) => {
     expect(commitShift(input)).toBe(expected);
