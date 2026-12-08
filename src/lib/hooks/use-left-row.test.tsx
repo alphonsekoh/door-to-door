@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { LeftLine, withLeftLine } from "@/components/ui/left-line";
 import { useLeftRow } from "@/lib/hooks/use-left-row";
 import { leftRowAttr } from "@/lib/lists/left-row";
@@ -297,17 +297,27 @@ describe("useLeftRow keeping the screen still", () => {
     vi.restoreAllMocks();
     scrolledTo(0);
     Reflect.deleteProperty(Element.prototype, "scrollBy");
+    Reflect.deleteProperty(document.documentElement, "scrollHeight");
   });
 
   /* The rows' boxes by the text they hold; the sentence's `li` holds "Done". */
-  function boxes(sizes: { row: [number, number]; line: [number, number] }) {
+  function boxes(sizes: {
+    row: [number, number];
+    line: [number, number];
+    body?: [number, number];
+  }) {
+    // jsdom lays nothing out: a page tall enough that a scroll down is never past its end.
+    Object.defineProperty(document.documentElement, "scrollHeight", {
+      value: 100000,
+      configurable: true,
+    });
     const scrollBy = vi.spyOn(window, "scrollBy").mockImplementation(() => undefined);
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
       this: Element,
     ) {
       // A scroller sits at the top of the viewport.
       const [top, bottom] = this.hasAttribute("data-sheet-body")
-        ? [0, 600]
+        ? (sizes.body ?? [0, 600])
         : this.textContent.startsWith("Done")
           ? sizes.line
           : sizes.row;
@@ -692,6 +702,305 @@ describe("useLeftRow keeping the screen still", () => {
       await screen.findByRole("status");
       expect(scrollIntoView).not.toHaveBeenCalled();
     });
+  });
+
+  describe("a scroll the browser lowered during the wait (#330)", () => {
+    /*
+     * A tap leaves with the page at `from` and the row at `row`; the page is then
+     * lowered to `to` with no wheel, touch or key (a clamp, or a scroll up nobody saw (C3)),
+     * and the sentence is drawn at `line`. `input` is what the member did in between.
+     */
+    async function lowered(
+      from: number,
+      to: number,
+      sizes: { row: [number, number]; line: [number, number] },
+      input?: "wheel" | "touch",
+      /* What has focus as the row leaves, and loses it before the wait is over. */
+      typing?: "textarea" | "dialog" | "typedAfterPress" | "typedBeforePress",
+    ) {
+      const scrollBy = boxes({ row: sizes.row, line: sizes.row });
+      const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView");
+      const held = setup({ slow: true });
+      scrolledTo(from);
+      const focused = document.createElement(typing === "dialog" ? "div" : "textarea");
+      const typesLater = typing === "typedAfterPress" || typing === "typedBeforePress";
+      if (typing !== undefined) {
+        focused.tabIndex = -1;
+        document.body.append(focused);
+        onTestFinished(() => {
+          focused.remove();
+        });
+        if (typing === "typedBeforePress") {
+          focused.focus();
+          focused.blur();
+        } else if (!typesLater) focused.focus();
+      }
+      fireEvent.click(screen.getByRole("button", { name: "Done b" }));
+      // The tap's pointerdown moves focus from the field to the sheet's own container.
+      const container = document.createElement("div");
+      if (typing === "typedAfterPress") {
+        container.tabIndex = -1;
+        document.body.append(container);
+        onTestFinished(() => {
+          container.remove();
+        });
+        focused.focus();
+        container.focus();
+      }
+      await act(async () => {
+        held.answer();
+        await Promise.resolve();
+      });
+      focused.blur();
+      scrolledTo(to);
+      if (input === "wheel") fireEvent.wheel(document.body);
+      if (input === "touch") fireEvent.touchMove(document.body);
+      boxes({ row: sizes.line, line: sizes.line });
+      act(() => {
+        held.reread();
+      });
+      await screen.findByRole("status");
+      return { scrollBy, scrollIntoView };
+    }
+
+    it("puts the sentence's top at the row's top in the view the member left", async () => {
+      const { scrollBy } = await lowered(1000, 900, { row: [100, 300], line: [200, 250] });
+      expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: 100, behavior: "instant" });
+    });
+
+    it("undoes the clamp a session's households met at the page foot", async () => {
+      const { scrollBy } = await lowered(1274, 1145, { row: [184, 360], line: [-161, -95] });
+      expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: -345, behavior: "instant" });
+    });
+
+    it("puts the sentence's foot at the row's foot when the row began above the view", async () => {
+      const { scrollBy } = await lowered(1000, 900, { row: [-300, -100], line: [-200, -150] });
+      expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: -50, behavior: "instant" });
+    });
+
+    it("decides the branch against the view the member left, not the lowered one", async () => {
+      // Just above the view at 1000; at the lowered 900 it would read as in view, and give +100.
+      const { scrollBy } = await lowered(1000, 900, { row: [-20, 180], line: [80, 130] });
+      expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: -50, behavior: "instant" });
+    });
+
+    it("scrolls nothing for a row that began below the view", async () => {
+      const { scrollBy } = await lowered(1000, 900, { row: [900, 1100], line: [900, 950] });
+      expect(scrollBy).not.toHaveBeenCalled();
+    });
+
+    it("reads a row near the view's foot as in view, though the lowered page would put it below", async () => {
+      // 700 down at 1000 is in a 768 view; at the lowered 900 it would read as 800, below.
+      const { scrollBy } = await lowered(1000, 900, { row: [700, 900], line: [800, 850] });
+      expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: 100, behavior: "instant" });
+    });
+
+    it.each([
+      ["a wheel", "wheel"],
+      ["a touch", "touch"],
+    ] as const)(
+      "keeps the page as it is, in content terms, when %s scrolled it as it got shorter",
+      async (_name, input) => {
+        const { scrollBy, scrollIntoView } = await lowered(
+          1000,
+          900,
+          { row: [100, 300], line: [200, 250] },
+          input,
+        );
+        expect(scrollBy).not.toHaveBeenCalled();
+        expect(scrollIntoView).not.toHaveBeenCalled();
+      },
+    );
+
+    it("keeps a raise no member made, as it did before", async () => {
+      const { scrollBy } = await lowered(1000, 1100, { row: [100, 300], line: [0, 50] });
+      expect(scrollBy).not.toHaveBeenCalled();
+    });
+
+    /* The body sits 80 down the screen, so a content position is not a screen one. */
+    async function panelLowered(typing = false) {
+      boxes({ row: [-300, -100], line: [-300, -100], body: [80, 680] });
+      const body = vi.fn();
+      Element.prototype.scrollBy = body;
+      const held = setup({ slow: true, inSheet: true });
+      const sheetBody = document.querySelector<HTMLElement>("[data-sheet-body]");
+      if (sheetBody === null) throw new Error("no panel body");
+      sheetBody.scrollTop = 120;
+      if (typing) {
+        const notes = document.createElement("textarea");
+        document.body.append(notes);
+        onTestFinished(() => {
+          notes.remove();
+        });
+        notes.focus();
+      }
+      fireEvent.click(screen.getByRole("button", { name: "Done b" }));
+      await act(async () => {
+        held.answer();
+        await Promise.resolve();
+      });
+      sheetBody.scrollTop = 90;
+      boxes({ row: [-250, -200], line: [-250, -200], body: [80, 680] });
+      act(() => {
+        held.reread();
+      });
+      await screen.findByRole("status");
+      return body;
+    }
+
+    it("undoes the clamp in a panel's body by its own scroll", async () => {
+      expect(await panelLowered()).toHaveBeenCalledExactlyOnceWith({
+        top: -100,
+        behavior: "instant",
+      });
+    });
+
+    it("undoes it in a panel's body though a field has focus: no sheet sits there, and no keyboard", async () => {
+      expect(await panelLowered(true)).toHaveBeenCalledExactlyOnceWith({
+        top: -100,
+        behavior: "instant",
+      });
+    });
+
+    it.each([
+      ["100 of room", 300, { top: 100, behavior: "instant" }],
+      ["none", 400, undefined],
+    ] as const)(
+      "asks to scroll no further than a panel's body has left: %s, where 150 was computed",
+      async (_room, scrollTop, asked) => {
+        // A positive shift: the row began in view, and the sentence is drawn 150 lower.
+        boxes({ row: [100, 300], line: [100, 300], body: [80, 680] });
+        const body = vi.fn();
+        Element.prototype.scrollBy = body;
+        const held = setup({ slow: true, inSheet: true });
+        const sheetBody = document.querySelector<HTMLElement>("[data-sheet-body]");
+        if (sheetBody === null) throw new Error("no panel body");
+        Object.defineProperty(sheetBody, "scrollHeight", { value: 1000, configurable: true });
+        Object.defineProperty(sheetBody, "clientHeight", { value: 600, configurable: true });
+        sheetBody.scrollTop = scrollTop;
+        fireEvent.click(screen.getByRole("button", { name: "Done b" }));
+        await act(async () => {
+          held.answer();
+          await Promise.resolve();
+        });
+        boxes({ row: [250, 300], line: [250, 300], body: [80, 680] });
+        act(() => {
+          held.reread();
+        });
+        await screen.findByRole("status");
+        if (asked === undefined) expect(body).not.toHaveBeenCalled();
+        else expect(body).toHaveBeenCalledExactlyOnceWith(asked);
+      },
+    );
+
+    it("leaves a lowering alone when a field had focus as the row left: its keyboard went", async () => {
+      const { scrollBy } = await lowered(
+        1000,
+        900,
+        { row: [100, 300], line: [200, 250] },
+        undefined,
+        "textarea",
+      );
+      expect(scrollBy).not.toHaveBeenCalled();
+    });
+
+    it("still undoes it when only a dialog's own panel had focus", async () => {
+      const { scrollBy } = await lowered(
+        1000,
+        900,
+        { row: [100, 300], line: [200, 250] },
+        undefined,
+        "dialog",
+      );
+      expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: 100, behavior: "instant" });
+    });
+
+    it("leaves a lowering alone when a field was typed in during the press, though a tap moved focus off it", async () => {
+      const { scrollBy } = await lowered(
+        1000,
+        900,
+        { row: [100, 300], line: [200, 250] },
+        undefined,
+        "typedAfterPress",
+      );
+      expect(scrollBy).not.toHaveBeenCalled();
+    });
+
+    it("does not count a field focused and left before the press", async () => {
+      const { scrollBy } = await lowered(
+        1000,
+        900,
+        { row: [100, 300], line: [200, 250] },
+        undefined,
+        "typedBeforePress",
+      );
+      expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: 100, behavior: "instant" });
+    });
+
+    it("forgets a field typed in during an earlier press when the next press begins", async () => {
+      const scrollBy = boxes({ row: [100, 300], line: [100, 300] });
+      const held = setup({ slow: true });
+      scrolledTo(1000);
+      fireEvent.click(screen.getByRole("button", { name: "Done a" }));
+      const field = document.createElement("textarea");
+      document.body.append(field);
+      onTestFinished(() => {
+        field.remove();
+      });
+      field.focus();
+      field.blur();
+      await act(async () => {
+        held.answer();
+        await Promise.resolve();
+      });
+      act(() => {
+        held.reread();
+      });
+      await screen.findByText("Done a.");
+      scrollBy.mockClear();
+
+      fireEvent.click(screen.getByRole("button", { name: "Done b" }));
+      await act(async () => {
+        held.answer();
+        await Promise.resolve();
+      });
+      scrolledTo(900);
+      boxes({ row: [200, 250], line: [200, 250] });
+      act(() => {
+        held.reread();
+      });
+      await screen.findByText("Done b.");
+      expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: 100, behavior: "instant" });
+    });
+
+    it.each([
+      ["100 of room", 2000, { top: 100, behavior: "instant" }],
+      ["none", 1900, undefined],
+    ] as const)(
+      "asks to scroll no further than the page has left: %s, where 132 was computed",
+      async (_room, height, asked) => {
+        // 768 in view at 1132: the page's foot is at 1900.
+        const scrollBy = boxes({ row: [100, 300], line: [100, 300] });
+        const held = setup({ slow: true });
+        scrolledTo(1132);
+        fireEvent.click(screen.getByRole("button", { name: "Done b" }));
+        await act(async () => {
+          held.answer();
+          await Promise.resolve();
+        });
+        boxes({ row: [232, 282], line: [232, 282] });
+        Object.defineProperty(document.documentElement, "scrollHeight", {
+          value: height,
+          configurable: true,
+        });
+        act(() => {
+          held.reread();
+        });
+        await screen.findByRole("status");
+        if (asked === undefined) expect(scrollBy).not.toHaveBeenCalled();
+        else expect(scrollBy).toHaveBeenCalledExactlyOnceWith(asked);
+      },
+    );
   });
 
   describe("scroll anchoring", () => {

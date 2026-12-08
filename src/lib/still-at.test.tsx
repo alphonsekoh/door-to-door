@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { movedToField, onScreen, stillAt } from "@/lib/still-at";
+import { fieldFocused, movedToField, onScreen, stillAt } from "@/lib/still-at";
 
 /* jsdom lays nothing out; its screen is 768px tall. */
 function control(top: number, height = 44) {
@@ -117,5 +117,16 @@ describe("movedToField", () => {
     wrap.querySelector("textarea")?.focus();
     // jsdom does not refuse focus inside [inert]; the rule must hold either way.
     expect(movedToField(null)).toBe(false);
+  });
+});
+
+describe("fieldFocused", () => {
+  it("is true for a focused text field, false for the page and for a button", () => {
+    expect(fieldFocused()).toBe(false);
+    const button = control(0);
+    button.focus();
+    expect(fieldFocused()).toBe(false);
+    field().focus();
+    expect(fieldFocused()).toBe(true);
   });
 });

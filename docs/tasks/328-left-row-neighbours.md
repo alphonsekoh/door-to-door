@@ -99,6 +99,9 @@ the owner**; it is a separate commit (c4eb43f) and can move to its own issue.
      sentence lands 87 to 169px low. Seen on session households (129px), the timeline
      sequence (169px), and a block's only household removed at the page foot (87px), a path
      #328 does not touch. Possible fix: compensate in viewport terms when `moved()` is false.
+     _Answered by #330 (D-330-1, D-330-2): `moved()` never saw the clamp; `arrived()` kept
+     the lowering since `leave()`. Fixed except at the page foot, where scrolling cannot
+     reach (D-330-7)._
   3. **The Chromium poll reorder.** On admin Records, a 30s poll that moves a row from below
      the sentence to above it makes React move the focused sentence node; Chromium blurs it
      and the scroll jumps, so the sentence ends below the screen. Inferred to predate #328,
