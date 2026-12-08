@@ -198,3 +198,7 @@ D-221-2, D-233-2 to D-233-8, D-233-12, D-282-9, D-283-26.
 
 None. The owner ruled Q1 (2026-12-03) and "keep the screen still" (2026-12-04). D-300-18 to
 D-300-20 are the orchestrator's choices and stand until the owner overrides them.
+
+## Notes from later issues
+
+- _#338, D-338-10:_ D-300-21's stops no longer include `failed()`; the member-scroll watch ends at the give-back, the arrival, `landed()`, the next press or unmount. D-300-17 and D-301-22 are refined: a member who scrolled after a failed re-read keeps their place, by key or by tap.

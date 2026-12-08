@@ -170,3 +170,7 @@ D-300-5, D-300-18.
 
 Owner, wording and choices marked above: D-301-3, D-301-4's words, D-301-19's words,
 D-301-22 and D-301-23.
+
+## Notes from later issues
+
+- _#338, D-338-10, D-338-11:_ D-301-22's "keyed press that kept its button still has its sentence take focus with the nearest scroll" now holds only if the member has not scrolled since the press, including after the failure; after a scroll the app cannot see, it still holds.
