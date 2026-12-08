@@ -76,7 +76,7 @@ export type LeftRows = {
   said: (list: string, id: string) => string | null;
   /*
    * Called as sentence number `n` is drawn, with the element that holds it:
-   * focus goes to it from the page, and a press that noted nothing is given
+   * focus goes to it from the page, and a press that noted nothing, or tapped the row, is given
    * the screen back: the scroll the row's going took, or after a tap the
    * sentence under the thumb. Once per `n`, whatever remounts it.
    */
@@ -95,6 +95,8 @@ type Measured = {
   typing: boolean;
   /* Where the pointer pressed, in the scroller's own coordinates, or null: a key press, or none seen. */
   tap: number | null;
+  /* Kept still at arrival: the press focused no button (D-300-17), or tapped the row's own button (#339). */
+  still: boolean;
   /* What had focus at the press, to tell a member who went to a field from one who did not. */
   focusAt: Element | null;
 };
@@ -112,8 +114,9 @@ type Measured = {
  * the row's foot rule already holds the tap, and then the next row stays
  * where it was (D-332-1). A row that began in view keeps the sentence's top at the row's
  * when that holds the tap, and otherwise puts its middle on the tap point, its foot above the
- * nav (#340). A noted press needs none: its focus scrolls the
- * sentence into view, and Chromium anchors the rest.
+ * nav (#340). A noted key press needs none: its focus scrolls the
+ * sentence into view, and Chromium anchors the rest. A tap that focused its button, as
+ * Chromium's does, is kept still too, and then focus goes to the sentence (#339).
  *
  * WebKit anchors some of the time (a row's going held the page for a row
  * among a household's notes and not for the last), so anchoring is off for
@@ -140,7 +143,7 @@ export function useLeftRow(): LeftRows {
   const acted = useRef(0);
   /* A press was made since the last leave: only a row the member pressed in is kept still. */
   const pressed = useRef(false);
-  /* The press focused a button, so its focus scrolls the sentence into view. */
+  /* The press focused a button: the sentence takes its focus (D-300-5), and a key press is left to its scroll. */
   const noted = useRef(false);
   /* Where the pressed row sat as it left, read once by the sentence that replaces it. */
   const measured = useRef<Measured | null>(null);
@@ -234,6 +237,14 @@ export function useLeftRow(): LeftRows {
         const scroller = scrollerOf(element);
         const box = element.getBoundingClientRect();
         const { tap, focusAt } = press.current;
+        // The row's own button: in a sheet flow it is the opener, not the sheet's confirm.
+        const inRow =
+          tap !== null && element.contains(tap.control)
+            ? tap.control.getBoundingClientRect().top + tap.offset + scrolledBy(scroller)
+            : null;
+        // Chromium's tap focuses its button, and its anchoring then lands Edit under the thumb:
+        // a tap on the row is kept still whatever had focus. A key press has no point to keep.
+        const still = !noted.current || inRow !== null;
         measured.current = {
           top: box.top + scrolledBy(scroller),
           bottom: box.bottom + scrolledBy(scroller),
@@ -243,14 +254,11 @@ export function useLeftRow(): LeftRows {
           // maybe after the row left; a tap on the sheet's button has already moved focus off the
           // field. A sheet never sits in a panel's body.
           typing: scroller === null && (fieldWasFocused.current || fieldFocused()),
-          // The row's own button: in a sheet flow it is the opener, not the sheet's confirm.
-          tap:
-            tap !== null && element.contains(tap.control)
-              ? tap.control.getBoundingClientRect().top + tap.offset + scrolledBy(scroller)
-              : null,
+          tap: inRow,
+          still,
           focusAt,
         };
-        if (!noted.current) {
+        if (still) {
           anchorAgain();
           unanchored.current = holdAnchoring(scroller ?? document.documentElement, "row");
         }
@@ -317,7 +325,7 @@ export function useLeftRow(): LeftRows {
       const sentence = line.current;
       /* The member read on during the wait: the sentence is not theirs to be taken to. */
       const scrolledOn = moved();
-      if (held !== null && sentence !== null && before !== null && !noted.current) {
+      if (held !== null && sentence !== null && before?.still === true) {
         const { scroller } = before;
         // Under a banner or the sync row, a row is as hidden as above the screen.
         const clearance =

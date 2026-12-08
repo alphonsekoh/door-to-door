@@ -46,7 +46,7 @@ owner**.
 - **D-332-6 · Scope.** Changed: un-noted presses (iPhone, desktop Safari, the iPad panel), the
   above arm only. Unchanged: the in-view and below arms, #330's drift, cap and keyboard
   guard, HoldStill (D-315-3), noted presses, callers and `usePressFocus`. _(Superseded in
-  scope by #340: the in-view arm changed too, D-340-1 and D-340-10.)_
+  scope by #340: the in-view arm changed too, D-340-1 and D-340-10; and noted pointer presses by #339, D-339-1.)_
 - **D-332-7 · In a sheet flow the tap is the row's own button that opened the sheet, not the
   sheet's confirm (C5).** _Why:_ D-233-6, "where the press was". A Withdraw with a typed
   reason measures from the row's Withdraw.
@@ -71,7 +71,7 @@ owner**.
 - **D-332-13 · Pixel 5 and other Chromium taps are out of scope (C3).** A Chromium tap focuses
   the button, so the press is noted and this arm never runs. _Why:_ folding it in would take
   pointer presses through keep-still on every engine, changing D-300-17's "a noted press needs
-  none", which #300 to #330 device-checked on Pixel 5.
+  none", which #300 to #330 device-checked on Pixel 5. _(Answered by #339, D-339-1: Chromium taps on the leaving row's own button are now kept still, and this arm runs for them.)_
 - **D-332-14 · The in-view arm's same hazard is left alone (C4).** _Why:_ the issue asks to keep
   that arm; a tall row whose button sits lower than the sentence is tall can still put the next
   row under the tap (#328's 16px page sequence, #330 Known limit 4). _(Answered by #340, D-340-1.)_
