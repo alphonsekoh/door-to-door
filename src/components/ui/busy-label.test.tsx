@@ -14,7 +14,7 @@ describe("BusyLabel", () => {
     );
     const button = screen.getByRole("button", { name: label });
     const hold = button.firstElementChild;
-    expect(hold).toHaveClass("hold-text");
+    expect(hold).toHaveClass("hold-text", "items-center");
     expect(hold).toHaveAttribute("data-hold", busyLabel);
     expect(hold?.children).toHaveLength(1);
     expect(hold?.firstElementChild).toHaveTextContent(label);
@@ -60,6 +60,19 @@ describe("BusyLabel", () => {
     const busy = screen.getByRole("button", { name: "Undoing…" });
     expect(busy.firstElementChild).toHaveAttribute("data-hold", "Undo");
     expect(busy.textContent).toBe("Undoing…");
+  });
+
+  it("takes an alignment for the held cell, keeping the centring", () => {
+    render(
+      <button type="button">
+        <BusyLabel busy={false} label="Undo" busyLabel="Undoing…" className="justify-items-start" />
+      </button>,
+    );
+    expect(screen.getByRole("button").firstElementChild).toHaveClass(
+      "hold-text",
+      "items-center",
+      "justify-items-start",
+    );
   });
 
   it("keeps the same nodes, and focus, from idle to busy", () => {

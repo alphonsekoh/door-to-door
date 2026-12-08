@@ -9,15 +9,20 @@ export function BusyLabel({
   busy,
   label,
   busyLabel,
+  className = "",
   children,
 }: {
   busy: boolean;
   label: string;
   busyLabel: string;
+  className?: string;
   children?: ReactNode;
 }) {
   return (
-    <span className="hold-text" data-hold={busy ? label : busyLabel}>
+    <span
+      className={`hold-text items-center ${className}`.trim()}
+      data-hold={busy ? label : busyLabel}
+    >
       <span>
         {busy ? (
           busyLabel

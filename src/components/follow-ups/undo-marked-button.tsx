@@ -26,7 +26,12 @@ export function UndoMarkedButton({
       onClick={onUndo}
       className="target-compact min-w-11 shrink-0 font-medium btn-text"
     >
-      <BusyLabel busy={undoing} label="Undo" busyLabel="Undoing…">
+      <BusyLabel
+        busy={undoing}
+        label="Undo"
+        busyLabel="Undoing…"
+        className="justify-items-start text-start"
+      >
         {" "}
         <span className="sr-only">
           {count === 1 ? "marking the follow-up done" : "marking the follow-ups done"}

@@ -10,10 +10,10 @@ import { describe, expect, it } from "vitest";
  */
 
 const ROOT = process.cwd();
-const BUSY = /\?\s*\(?\s*"([^"\n]*…)"\s*\)?\s*:/g;
+const BUSY = /\?\s*\(?\s*(["`])([^"`\n]*…)\1\s*\)?\s*:/g;
 
 function matches(text: string): string[] {
-  return [...text.matchAll(BUSY)].flatMap((found) => (found[1] === undefined ? [] : [found[1]]));
+  return [...text.matchAll(BUSY)].flatMap((found) => (found[2] === undefined ? [] : [found[2]]));
 }
 
 function sources(): { file: string; text: string }[] {
@@ -31,6 +31,7 @@ describe("busy button labels", () => {
   it("matches a one-line ternary and the parenthesised multi-line form", () => {
     expect(matches('{busy ? "Saving…" : "Mark done"}')).toEqual(["Saving…"]);
     expect(matches('{busy ? (\n  "Saving…"\n) : "Mark done"}')).toEqual(["Saving…"]);
+    expect(matches("{busy ? `Saving…` : 'Mark done'}")).toEqual(["Saving…"]);
   });
 
   it("does not match the BusyLabel prop", () => {

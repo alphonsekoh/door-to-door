@@ -360,7 +360,7 @@ export function FollowUpSheet({
               onClick={() => {
                 retry(partial);
               }}
-              className="min-h-14 w-full btn-primary rounded-xl text-title font-semibold break-words"
+              className="min-h-14 w-full btn-primary rounded-xl text-title font-semibold wrap-anywhere"
             >
               <BusyLabel busy={busy} label={`Add to ${partial.target.title}`} busyLabel="Saving…" />
             </button>
