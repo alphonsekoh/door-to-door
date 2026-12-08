@@ -68,7 +68,7 @@ Choices 1 to 4 below were taken as defaults by the orchestrator and are **open t
   only the sentence.
 - **D-331-11 · The admin's own sort change is left alone.** **Open to the owner.** _Why:_
   scope. It can jump the same way from the sticky head while scrolled into the table;
-  offered to file.
+  offered to file. _Superseded by D-342-1._
 - **D-331-12 · Records alone opts in.** _Why:_ it is the only list whose order can change on
   a poll (Reach, Task).
 - **D-331-13 · Vitest per piece and on Records; no E2E** (D-37-6, D-328-7). _Why:_ order is
