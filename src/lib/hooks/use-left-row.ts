@@ -58,11 +58,12 @@ export type LeftRows = {
    */
   landed: (list: string, ids: readonly string[]) => void;
   /*
-   * The list's re-read failed: no sentence is coming, so end the wait. If the
-   * press is then given back, or was a tap that focused nothing, the sentence
-   * a later read draws is drawn with no scroll: the press is spent, and the
-   * member has long since moved on. A press that kept its button still has
-   * the focus scroll of a sentence that takes its place.
+   * The list's re-read failed: no sentence is coming, so end the wait, but not
+   * the watch for the member's scroll (#338). If the press is then given back,
+   * or was a tap that focused nothing, the sentence a later read draws is drawn
+   * with no scroll: the press is spent, and the member has long since moved on.
+   * A press that kept its button scrolls to the sentence that takes its place
+   * only if the member has not scrolled since, including after the failure.
    *
    * It also says every row that saved a change: "what is shown may be out of
    * date" (D-315-5). Not after a poll, which says nothing (D-301-3). With no
@@ -291,11 +292,10 @@ export function useLeftRow(): LeftRows {
     (read?: Read) => {
       failedRead.current = true;
       anchorAgain();
-      stop();
       measured.current = null;
       if (read !== "poll") setSaved(readFailed);
     },
-    [anchorAgain, stop],
+    [anchorAgain],
   );
   const fresh = useCallback(() => {
     setSaved(readWhole);

@@ -4,10 +4,12 @@ import {
   aboveShift,
   ceilingOf,
   clearanceOf,
+  commitShift,
   holdShift,
   inViewShift,
   keepShift,
   measureSlot,
+  scrollEndOf,
   scrollOf,
   scrolledBy,
   scrollerOf,
@@ -442,5 +444,46 @@ describe("inViewShift", () => {
     expect(
       inViewShift({ top: 1100, bottom: 1700, rowTop: 1100, tap: 1105, floor: 1056, ceiling: 1596 }),
     ).toBe(44);
+  });
+});
+
+describe("commitShift", () => {
+  it.each([
+    ["no clamp: the line's change", { target: 340, now: 400, end: 5000 }, -60],
+    [
+      "a full clamp: the browser already put the page at the end",
+      { target: 1645, now: 1436, end: 1436 },
+      0,
+    ],
+    ["a partial clamp: only what the clamp left", { target: 1616, now: 1645, end: 1645 }, -29],
+    ["a second hold builds on the first's scroll", { target: 340, now: 360, end: 5000 }, -20],
+    ["a move to the top inside the commit is undone", { target: 916, now: 0, end: 5000 }, 916],
+    ["a line appearing at the end: the end has grown", { target: 1696, now: 1636, end: 1696 }, 60],
+    ["a target past the end goes to the end", { target: 3000, now: 2000, end: 2500 }, 500],
+    ["within half a pixel", { target: 400.4, now: 400, end: 5000 }, 0],
+  ])("%s", (_name, input, expected) => {
+    expect(commitShift(input)).toBe(expected);
+  });
+});
+
+describe("scrollEndOf", () => {
+  it("is the page's height less the window's", () => {
+    vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(2000);
+    Object.defineProperty(window, "innerHeight", { value: 700, configurable: true });
+    expect(scrollEndOf(null)).toBe(1300);
+  });
+
+  it("is a panel body's height less its own view, not the window's", () => {
+    const body = document.createElement("div");
+    vi.spyOn(body, "scrollHeight", "get").mockReturnValue(900);
+    vi.spyOn(body, "clientHeight", "get").mockReturnValue(600);
+    Object.defineProperty(window, "innerHeight", { value: 700, configurable: true });
+    expect(scrollEndOf(body)).toBe(300);
+  });
+
+  it("is never below 0", () => {
+    vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(300);
+    Object.defineProperty(window, "innerHeight", { value: 700, configurable: true });
+    expect(scrollEndOf(null)).toBe(0);
   });
 });

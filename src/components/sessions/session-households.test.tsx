@@ -1209,7 +1209,76 @@ describe("a read that fails after the households were shown (#301)", () => {
     ).toBeInTheDocument();
   });
 
-  it("gives the sentence focus when a later poll draws it after a failed re-read, by key", async () => {
+  it.each([
+    ["no scroll", false, true],
+    ["a wheel after the failure", true, false],
+  ])(
+    "gives the sentence focus when a later poll draws it after a failed re-read, by key: %s",
+    async (_name, scrolled, comesIntoView) => {
+      const user = userEvent.setup();
+      const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView");
+      let removed = false;
+      let failRead = false;
+      let remove: () => void = () => undefined;
+      server({
+        picks: () =>
+          failRead
+            ? Promise.reject(new TypeError("offline"))
+            : Promise.resolve({
+                data: removed ? PICKS.filter((one) => one.household.id !== "h2") : PICKS,
+              }),
+        remove: () =>
+          new Promise((resolve) => {
+            remove = () => {
+              removed = true;
+              resolve(undefined);
+            };
+          }),
+      });
+      const { rerender } = mount();
+      const opener = await screen.findByRole("button", {
+        name: "Remove Blk 123 · #h2 from this session",
+      });
+      await pressByKey(user, opener);
+      await user.click(
+        within(screen.getByRole("alertdialog")).getByRole("button", {
+          name: "Remove from session",
+        }),
+      );
+      await focusDropped();
+      failRead = true;
+      await act(async () => {
+        remove();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      // The list says it, and so does the row whose change saved (D-315-5).
+      expect(await screen.findAllByText(/What is shown may be out of date/)).toHaveLength(2);
+      await waitFor(() => {
+        expect(opener).toHaveFocus();
+      });
+
+      failRead = false;
+      if (scrolled) fireEvent.wheel(document.body);
+      scrollIntoView.mockClear();
+      rerender(
+        <SessionHouseholds
+          session={session()}
+          blocks={[]}
+          tick={1}
+          onChanged={vi.fn()}
+          onCounted={vi.fn()}
+        />,
+      );
+      const sentence = await screen.findByText(
+        "Removed from this session. It is still on the follow-up list.",
+      );
+      expect(sentence).toHaveFocus();
+      // D-301-22 for a scroll the app never saw; a member who scrolled keeps their place (#338).
+      expect(scrollIntoView.mock.calls.length > 0).toBe(comesIntoView);
+    },
+  );
+
+  it("a poll that clears the reload line with the page at its end scrolls nothing (#338)", async () => {
     const user = userEvent.setup();
     let removed = false;
     let failRead = false;
@@ -1229,6 +1298,39 @@ describe("a read that fails after the households were shown (#301)", () => {
           };
         }),
     });
+    // The 84px reload line sits above the view; the member is at the page's foot.
+    const LINE = 84;
+    const FOOT = 916;
+    let wanted = FOOT;
+    const reloadLine = () =>
+      Array.from(document.querySelectorAll<HTMLElement>(".scroll-clear-nav")).find(
+        (slot) => !slot.hidden && slot.textContent.startsWith("Could not load"),
+      );
+    const end = () => (reloadLine() === undefined ? FOOT : FOOT + LINE);
+    Object.defineProperty(window, "scrollY", {
+      configurable: true,
+      get: () => Math.min(wanted, end()),
+    });
+    vi.spyOn(Element.prototype, "scrollHeight", "get").mockImplementation(
+      () => end() + window.innerHeight,
+    );
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: Element,
+    ) {
+      const shown = reloadLine();
+      if (this === shown) return new DOMRect(0, -400, 300, LINE);
+      const top = shown === undefined ? -400 : -400 + LINE;
+      return new DOMRect(0, top, 300, 0);
+    });
+    const scrollBy = vi.spyOn(window, "scrollBy").mockImplementation((options?: unknown) => {
+      if (typeof options === "object" && options !== null && "top" in options) {
+        wanted = Math.min(wanted, end()) + Number(options.top);
+      }
+    });
+    onTestFinished(() => {
+      vi.restoreAllMocks();
+      scrolledTo(0);
+    });
     const { rerender } = mount();
     const opener = await screen.findByRole("button", {
       name: "Remove Blk 123 · #h2 from this session",
@@ -1243,12 +1345,13 @@ describe("a read that fails after the households were shown (#301)", () => {
       remove();
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
-    // The list says it, and so does the row whose change saved (D-315-5).
-    expect(await screen.findAllByText(/What is shown may be out of date/)).toHaveLength(2);
-    await waitFor(() => {
-      expect(opener).toHaveFocus();
-    });
+    await screen.findAllByText(/What is shown may be out of date/);
+    expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: LINE, behavior: "instant" });
+    expect(window.scrollY).toBe(FOOT + LINE);
 
+    // The member scrolled to the foot (a scroll the app sees), then the next poll reads.
+    fireEvent.wheel(document.body);
+    scrollBy.mockClear();
     failRead = false;
     rerender(
       <SessionHouseholds
@@ -1259,10 +1362,10 @@ describe("a read that fails after the households were shown (#301)", () => {
         onCounted={vi.fn()}
       />,
     );
-    const sentence = await screen.findByText(
-      "Removed from this session. It is still on the follow-up list.",
-    );
-    expect(sentence).toHaveFocus();
+    await screen.findByText("Removed from this session. It is still on the follow-up list.");
+    // The browser clamped the page to the shorter one: that already kept the last row still.
+    expect(window.scrollY).toBe(FOOT);
+    expect(scrollBy).not.toHaveBeenCalled();
   });
 });
 

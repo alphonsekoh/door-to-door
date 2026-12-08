@@ -278,6 +278,8 @@ describe("PageFailure", () => {
 describe("a line above the view", () => {
   /* The slot is 200px above the view and as tall as 40px while it says something. */
   function above() {
+    // jsdom's page is 0 tall, which would end every scroll at the top (#338).
+    vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(100_000);
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
       this: Element,
     ) {

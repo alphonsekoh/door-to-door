@@ -63,6 +63,8 @@ beforeEach(() => {
   lineHeight = LINE;
   Object.defineProperty(window, "scrollY", { configurable: true, get: () => scrollY });
   Object.defineProperty(window, "innerHeight", { configurable: true, value: 700 });
+  // jsdom's page is 0 tall, which would end every scroll at the top (#338).
+  vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(100_000);
 });
 
 afterEach(() => {
