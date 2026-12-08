@@ -76,3 +76,26 @@ export function heldBox({
   const first = whole < 0 ? rows.findIndex(seen) : whole;
   return first < 0 ? null : first;
 }
+
+/*
+ * How far to scroll to bring a list's first row into view as
+ * `scrollIntoView({ block: "nearest" })` would, in viewport px. The caller
+ * reads the margins from the row rather than calling `scrollIntoView`, which
+ * an engine may not honour on a table row. A row covering the whole view gets
+ * its top aligned.
+ */
+export function firstRowShift({
+  top,
+  bottom,
+  clearance,
+  ceiling,
+}: {
+  top: number;
+  bottom: number;
+  clearance: number;
+  ceiling: number;
+}): number {
+  if (top < clearance) return top - clearance;
+  if (bottom > ceiling) return Math.min(bottom - ceiling, top - clearance);
+  return 0;
+}
