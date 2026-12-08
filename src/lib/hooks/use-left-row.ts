@@ -2,7 +2,7 @@
 
 import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { holdAnchoring } from "@/lib/anchoring";
-import { scrollOf, scrolledBy, scrollerOf } from "@/lib/hold-still";
+import { aboveShift, scrollOf, scrolledBy, scrollerOf, tapOf } from "@/lib/hold-still";
 import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import type { Read } from "@/lib/lists/held";
 import { type LeftRow, drawnRows, groupOf, leftPlace, leftRowElement } from "@/lib/lists/left-row";
@@ -14,7 +14,7 @@ import {
   savedRow,
   sayAt,
 } from "@/lib/lists/saved-rows";
-import { EDITABLE, fieldFocused } from "@/lib/still-at";
+import { EDITABLE, fieldFocused, movedToField } from "@/lib/still-at";
 
 /* Where a sentence goes among a list's rows, and what it says. */
 export type Placed = { at: number; left: LeftRow };
@@ -82,6 +82,10 @@ type Measured = {
   scroll: number;
   /* A field had focus as the row left: its keyboard goes during the wait. */
   typing: boolean;
+  /* Where the pointer pressed, in the scroller's own coordinates, or null: a key press, or none seen. */
+  tap: number | null;
+  /* What had focus at the press, to tell a member who went to a field from one who did not. */
+  focusAt: Element | null;
 };
 
 /*
@@ -93,8 +97,9 @@ type Measured = {
  * A press that noted no button (an iPhone tap focuses nothing) is given the
  * screen back instead (D-300-17): a row that began above the top of the page
  * leaves the next row where it was, the sentence in the tapped row's place.
- * A noted press needs none: its focus scrolls the sentence into view, and
- * Chromium anchors the rest.
+ * After a tap the sentence lands under the thumb, or at the row's
+ * foot when that already holds the tap (D-332-1). A noted press needs none: its focus
+ * scrolls the sentence into view, and Chromium anchors the rest.
  *
  * WebKit anchors some of the time (a row's going held the page for a row
  * among a household's notes and not for the last), so anchoring is off for
@@ -133,6 +138,13 @@ export function useLeftRow(): LeftRows {
   const unanchored = useRef<(() => void) | null>(null);
   /* A field took focus since the press; its listener, which `leave` or the unmount removes. */
   const fieldWasFocused = useRef(false);
+  /* The newest click, seen in the capture phase before the row control's own handler (D-315-13). */
+  const click = useRef<MouseEvent | null>(null);
+  /* The last press: where it landed, and what had focus. Not reset by `clear`, which follows it. */
+  const press = useRef<{ tap: ReturnType<typeof tapOf>; focusAt: Element | null }>({
+    tap: null,
+    focusAt: null,
+  });
   const watching = useRef<(() => void) | null>(null);
   /* Rows whose change saved, said only once a re-read has failed (D-315-7). */
   const [saved, setSaved] = useState<SavedRows>(NO_SAVED_ROWS);
@@ -142,6 +154,16 @@ export function useLeftRow(): LeftRows {
     unanchored.current = null;
   }, []);
   useEffect(() => anchorAgain, [anchorAgain]);
+
+  useEffect(() => {
+    const onClick = (event: MouseEvent) => {
+      click.current = event;
+    };
+    document.addEventListener("click", onClick, { capture: true, passive: true });
+    return () => {
+      document.removeEventListener("click", onClick, { capture: true });
+    };
+  }, []);
 
   const unwatch = useCallback(() => {
     watching.current?.();
@@ -175,6 +197,7 @@ export function useLeftRow(): LeftRows {
       document.removeEventListener("focusin", onFocus);
     };
     noted.current = document.activeElement instanceof HTMLButtonElement;
+    press.current = { tap: tapOf(click.current), focusAt: document.activeElement };
   }, [notePressed, anchorAgain, unwatch]);
 
   const leave = useCallback(
@@ -196,6 +219,7 @@ export function useLeftRow(): LeftRows {
         // Before the re-read, while the row is still where the member saw it.
         const scroller = scrollerOf(element);
         const box = element.getBoundingClientRect();
+        const { tap, focusAt } = press.current;
         measured.current = {
           top: box.top + scrolledBy(scroller),
           bottom: box.bottom + scrolledBy(scroller),
@@ -205,6 +229,12 @@ export function useLeftRow(): LeftRows {
           // maybe after the row left; a tap on the sheet's button has already moved focus off the
           // field. A sheet never sits in a panel's body.
           typing: scroller === null && (fieldWasFocused.current || fieldFocused()),
+          // The row's own button: in a sheet flow it is the opener, not the sheet's confirm.
+          tap:
+            tap !== null && element.contains(tap.control)
+              ? tap.control.getBoundingClientRect().top + tap.offset + scrolledBy(scroller)
+              : null,
+          focusAt,
         };
         if (!noted.current) {
           anchorAgain();
@@ -290,13 +320,22 @@ export function useLeftRow(): LeftRows {
         const reach = scroller === null ? window.innerHeight : scroller.clientHeight;
         const below = before.top - view >= reach;
         const toContent = scrolledBy(scroller) - drift;
-        // Above: keep what followed the row where it was, the sentence's foot at its old foot.
+        const tap = scrolledOn || movedToField(before.focusAt) ? null : before.tap;
+        // Above: keep what followed the row where it was, the sentence's foot at its old foot,
+        // unless that leaves the old tap point above the sentence's middle (D-332-1). A member
+        // who scrolled or went to a field keeps their view (D-315-13, D-315-21).
         // In view: keep the sentence's top at the row's, which a line going in the same
         // commit would otherwise have moved (D-315-4).
         const shift = below
           ? 0
           : above
-            ? box.bottom + toContent - before.bottom
+            ? aboveShift({
+                top: box.top + toContent,
+                bottom: box.bottom + toContent,
+                rowBottom: before.bottom,
+                tap,
+                floor: view + clearance,
+              })
             : box.top + toContent - before.top;
         // Never past the end: WebKit has honoured a scroll past a page that just got shorter,
         // leaving a blank band below the content until the next scroll.

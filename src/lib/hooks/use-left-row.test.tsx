@@ -305,6 +305,8 @@ describe("useLeftRow keeping the screen still", () => {
     row: [number, number];
     line: [number, number];
     body?: [number, number];
+    /* The pressed button's own box; without it, "Done" text makes the button match the sentence. */
+    button?: [number, number];
   }) {
     // jsdom lays nothing out: a page tall enough that a scroll down is never past its end.
     Object.defineProperty(document.documentElement, "scrollHeight", {
@@ -318,9 +320,11 @@ describe("useLeftRow keeping the screen still", () => {
       // A scroller sits at the top of the viewport.
       const [top, bottom] = this.hasAttribute("data-sheet-body")
         ? (sizes.body ?? [0, 600])
-        : this.textContent.startsWith("Done")
-          ? sizes.line
-          : sizes.row;
+        : this.tagName === "BUTTON" && sizes.button !== undefined
+          ? sizes.button
+          : this.textContent.startsWith("Done")
+            ? sizes.line
+            : sizes.row;
       return { top, bottom, height: bottom - top } as DOMRect;
     });
     return scrollBy;
@@ -349,6 +353,221 @@ describe("useLeftRow keeping the screen still", () => {
     });
     await screen.findByRole("status");
     expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: -150, behavior: "instant" });
+  });
+
+  describe("a tap on a row that began above the view puts the sentence under the thumb (#332)", () => {
+    /* The issue's geometry at 32px: the page at 1000, a row 788 tall above the view, its button
+       98 tall, tapped 49 down. */
+    const worked = {
+      row: [-168, 620] as [number, number],
+      button: [281, 379] as [number, number],
+      line: [-168, -86] as [number, number],
+    };
+
+    async function tapped(
+      geometry: {
+        row: [number, number];
+        button: [number, number];
+        line: [number, number];
+        body?: [number, number];
+      },
+      {
+        clientY = 330,
+        detail = 1,
+        props = {},
+        between,
+      }: {
+        clientY?: number;
+        detail?: number;
+        props?: Parameters<typeof setup>[0];
+        between?: () => void;
+      } = {},
+    ) {
+      clearing("56px");
+      const scrollBy = boxes(geometry);
+      const held = setup(props);
+      scrolledTo(1000);
+      fireEvent.click(screen.getByRole("button", { name: "Done b" }), { detail, clientY });
+      between?.();
+      act(() => {
+        held.answer();
+      });
+      await screen.findByRole("status");
+      return scrollBy;
+    }
+
+    it("puts the sentence's middle on the old tap point, not its foot at the row's", async () => {
+      const scrollBy = await tapped(worked);
+      expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: -457, behavior: "instant" });
+    });
+
+    it("does the same at 16px, where the sentence is shorter than the row's controls", async () => {
+      const scrollBy = await tapped(
+        { row: [-50, 160], button: [100, 144], line: [-50, -8] },
+        { clientY: 122 },
+      );
+      expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: -151, behavior: "instant" });
+    });
+
+    it("keeps the foot where the tap was already in the sentence's lower half", async () => {
+      const scrollBy = await tapped(
+        { row: [-50, 160], button: [100, 144], line: [-50, -8] },
+        { clientY: 143 },
+      );
+      expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: -168, behavior: "instant" });
+    });
+
+    it("keeps the sentence's top at the view's top plus the banner when the tap was near it", async () => {
+      const scrollBy = await tapped(
+        { row: [-300, 600], button: [60, 104], line: [-300, -218] },
+        { clientY: 70 },
+      );
+      expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: -356, behavior: "instant" });
+    });
+
+    it("keeps the foot rule for a key press, whose click has no pointer", async () => {
+      const scrollBy = await tapped(worked, { detail: 0 });
+      expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: -706, behavior: "instant" });
+    });
+
+    it("keeps the foot rule when the member scrolled during the wait", async () => {
+      for (const scroll of [fireEvent.wheel, fireEvent.touchMove]) {
+        cleanup();
+        vi.restoreAllMocks();
+        const scrollBy = await tapped(worked, {
+          between: () => {
+            scroll(document.body);
+          },
+        });
+        expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: -706, behavior: "instant" });
+      }
+    });
+
+    it("keeps the foot rule when the member went to a field outside any dialog", async () => {
+      const notes = document.createElement("textarea");
+      document.body.append(notes);
+      onTestFinished(() => {
+        notes.remove();
+      });
+      const scrollBy = await tapped(worked, {
+        between: () => {
+          notes.focus();
+        },
+      });
+      expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: -706, behavior: "instant" });
+    });
+
+    it("still puts it under the tap when the field is inside a dialog", async () => {
+      const dialog = document.createElement("div");
+      dialog.setAttribute("role", "dialog");
+      const notes = document.createElement("textarea");
+      dialog.append(notes);
+      document.body.append(dialog);
+      onTestFinished(() => {
+        dialog.remove();
+      });
+      const scrollBy = await tapped(worked, {
+        between: () => {
+          notes.focus();
+        },
+      });
+      expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: -457, behavior: "instant" });
+    });
+
+    it("keeps the foot rule when a press elsewhere follows the one in the row", async () => {
+      const scrollBy = await tapped(worked, {
+        between: () => {
+          fireEvent.click(screen.getByRole("button", { name: "Outside" }), {
+            detail: 1,
+            clientY: 10,
+          });
+        },
+      });
+      expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: -706, behavior: "instant" });
+    });
+
+    it("keeps the tap through the clear a press site makes right after the press", async () => {
+      const scrollBy = await tapped(worked, { props: { clearsAfterPress: true } });
+      expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: -457, behavior: "instant" });
+    });
+
+    it("reads the tap in a row whose button is not the pressed one as no tap", async () => {
+      // The click landed on a button that is not in the row that left.
+      clearing("56px");
+      const scrollBy = boxes({ ...worked });
+      const held = setup();
+      scrolledTo(1000);
+      const outside = screen.getByRole("button", { name: "Elsewhere" });
+      const press = screen.getByRole("button", { name: "Done b" });
+      outside.addEventListener("click", () => {
+        press.click();
+      });
+      fireEvent.click(outside, { detail: 1, clientY: 330 });
+      act(() => {
+        held.answer();
+      });
+      await screen.findByRole("status");
+      expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: -706, behavior: "instant" });
+    });
+
+    it("leaves a row that began in view to the sentence's top at the row's, whatever the tap", async () => {
+      const scrollBy = await tapped({
+        row: [100, 700],
+        button: [500, 544],
+        line: [120, 170],
+      });
+      expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: 20, behavior: "instant" });
+    });
+
+    it("measures the middle in the view the member left, as the lowered page's drift", async () => {
+      clearing("56px");
+      const scrollBy = boxes({ row: [-300, 600], button: [60, 104], line: [-300, -218] });
+      const held = setup({ slow: true });
+      scrolledTo(1000);
+      fireEvent.click(screen.getByRole("button", { name: "Done b" }), { detail: 1, clientY: 70 });
+      await act(async () => {
+        held.answer();
+        await Promise.resolve();
+      });
+      scrolledTo(900);
+      act(() => {
+        held.reread();
+      });
+      await screen.findByRole("status");
+      // Against the view at 1000, the sentence is the same -356 as undrifted.
+      expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: -356, behavior: "instant" });
+    });
+
+    it("works in a panel's body by its own scroll, with its top as the floor and no banner", async () => {
+      clearing("56px");
+      boxes({
+        row: [-300, 500],
+        button: [60, 104],
+        line: [-300, -250],
+        body: [80, 680],
+      });
+      const body = vi.fn();
+      Element.prototype.scrollBy = body;
+      const held = setup({ inSheet: true });
+      const sheetBody = document.querySelector<HTMLElement>("[data-sheet-body]");
+      if (sheetBody === null) throw new Error("no panel body");
+      sheetBody.scrollTop = 120;
+      fireEvent.click(screen.getByRole("button", { name: "Done b" }), { detail: 1, clientY: 70 });
+      act(() => {
+        held.answer();
+      });
+      await screen.findByRole("status");
+      expect(body).toHaveBeenCalledExactlyOnceWith({ top: -380, behavior: "instant" });
+    });
+
+    it("stops listening for clicks when the list unmounts", () => {
+      const removed = vi.spyOn(document, "removeEventListener");
+      const { unmount } = render(
+        <List held={{ answer: () => undefined, reread: () => undefined }} />,
+      );
+      unmount();
+      expect(removed).toHaveBeenCalledWith("click", expect.any(Function), { capture: true });
+    });
   });
 
   it("scrolls nothing for a list that was read again: the row's old place means nothing in the new rows", async () => {
