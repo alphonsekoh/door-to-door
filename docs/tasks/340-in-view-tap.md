@@ -42,7 +42,7 @@ owner**.
   device check found no page case where the ceiling changes what the member sees: there it is a
   consistency guard. In a sheet body focus stays on the panel, so the ceiling is the only bound.
   It applies only to a sentence the rule moves: held and no-tap sentences rely on the nearest
-  scroll, as on dev.
+  scroll, as on dev. _(Not true of a panel body on Chromium after #339: D-339-7.)_
 - **D-340-7 · The above arm gets the same ceiling (refines D-332-1, D-332-5).** After a tap,
   when both the foot-kept landing and the middle landing would leave the foot under the nav, the
   foot is lifted to the ceiling; the floor still wins. _Why:_ the same reason as D-340-6. D-332-5
@@ -63,7 +63,7 @@ owner**.
 - **D-340-10 · Scope.** Changed: un-noted presses (iPhone, desktop Safari, the iPad panel), in
   the in-view arm with a kept tap, plus the above-arm ceiling and the M1 correction. Unchanged:
   key presses, the below arm, #330's drift and cap, HoldStill, HoldReorder, noted presses,
-  callers and `usePressFocus`.
+  callers and `usePressFocus`. _("Noted presses" superseded in scope by #339, D-339-1: a pointer tap on the leaving row's own button is kept still.)_
 - **D-340-11 · In a sheet flow the tap is still the opener's (D-332-7).** The confirm's spot is
   not governed.
 - **D-340-12 · D-330-10's in-view criterion is refined:** top to top where the tap is held; the
