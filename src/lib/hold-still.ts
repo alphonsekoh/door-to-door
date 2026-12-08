@@ -160,8 +160,9 @@ export function tapOf(
  * The sentence's foot goes to the row's old foot, unless that leaves the old tap point above
  * the sentence's middle: then its middle goes on the tap point, or its top on `floor` when
  * that puts the middle lower. The foot still wins when it asks for the larger scroll, and the
- * top may then sit above `floor`. After a tap, the sentence's foot goes no lower than `ceiling`, for a
- * row whose own foot was under the nav, unless that lifts its top above `floor` (D-340).
+ * top may then sit above `floor`. After a tap its foot also goes no lower than `ceiling` (which
+ * binds only where both landings would leave it lower), unless that lifts its top above `floor`
+ * (#340).
  */
 export function aboveShift({
   top,
@@ -191,14 +192,14 @@ export function aboveShift({
 }
 
 /*
- * At least 12px of sentence above the tap, so a fingertip does not reach the control above;
- * it also keeps the top clear of a pinned sync row, which ends 12px above the clearance.
+ * At least 12px of sentence either side of the tap, so a fingertip does not reach the control
+ * above; it also keeps the top clear of a pinned sync row, which ends 12px above the clearance.
  */
 export const TAP_MARGIN = 12;
 
 /*
  * How far to scroll for a sentence that took the place of a row that began in view
- * (D-300-17's in-view arm, D-315-4, after a tap, D-340). All in the scroller's content
+ * (D-300-17's in-view arm, D-315-4, after a tap, #340). All in the scroller's content
  * coordinates. Top to top when that holds the tap with TAP_MARGIN either side, or when there
  * is no tap to keep; otherwise the sentence's middle goes on the tap, its foot no lower than
  * `ceiling` and its top no higher than `floor`, which wins when both cannot hold.

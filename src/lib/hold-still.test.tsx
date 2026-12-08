@@ -383,7 +383,7 @@ describe("aboveShift", () => {
 
   it("lets the floor win when the sentence cannot clear both", () => {
     expect(
-      aboveShift({ top: 100, bottom: 900, rowBottom: 1000, tap: 950, floor: 56, ceiling: 700 }),
+      aboveShift({ top: 100, bottom: 900, rowBottom: 1000, tap: 690, floor: 56, ceiling: 700 }),
     ).toBe(44);
   });
 });
@@ -440,7 +440,7 @@ describe("inViewShift", () => {
 
   it("lets the floor win when the sentence cannot clear both", () => {
     expect(
-      inViewShift({ top: 1100, bottom: 1700, rowTop: 1100, tap: 1690, floor: 1056, ceiling: 1596 }),
+      inViewShift({ top: 1100, bottom: 1700, rowTop: 1100, tap: 1105, floor: 1056, ceiling: 1596 }),
     ).toBe(44);
   });
 });

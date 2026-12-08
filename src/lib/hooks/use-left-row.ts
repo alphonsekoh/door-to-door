@@ -111,7 +111,8 @@ type Measured = {
  * lands under the thumb, even in the top band the clearance sets aside, unless
  * the row's foot rule already holds the tap, and then the next row stays
  * where it was (D-332-1). A row that began in view keeps the sentence's top at the row's
- * when that holds the tap, and otherwise puts its middle there (D-340). A noted press needs none: its focus scrolls the
+ * when that holds the tap, and otherwise puts its middle on the tap point, its foot above the
+ * nav (#340). A noted press needs none: its focus scrolls the
  * sentence into view, and Chromium anchors the rest.
  *
  * WebKit anchors some of the time (a row's going held the page for a row
@@ -333,7 +334,13 @@ export function useLeftRow(): LeftRows {
         const reach = scroller === null ? window.innerHeight : scroller.clientHeight;
         const below = before.top - view >= reach;
         const toContent = scrolledBy(scroller) - drift;
-        const tap = scrolledOn || movedToField(before.focusAt) ? null : before.tap;
+        // A lowering kept for the keyboard moved the view under the thumb: the tap, measured
+        // against the old scroll, is now that much further up the content (#340).
+        const kept = before.typing ? Math.min(0, scrolled - before.scroll) : 0;
+        const tap =
+          scrolledOn || movedToField(before.focusAt) || before.tap === null
+            ? null
+            : before.tap + kept;
         const top = box.top + toContent;
         const bottom = box.bottom + toContent;
         // A click that reached the row's button was under no banner: the sentence may rise
@@ -346,7 +353,7 @@ export function useLeftRow(): LeftRows {
         // who scrolled or went to a field keeps their view (D-315-13, D-315-21).
         // In view: keep the sentence's top at the row's, which a line going in the same
         // commit would otherwise have moved (D-315-4); after a tap that top does not hold,
-        // the sentence's middle goes on the tap point, its foot clear of the nav (D-340).
+        // the sentence's middle goes on the tap point, its foot clear of the nav (#340).
         const shift = below
           ? 0
           : above

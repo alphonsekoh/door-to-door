@@ -1300,6 +1300,51 @@ describe("useLeftRow keeping the screen still", () => {
       expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: 100, behavior: "instant" });
     });
 
+    /* #340: the keyboard kept the browser's lowering, so the thumb's point moved up the content. */
+    it.each([
+      // In view: the page lowered 244; the tap, at 214 on the screen, is at 970 in the lowered
+      // view, in the sentence's upper edge (963..1005). Its middle, 984, goes 14 down to it;
+      // the stale tap, 1214, asked -230.
+      ["in view", [-37, 249], [207, 249], 14],
+      // Above the view at 1000, its foot at 1050: the foot rule asks -45, the stale tap -230;
+      // the tap now sits 14 above the middle, which wins.
+      ["above the view", [-300, 50], [207, 249], 14],
+    ] as const)(
+      "reads the tap in the view the member sees after a kept lowering: %s",
+      async (_arm, row, line, asked) => {
+        clearing("0px", "56px");
+        const scrollBy = boxes({ row: [...row], button: [200, 230], line: [...line] });
+        const held = setup({ slow: true });
+        scrolledTo(1000);
+        fireEvent.click(screen.getByRole("button", { name: "Done b" }), {
+          detail: 1,
+          clientY: 214,
+        });
+        const field = document.createElement("textarea");
+        const dialog = document.createElement("div");
+        dialog.tabIndex = -1;
+        document.body.append(field, dialog);
+        onTestFinished(() => {
+          field.remove();
+          dialog.remove();
+        });
+        field.focus();
+        dialog.focus();
+        await act(async () => {
+          held.answer();
+          await Promise.resolve();
+        });
+        dialog.blur();
+        scrolledTo(756);
+        boxes({ row: [...line], button: [200, 230], line: [...line] });
+        act(() => {
+          held.reread();
+        });
+        await screen.findByRole("status");
+        expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: asked, behavior: "instant" });
+      },
+    );
+
     it("forgets a field typed in during an earlier press when the next press begins", async () => {
       const scrollBy = boxes({ row: [100, 300], line: [100, 300] });
       const held = setup({ slow: true });
