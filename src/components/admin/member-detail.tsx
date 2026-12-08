@@ -1,5 +1,6 @@
 "use client";
 
+import { BusyLabel } from "@/components/ui/busy-label";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { EraseSheet } from "@/components/privacy/erase-sheet";
 import { LeftLine, withLeftLine } from "@/components/ui/left-line";
@@ -276,7 +277,11 @@ export function MemberDetail({ userId }: { userId: string }) {
                           aria-label={`${ending === signIn.id ? "Signing out" : "Sign out"} ${signIn.device}, last used ${formatDayTime(signIn.lastUsedAt)}`}
                           className="min-h-11 w-full btn-secondary rounded-lg px-3 text-body font-medium"
                         >
-                          {ending === signIn.id ? "Signing out…" : "Sign out"}
+                          <BusyLabel
+                            busy={ending === signIn.id}
+                            label="Sign out"
+                            busyLabel="Signing out…"
+                          />
                         </button>,
                         "mt-3",
                       )}
@@ -312,11 +317,11 @@ export function MemberDetail({ userId }: { userId: string }) {
               }}
               className="min-h-12 w-full btn-danger-outline rounded-xl text-body font-medium"
             >
-              {ending === EVERYWHERE
-                ? "Signing out…"
-                : self
-                  ? "Sign out other devices"
-                  : "Sign out everywhere"}
+              <BusyLabel
+                busy={ending === EVERYWHERE}
+                label={self ? "Sign out other devices" : "Sign out everywhere"}
+                busyLabel="Signing out…"
+              />
             </button>,
           )
         )}

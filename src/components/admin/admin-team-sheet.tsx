@@ -1,5 +1,6 @@
 "use client";
 
+import { BusyLabel } from "@/components/ui/busy-label";
 import { useRef, useState } from "react";
 import type { UserSummary } from "@/generated/types.gen";
 import { useFailureInView } from "@/lib/hooks/use-failure-in-view";
@@ -178,7 +179,11 @@ export function AdminTeamSheet({
           onClick={() => void submit()}
           className="min-h-14 w-full btn-primary rounded-xl text-title font-semibold"
         >
-          {busy ? "Saving…" : needsPeople ? CHOOSE[mode] : ACTION[mode]}
+          <BusyLabel
+            busy={busy}
+            label={needsPeople ? CHOOSE[mode] : ACTION[mode]}
+            busyLabel="Saving…"
+          />
         </button>
       </SheetActions>
     </Sheet>

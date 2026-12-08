@@ -1,5 +1,6 @@
 "use client";
 
+import { BusyLabel } from "@/components/ui/busy-label";
 import { useRef, useState } from "react";
 import type { Role, User } from "@/generated/types.gen";
 import { apiFetch } from "@/lib/api-client";
@@ -218,7 +219,7 @@ export function AddMemberForm({
           disabled={saving}
           className="min-h-12 flex-1 btn-primary rounded-xl text-body font-semibold"
         >
-          {saving ? "Adding…" : "Add to the team"}
+          <BusyLabel busy={saving} label="Add to the team" busyLabel="Adding…" />
         </button>
         <button
           type="button"

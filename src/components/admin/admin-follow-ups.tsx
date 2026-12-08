@@ -1,5 +1,6 @@
 "use client";
 
+import { BusyLabel } from "@/components/ui/busy-label";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -414,7 +415,7 @@ export function AdminFollowUps() {
                   }}
                   className="min-h-11 w-full btn-secondary rounded-xl text-body font-medium"
                 >
-                  {loadingMore ? "Loading…" : "Show more"}
+                  <BusyLabel busy={loadingMore} label="Show more" busyLabel="Loading…" />
                 </button>
               ) : null}
               <PageFailure note={state.note} control={moreButton} />

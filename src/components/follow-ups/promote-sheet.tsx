@@ -1,5 +1,6 @@
 "use client";
 
+import { BusyLabel } from "@/components/ui/busy-label";
 import { type RefObject, useRef, useState } from "react";
 import { AlsoAddRow, useAlsoAdd } from "@/components/follow-ups/also-add";
 import { Sheet, SheetActions } from "@/components/ui/sheet";
@@ -163,7 +164,7 @@ export function PromoteSheet({
             onClick={promote}
             className="min-h-14 w-full btn-primary rounded-xl text-title font-semibold"
           >
-            {busy ? "Saving…" : "Add to list"}
+            <BusyLabel busy={busy} label="Add to list" busyLabel="Saving…" />
           </button>
         ) : partial.refused === null ? (
           <button
@@ -174,7 +175,7 @@ export function PromoteSheet({
             }}
             className="min-h-14 w-full btn-primary rounded-xl text-title font-semibold break-words"
           >
-            {busy ? "Saving…" : `Add to ${partial.target.title}`}
+            <BusyLabel busy={busy} label={`Add to ${partial.target.title}`} busyLabel="Saving…" />
           </button>
         ) : (
           <button

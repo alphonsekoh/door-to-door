@@ -1,5 +1,6 @@
 "use client";
 
+import { BusyLabel } from "@/components/ui/busy-label";
 import { signIn, signOut } from "next-auth/react";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps } from "react";
@@ -188,7 +189,7 @@ export function SignInForm({ googleDomains = null }: { googleDomains?: readonly 
         >
           {/* Google's light button: its G on our surface, outlined (D-14-26). */}
           <span aria-hidden="true" className="size-5 shrink-0 google-mark" />
-          {leaving ? "Opening Google…" : "Sign in with Google"}
+          <BusyLabel busy={leaving} label="Sign in with Google" busyLabel="Opening Google…" />
         </button>
       )}
 
@@ -265,7 +266,7 @@ export function SignInForm({ googleDomains = null }: { googleDomains?: readonly 
                 googleDomains === null ? "btn-primary" : "btn-secondary"
               }`}
             >
-              {submitting ? "Signing in…" : "Sign in"}
+              <BusyLabel busy={submitting} label="Sign in" busyLabel="Signing in…" />
             </button>
           </form>
         </>

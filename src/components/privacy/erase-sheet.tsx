@@ -1,5 +1,6 @@
 "use client";
 
+import { BusyLabel } from "@/components/ui/busy-label";
 import { type RefObject, useId, useRef, useState } from "react";
 import { Sheet, SheetActions } from "@/components/ui/sheet";
 import type { ErasureRequest } from "@/generated/types.gen";
@@ -150,7 +151,7 @@ export function EraseSheet({
           onClick={() => void submit()}
           className={`${erasing ? "btn-danger" : "btn-primary"} min-h-14 w-full rounded-xl text-title font-semibold`}
         >
-          {busy ? "Working…" : erasing ? "Erase" : "Pass it on"}
+          <BusyLabel busy={busy} label={erasing ? "Erase" : "Pass it on"} busyLabel="Working…" />
         </button>
       </SheetActions>
     </Sheet>

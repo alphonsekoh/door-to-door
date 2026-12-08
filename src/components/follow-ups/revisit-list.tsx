@@ -1,5 +1,6 @@
 "use client";
 
+import { BusyLabel } from "@/components/ui/busy-label";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { OverdueBadge } from "@/components/follow-ups/follow-up-item";
@@ -317,15 +318,14 @@ function RevisitRow({
               onClick={() => void change(state !== "done")}
               className="min-h-11 btn-secondary rounded-lg px-4 text-body font-medium"
             >
-              {busy ? (
-                "Saving…"
-              ) : (
-                <>
-                  {state === "done" ? "Reopen" : "Mark done"}
-                  {/* Each row's button names its door to a screen reader. */}
-                  <span className="sr-only">, {household.unitNumber}</span>
-                </>
-              )}
+              <BusyLabel
+                busy={busy}
+                label={state === "done" ? "Reopen" : "Mark done"}
+                busyLabel="Saving…"
+              >
+                {/* Each row's button names its door to a screen reader. */}
+                <span className="sr-only">, {household.unitNumber}</span>
+              </BusyLabel>
             </button>
           ) : null}
           {waiting === null ? null : (

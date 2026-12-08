@@ -1,5 +1,6 @@
 "use client";
 
+import { BusyLabel } from "@/components/ui/busy-label";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { OutstandingFollowUps } from "@/components/follow-ups/outstanding-follow-ups";
@@ -196,7 +197,7 @@ function OwnOutings() {
               }}
               className="min-h-12 w-full btn-secondary rounded-xl text-body font-medium"
             >
-              {loadingMore ? "Loading…" : "Show earlier sessions"}
+              <BusyLabel busy={loadingMore} label="Show earlier sessions" busyLabel="Loading…" />
             </button>
           ) : null}
           <PageFailure note={state.note} control={moreButton} />

@@ -1,5 +1,6 @@
 "use client";
 
+import { BusyLabel } from "@/components/ui/busy-label";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { HouseholdPicker } from "@/components/sessions/household-picker";
@@ -523,9 +524,11 @@ function AddHouseholdsSheet({
           onClick={() => void add()}
           className="min-h-14 w-full btn-primary rounded-xl text-title font-semibold"
         >
-          {busy
-            ? "Adding…"
-            : `Add ${String(chosen.length)} ${chosen.length === 1 ? "household" : "households"}`}
+          <BusyLabel
+            busy={busy}
+            label={`Add ${String(chosen.length)} ${chosen.length === 1 ? "household" : "households"}`}
+            busyLabel="Adding…"
+          />
         </button>
       </SheetActions>
     </Sheet>
