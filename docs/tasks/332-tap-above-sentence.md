@@ -23,7 +23,7 @@ owner**.
   sentence's lower half; otherwise its middle goes on the old tap point
   (`aboveShift`: `Math.max(foot, middle)`), and its top is never above the floor (D-332-10).
   _Why:_ what lands under the thumb is the line, never another control (D-315-13, D-315-15),
-  and #328's device criterion. Refines D-300-17.
+  and #328's device criterion. Refines D-300-17. _(Refined by #340: the foot is lifted to the ceiling, D-340-7.)_
 - **D-332-2 · The old tap point is read from the click, in the capture phase (D-315-13).** A
   passive capture `click` listener on `document` in `useLeftRow` keeps the newest click.
   `notePress` takes the pressed button and the pointer's offset into it (`tapOf`), only for a
@@ -42,7 +42,7 @@ owner**.
   box for a target that has none.
 - **D-332-5 · The foot is kept when it already holds the tap in the lower half.** _Why:_ it
   moves nothing D-300-17 already got right, and `Math.max` keeps the rule continuous. The
-  foot rule can therefore win with the top above the floor; the comment says so.
+  foot rule can therefore win with the top above the floor; the comment says so. _(Refined by #340: a kept foot under the nav now moves, D-340-7.)_
 - **D-332-6 · Scope.** Changed: un-noted presses (iPhone, desktop Safari, the iPad panel), the
   above arm only. Unchanged: the in-view and below arms, #330's drift, cap and keyboard
   guard, HoldStill (D-315-3), noted presses, callers and `usePressFocus`.
@@ -72,7 +72,7 @@ owner**.
   none", which #300 to #330 device-checked on Pixel 5.
 - **D-332-14 · The in-view arm's same hazard is left alone (C4).** _Why:_ the issue asks to keep
   that arm; a tall row whose button sits lower than the sentence is tall can still put the next
-  row under the tap (#328's 16px page sequence, #330 Known limit 4).
+  row under the tap (#328's 16px page sequence, #330 Known limit 4). _(Answered by #340, D-340-1.)_
 
 ## How existing decisions are handled
 

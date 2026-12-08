@@ -113,7 +113,7 @@ body`; dropping `scroller === null &&`; `toContent = view`; dropping the cap; dr
 4. **Session households sequence, pre-existing.** The sentence now sits exactly at the row's
    top, so the next block's household link sits under the old Remove button's spot (a 66px
    sentence against a 176px row, D-315-4). The last tap in the check was on the dialog's
-   confirm, not on that spot.
+   confirm, not on that spot. _(Answered by #340, D-340-1.)_
 5. **A -19px foot-to-foot residual on the 32px timeline**, on both builds; probably a
    measuring artefact.
 6. **Not checked:** iOS's on-screen keyboard in a sheet with a reason field, a real iPhone,
