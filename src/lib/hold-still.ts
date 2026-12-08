@@ -160,7 +160,9 @@ export function tapOf(
  * The sentence's foot goes to the row's old foot, unless that leaves the old tap point above
  * the sentence's middle: then its middle goes on the tap point, or its top on `floor` when
  * that puts the middle lower. The foot still wins when it asks for the larger scroll, and the
- * top may then sit above `floor`.
+ * top may then sit above `floor`. After a tap its foot also goes no lower than `ceiling` (which
+ * binds only where both landings would leave it lower), unless that lifts its top above `floor`
+ * (#340).
  */
 export function aboveShift({
   top,
@@ -168,6 +170,7 @@ export function aboveShift({
   rowBottom,
   tap,
   floor,
+  ceiling,
 }: {
   /* The sentence as drawn. */
   top: number;
@@ -178,9 +181,52 @@ export function aboveShift({
   tap: number | null;
   /* The view's top plus what the banner covers, or 12px above the tap point if that is higher. */
   floor: number;
+  /* The lowest the sentence's foot may go: above the nav, or a panel body's foot. */
+  ceiling: number;
 }): number {
   const foot = bottom - rowBottom;
   if (tap === null) return foot;
+  const clear = Math.min(bottom - ceiling, top - floor);
   const half = (bottom - top) / 2;
-  return Math.max(foot, top + half - Math.max(tap, floor + half));
+  return Math.max(foot, top + half - Math.max(tap, floor + half), clear);
+}
+
+/*
+ * At least 12px of sentence either side of the tap, so a fingertip does not reach the control
+ * above; it also keeps the top clear of a pinned sync row, which ends 12px above the clearance.
+ */
+export const TAP_MARGIN = 12;
+
+/*
+ * How far to scroll for a sentence that took the place of a row that began in view
+ * (D-300-17's in-view arm, D-315-4, after a tap, #340). All in the scroller's content
+ * coordinates. Top to top when that holds the tap with TAP_MARGIN either side, or when there
+ * is no tap to keep; otherwise the sentence's middle goes on the tap, its foot no lower than
+ * `ceiling` and its top no higher than `floor`, which wins when both cannot hold.
+ */
+export function inViewShift({
+  top,
+  bottom,
+  rowTop,
+  tap,
+  floor,
+  ceiling,
+}: {
+  /* The sentence as drawn. */
+  top: number;
+  bottom: number;
+  /* The row's top as it left. */
+  rowTop: number;
+  /* The old tap point, or null when there is none to keep. */
+  tap: number | null;
+  /* As `aboveShift`'s. */
+  floor: number;
+  /* The lowest the sentence's foot may go: above the nav, or a panel body's foot. */
+  ceiling: number;
+}): number {
+  const kept = top - rowTop;
+  if (tap === null) return kept;
+  const height = bottom - top;
+  if (tap >= rowTop + TAP_MARGIN && tap <= rowTop + height - TAP_MARGIN) return kept;
+  return top - Math.max(floor, Math.min(tap - height / 2, ceiling - height));
 }
