@@ -158,7 +158,9 @@ export function tapOf(
  * How far to scroll for a sentence that took the place of a row that began above the view
  * (D-300-17's "above" arm, after a tap, D-332-1). All in the scroller's content coordinates.
  * The sentence's foot goes to the row's old foot, unless that leaves the old tap point above
- * the sentence's middle: then its middle goes on the tap point, its top never above `floor`.
+ * the sentence's middle: then its middle goes on the tap point, or its top on `floor` when
+ * that puts the middle lower. The foot still wins when it asks for the larger scroll, and the
+ * top may then sit above `floor`.
  */
 export function aboveShift({
   top,
@@ -174,7 +176,7 @@ export function aboveShift({
   rowBottom: number;
   /* The old tap point, or null when there is none to keep. */
   tap: number | null;
-  /* The view's top plus what the banner covers. */
+  /* The view's top plus what the banner covers, or 12px above the tap point if that is higher. */
   floor: number;
 }): number {
   const foot = bottom - rowBottom;

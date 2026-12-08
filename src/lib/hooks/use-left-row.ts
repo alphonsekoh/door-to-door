@@ -20,6 +20,7 @@ import { EDITABLE, fieldFocused, movedToField } from "@/lib/still-at";
 export type Placed = { at: number; left: LeftRow };
 
 export type LeftRows = {
+  /* Must run synchronously inside the press's click, or the tap is dropped and the foot rule applies. */
   notePress: () => void;
   giveBack: ReturnType<typeof usePressFocus>["giveBack"];
   /* The sentence itself: a sheet's `returnFocus`, to name it as where focus goes on close. */
@@ -66,13 +67,18 @@ export type LeftRows = {
   said: (list: string, id: string) => string | null;
   /*
    * Called as sentence number `n` is drawn, with the element that holds it:
-   * focus goes to it from the page, and a tap that noted nothing is given the
-   * scroll the row's going took. Once per `n`, whatever remounts it.
+   * focus goes to it from the page, and a press that noted nothing is given
+   * the screen back: the scroll the row's going took, or after a tap the
+   * sentence under the thumb. Once per `n`, whatever remounts it.
    */
   arrived: (n: number, held: HTMLElement | null) => void;
 };
 
 /* Where the row sat in its scroller, which stays put as the member scrolls. */
+/* At least 12px of sentence above the tap, so a fingertip does not reach the control above;
+   it also keeps the top clear of a pinned sync row, which ends 12px above the clearance. */
+const TAP_MARGIN = 12;
+
 type Measured = {
   /* Both in the scroller's own coordinates: a scroll since changes nothing here. */
   top: number;
@@ -96,10 +102,11 @@ type Measured = {
  *
  * A press that noted no button (an iPhone tap focuses nothing) is given the
  * screen back instead (D-300-17): a row that began above the top of the page
- * leaves the next row where it was, the sentence in the tapped row's place.
- * After a tap the sentence lands under the thumb, or at the row's
- * foot when that already holds the tap (D-332-1). A noted press needs none: its focus
- * scrolls the sentence into view, and Chromium anchors the rest.
+ * puts the sentence in the tapped row's place. After a tap the sentence
+ * lands under the thumb, even in the top band the clearance sets aside, unless
+ * the row's foot rule already holds the tap, and then the next row stays
+ * where it was (D-332-1). A noted press needs none: its focus scrolls the
+ * sentence into view, and Chromium anchors the rest.
  *
  * WebKit anchors some of the time (a row's going held the page for a row
  * among a household's notes and not for the last), so anchoring is off for
@@ -334,7 +341,10 @@ export function useLeftRow(): LeftRows {
                 bottom: box.bottom + toContent,
                 rowBottom: before.bottom,
                 tap,
-                floor: view + clearance,
+                // A click that reached the row's button was under no banner: the sentence may rise
+                // to it, with TAP_MARGIN of sentence above the tap.
+                floor:
+                  tap === null ? view + clearance : Math.min(view + clearance, tap - TAP_MARGIN),
               })
             : box.top + toContent - before.top;
         // Never past the end: WebKit has honoured a scroll past a page that just got shorter,

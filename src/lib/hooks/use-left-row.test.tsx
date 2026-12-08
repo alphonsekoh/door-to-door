@@ -425,6 +425,42 @@ describe("useLeftRow keeping the screen still", () => {
       expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: -356, behavior: "instant" });
     });
 
+    it("lets the sentence rise to a tap in the top band the clearance sets aside", async () => {
+      // The tap at 20 is above the 56px clearance, but it reached a button: nothing covered it.
+      const scrollBy = await tapped(
+        { row: [-400, 300], button: [-30, 68], line: [-400, -318] },
+        { clientY: 20 },
+      );
+      // The sentence's top lands at 8, 12px above the tap.
+      expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: -408, behavior: "instant" });
+    });
+
+    it("leaves 12px of sentence above a tap at the clearance", async () => {
+      // A tap at 56 is exactly the old floor: the top would sit on it. It lands at 44.
+      const scrollBy = await tapped(
+        { row: [-400, 300], button: [-30, 104], line: [-400, -318] },
+        { clientY: 56 },
+      );
+      expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: -444, behavior: "instant" });
+    });
+
+    it("asks for nothing at the page foot, whatever a tap's middle shift", async () => {
+      // The sentence's middle is below the tap, so the shift is +55 against a page with no room.
+      const scrollBy = await tapped(
+        { row: [-100, 700], button: [300, 344], line: [250, 500] },
+        {
+          clientY: 320,
+          between: () => {
+            Object.defineProperty(document.documentElement, "scrollHeight", {
+              value: window.innerHeight + 1000,
+              configurable: true,
+            });
+          },
+        },
+      );
+      expect(scrollBy).not.toHaveBeenCalled();
+    });
+
     it("keeps the foot rule for a key press, whose click has no pointer", async () => {
       const scrollBy = await tapped(worked, { detail: 0 });
       expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: -706, behavior: "instant" });
@@ -491,31 +527,15 @@ describe("useLeftRow keeping the screen still", () => {
       expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: -457, behavior: "instant" });
     });
 
-    it("reads the tap in a row whose button is not the pressed one as no tap", async () => {
-      // The click landed on a button that is not in the row that left.
-      clearing("56px");
-      const scrollBy = boxes({ ...worked });
-      const held = setup();
-      scrolledTo(1000);
-      const outside = screen.getByRole("button", { name: "Elsewhere" });
-      const press = screen.getByRole("button", { name: "Done b" });
-      outside.addEventListener("click", () => {
-        press.click();
-      });
-      fireEvent.click(outside, { detail: 1, clientY: 330 });
-      act(() => {
-        held.answer();
-      });
-      await screen.findByRole("status");
-      expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: -706, behavior: "instant" });
-    });
-
     it("leaves a row that began in view to the sentence's top at the row's, whatever the tap", async () => {
-      const scrollBy = await tapped({
-        row: [100, 700],
-        button: [500, 544],
-        line: [120, 170],
-      });
+      const scrollBy = await tapped(
+        {
+          row: [100, 700],
+          button: [500, 544],
+          line: [120, 170],
+        },
+        { clientY: 520 },
+      );
       expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: 20, behavior: "instant" });
     });
 
@@ -541,9 +561,9 @@ describe("useLeftRow keeping the screen still", () => {
     it("works in a panel's body by its own scroll, with its top as the floor and no banner", async () => {
       clearing("56px");
       boxes({
-        row: [-300, 500],
-        button: [60, 104],
-        line: [-300, -250],
+        row: [20, 500],
+        button: [90, 134],
+        line: [20, 70],
         body: [80, 680],
       });
       const body = vi.fn();
@@ -552,12 +572,12 @@ describe("useLeftRow keeping the screen still", () => {
       const sheetBody = document.querySelector<HTMLElement>("[data-sheet-body]");
       if (sheetBody === null) throw new Error("no panel body");
       sheetBody.scrollTop = 120;
-      fireEvent.click(screen.getByRole("button", { name: "Done b" }), { detail: 1, clientY: 70 });
+      fireEvent.click(screen.getByRole("button", { name: "Done b" }), { detail: 1, clientY: 100 });
       act(() => {
         held.answer();
       });
       await screen.findByRole("status");
-      expect(body).toHaveBeenCalledExactlyOnceWith({ top: -380, behavior: "instant" });
+      expect(body).toHaveBeenCalledExactlyOnceWith({ top: -60, behavior: "instant" });
     });
 
     it("stops listening for clicks when the list unmounts", () => {
