@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { LeftLine, withLeftLine } from "@/components/ui/left-line";
+import { heldForRow } from "@/lib/anchoring";
 import { useLeftRow } from "@/lib/hooks/use-left-row";
 import { leftRowAttr } from "@/lib/lists/left-row";
 import { focusDropped, pressByKey } from "../../../test/focus-dropped";
@@ -368,6 +369,7 @@ describe("useLeftRow keeping the screen still", () => {
       props = {},
       between,
       bottom,
+      focused = false,
     }: {
       clientY?: number;
       detail?: number;
@@ -375,13 +377,18 @@ describe("useLeftRow keeping the screen still", () => {
       between?: () => void;
       /* The sentence's `scroll-margin-bottom`: the nav and what sits over the bottom. */
       bottom?: string;
+      /* The button had focus at the click, as a Chromium tap leaves it (#339). */
+      focused?: boolean;
     } = {},
   ) {
     clearing("56px", bottom);
     const scrollBy = boxes(geometry);
     const held = setup(props);
     scrolledTo(1000);
-    fireEvent.click(screen.getByRole("button", { name: "Done b" }), { detail, clientY });
+    const done = screen.getByRole("button", { name: "Done b" });
+    if (focused) done.focus();
+    fireEvent.click(done, { detail, clientY });
+    if (focused) await focusDropped();
     between?.();
     act(() => {
       held.answer();
@@ -714,6 +721,80 @@ describe("useLeftRow keeping the screen still", () => {
     });
   });
 
+  describe("a tap that focused its button, as Chromium's does, is kept still too (#339)", () => {
+    const worked = {
+      row: [-168, 620] as [number, number],
+      button: [281, 379] as [number, number],
+      line: [-168, -86] as [number, number],
+    };
+    const issue = {
+      row: [184, 360] as [number, number],
+      button: [308, 352] as [number, number],
+      line: [184, 250] as [number, number],
+    };
+
+    it.each([
+      ["began above the view", worked, {}, -457],
+      ["began in view", issue, {}, -113],
+      [
+        "began in view, its top holding the tap",
+        { ...issue, button: [190, 234] as [number, number] },
+        { clientY: 220 },
+        null,
+      ],
+      [
+        "began below the view",
+        {
+          row: [800, 1000] as [number, number],
+          button: [900, 944] as [number, number],
+          line: [750, 800] as [number, number],
+        },
+        { clientY: 920 },
+        null,
+      ],
+    ])(
+      "scrolls as an unfocused tap does, and the sentence has focus: a row that %s",
+      async (_what, geometry, options, top) => {
+        const scrollBy = await tapped(geometry, { ...options, focused: true });
+        if (top === null) expect(scrollBy).not.toHaveBeenCalled();
+        else expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top, behavior: "instant" });
+        expect(screen.getByRole("status")).toHaveFocus();
+      },
+    );
+
+    it("scrolls once, then lets focus's nearest scroll find the sentence already in place", async () => {
+      const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView");
+      const scrollBy = await tapped(worked, { focused: true });
+      expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: -457, behavior: "instant" });
+      expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ block: "nearest" });
+    });
+
+    it("keeps the foot rule, with no pull to the sentence, when the member scrolled during the wait", async () => {
+      const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView");
+      const scrollBy = await tapped(worked, {
+        focused: true,
+        between: () => {
+          fireEvent.wheel(document.body);
+        },
+      });
+      expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: -706, behavior: "instant" });
+      expect(scrollIntoView).not.toHaveBeenCalled();
+      expect(screen.getByRole("status")).toHaveFocus();
+    });
+
+    it("leaves a tap on a control outside the row to the browser, as a key press is", async () => {
+      const scrollBy = await tapped(worked, {
+        focused: true,
+        between: () => {
+          const outside = screen.getByRole("button", { name: "Outside" });
+          outside.focus();
+          fireEvent.click(outside, { detail: 1, clientY: 10 });
+        },
+      });
+      expect(scrollBy).not.toHaveBeenCalled();
+    });
+  });
+
   it("scrolls nothing for a list that was read again: the row's old place means nothing in the new rows", async () => {
     const scrollBy = boxes({ row: [-300, -100], line: [-300, -250] });
     const held = setup({ replaced: true });
@@ -726,7 +807,7 @@ describe("useLeftRow keeping the screen still", () => {
     expect(document.documentElement.style.getPropertyValue("overflow-anchor")).toBe("");
   });
 
-  it("scrolls nothing after a press that noted a button, whose focus scrolls the sentence", async () => {
+  it("scrolls nothing after a key press that noted a button, whose focus scrolls the sentence", async () => {
     const scrollBy = boxes({ row: [-300, -100], line: [-300, -250] });
     const user = userEvent.setup();
     const held = setup();
@@ -1030,24 +1111,34 @@ describe("useLeftRow keeping the screen still", () => {
       },
     );
 
-    it("still scrolls to a sentence a later read brings when a keyed press kept its button", async () => {
-      boxes({ row: [-300, -100], line: [-300, -250] });
-      const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView");
-      const user = userEvent.setup();
-      const held = setup({ slow: true, fails: true });
-      await pressByKey(user, screen.getByRole("button", { name: "Done b" }));
-      await act(async () => {
-        held.answer();
-        await Promise.resolve();
-      });
-      await act(async () => {
-        held.reread();
-        await Promise.resolve();
-      });
-      fireEvent.click(screen.getByRole("button", { name: "Drop b" }));
-      await screen.findByRole("status");
-      expect(scrollIntoView).toHaveBeenCalled();
-    });
+    it.each([
+      ["a keyed press", false],
+      ["a tap that focused its button", true],
+    ])(
+      "still scrolls to a sentence a later read brings when %s kept its button",
+      async (_what, tap) => {
+        boxes({ row: [-300, -100], line: [-300, -250] });
+        const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView");
+        const user = userEvent.setup();
+        const held = setup({ slow: true, fails: true });
+        const done = screen.getByRole("button", { name: "Done b" });
+        if (tap) {
+          done.focus();
+          fireEvent.click(done, { detail: 1, clientY: 330 });
+        } else await pressByKey(user, done);
+        await act(async () => {
+          held.answer();
+          await Promise.resolve();
+        });
+        await act(async () => {
+          held.reread();
+          await Promise.resolve();
+        });
+        fireEvent.click(screen.getByRole("button", { name: "Drop b" }));
+        await screen.findByRole("status");
+        expect(scrollIntoView).toHaveBeenCalled();
+      },
+    );
 
     it("keeps listening through the clear a press site makes right after the press", async () => {
       boxes({ row: [-300, -100], line: [-300, -250] });
@@ -1435,7 +1526,7 @@ describe("useLeftRow keeping the screen still", () => {
       expect(anchoring()).toBe("");
     });
 
-    it("is left on for a press that noted a button: its focus scrolls, and Chromium anchors", async () => {
+    it("is left on for a key press that noted a button: its focus scrolls, and Chromium anchors", async () => {
       boxes({ row: [-300, -100], line: [-300, -250] });
       const user = userEvent.setup();
       const held = setup({ slow: true });
@@ -1444,6 +1535,26 @@ describe("useLeftRow keeping the screen still", () => {
         held.answer();
         await Promise.resolve();
       });
+      expect(anchoring()).toBe("");
+    });
+
+    it("is off while the re-read is out after a tap that focused its button, and heldForRow says so", async () => {
+      boxes({ row: [-300, -100], line: [-300, -250] });
+      const held = setup({ slow: true });
+      const done = screen.getByRole("button", { name: "Done b" });
+      done.focus();
+      fireEvent.click(done, { detail: 1, clientY: 330 });
+      await focusDropped();
+      await act(async () => {
+        held.answer();
+        await Promise.resolve();
+      });
+      expect(anchoring()).toBe("none");
+      expect(heldForRow(document.documentElement)).toBe(true);
+      act(() => {
+        held.reread();
+      });
+      await screen.findByRole("status");
       expect(anchoring()).toBe("");
     });
 
