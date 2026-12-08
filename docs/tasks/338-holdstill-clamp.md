@@ -91,7 +91,7 @@ taken as defaults by the orchestrator and are **open to the owner**.
 ## Evidence
 
 - Gates: 367 files, 7237 tests under coverage, `src/lib/**` at 100%; lint, typecheck and format
-  clean. Linux E2E: _pending_ (run in progress; fill in).
+  clean. Linux container E2E on 1a00482 (dev 2ef3719): 251 passed, 42 skipped, 0 failed.
 - Bite proofs: the plan's 10 groups, plus `toBase` dropped, the old `Math.min(target, end)`, and
   `stop()` back in `failed()` (fails 3 tests).
 - Review passed: S1 (kept control in the commit frame) and N1 to N6 done. The #339 interplay is
