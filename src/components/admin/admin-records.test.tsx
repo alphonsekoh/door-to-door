@@ -2304,3 +2304,226 @@ describe("an amendment among polls (#304)", () => {
     }
   });
 });
+
+/* A poll that reorders the rows holds what the member is looking at (#331). The
+   rows are 100 tall from `listTop`, read from the DOM, so what a commit moves
+   shows in the next measure, and `scrollBy` takes the page with it. */
+describe("a poll that reorders the records (#331)", () => {
+  const GONE = "Amended. It no longer matches these filters.";
+  const units = (ids: string[]) => ids.map((unit) => entry(`#05-${unit}`));
+  const doors = () =>
+    screen
+      .getAllByRole("button", { name: /^Amend the record at/ })
+      .map((button) => /#\d\d-\d+/.exec(button.getAttribute("aria-label") ?? "")?.[0]);
+
+  function model(listTop: number) {
+    const state = { scrolled: 0 };
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: Element,
+    ) {
+      const child = this.closest("tbody > *");
+      const tbody = this.closest("tbody");
+      if (tbody === null) return { top: 0, bottom: 0, height: 0 } as DOMRect;
+      const index = child === null ? 0 : Array.from(tbody.children).indexOf(child);
+      const top = listTop + index * 100 - state.scrolled;
+      return { top, bottom: top + 100, height: 100 } as DOMRect;
+    });
+    const scroll = vi.spyOn(window, "scrollBy").mockImplementation((options?: unknown) => {
+      if (typeof options === "object" && options !== null && "top" in options) {
+        if (typeof options.top === "number") state.scrolled += options.top;
+      }
+    });
+    return { state, scroll };
+  }
+
+  async function poll() {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+  }
+
+  function serveOrder(ids: string[], answer: object = {}) {
+    const entries = units(ids);
+    apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
+      if (path.startsWith("/sessions/active")) return Promise.resolve(activeSession);
+      if (path === "/sessions/s1/teams") return Promise.resolve(teamList);
+      if (path.startsWith("/users")) return Promise.resolve(userPage);
+      if (init?.method === "PATCH") {
+        const found = entries.find((candidate) => candidate.visit.id === path.split("/")[2]);
+        return Promise.resolve({ ...found?.visit, ...answer });
+      }
+      return Promise.resolve(page(entries));
+    });
+  }
+
+  async function shown() {
+    render(<AdminRecords />);
+    await screen.findAllByRole("button", { name: /^Amend the record at/ });
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    document.documentElement.style.removeProperty("overflow-anchor");
+  });
+
+  it("keeps the sentence's focus and place when a record from below it comes to the top", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      openAt("/admin/records?interestLevel=low");
+      serveOrder(["1", "2", "3", "4"], { interestLevel: "high" });
+      await shown();
+      await pressByKey(user, screen.getByRole("button", amendRow("#05-2")));
+      await user.click(screen.getByRole("radio", { name: "High" }));
+      await user.click(screen.getByRole("button", { name: "Save changes" }));
+      const line = await screen.findByText(GONE);
+      await waitFor(() => {
+        expect(line).toHaveFocus();
+      });
+
+      const { state, scroll } = model(-150);
+      const top = line.getBoundingClientRect().top;
+      serveOrder(["4", "1", "3"]);
+      await poll();
+
+      expect(doors()).toEqual(["#05-4", "#05-1", "#05-3"]);
+      expect(line.closest("tr")?.previousElementSibling).toHaveTextContent("#05-1");
+      expect(line.closest("tr")?.nextElementSibling).toHaveTextContent("#05-3");
+      expect(scroll).toHaveBeenCalledExactlyOnceWith({ top: 100, behavior: "instant" });
+      expect(state.scrolled).toBe(100);
+      expect(line.getBoundingClientRect().top).toBe(top);
+      expect(line).toHaveFocus();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("holds the topmost record in view when no sentence is drawn", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      serveOrder(["1", "2", "3", "4"]);
+      await shown();
+      const { scroll } = model(-150);
+      serveOrder(["4", "1", "2", "3"]);
+      await poll();
+
+      expect(doors()).toEqual(["#05-4", "#05-1", "#05-2", "#05-3"]);
+      // The second record is the first in view; it moved down a row.
+      expect(scroll).toHaveBeenCalledExactlyOnceWith({ top: 100, behavior: "instant" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("leaves a poll that only adds a record to the browser", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      serveOrder(["1", "2", "3"]);
+      await shown();
+      const { scroll } = model(-150);
+      serveOrder(["4", "1", "2", "3"]);
+      await poll();
+      expect(doors()).toEqual(["#05-4", "#05-1", "#05-2", "#05-3"]);
+      expect(scroll).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("leaves the admin's own sort change alone, even after a poll's answer", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      serveOrder(["3", "1", "2"]);
+      await shown();
+      await poll();
+      const { scroll } = model(-150);
+      await user.click(
+        within(screen.getByRole("columnheader", { name: /Door/ })).getByRole("button"),
+      );
+      expect(doors()).toEqual(["#05-1", "#05-2", "#05-3"]);
+      expect(scroll).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("leaves a pick's answer alone, though a poll answered before it", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      serveOrder(["1", "2", "3", "4"]);
+      await shown();
+      await poll();
+      const { scroll } = model(-150);
+      serveOrder(["4", "1", "2", "3"]);
+      await user.selectOptions(screen.getByLabelText("Filter by block"), "b1");
+      await waitFor(() => {
+        expect(doors()).toEqual(["#05-4", "#05-1", "#05-2", "#05-3"]);
+      });
+      expect(scroll).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("holds nothing for the admin's own amendment, though a poll answered before it", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      openAt("/admin/records?sort=interest");
+      const levels = (): HistoryEntry[] => [
+        entry("#05-1", { interestLevel: "high" }),
+        entry("#05-2", { interestLevel: "medium" }),
+        entry("#05-3", { interestLevel: "medium" }),
+        entry("#05-4", { interestLevel: "medium" }),
+      ];
+      const serve = () =>
+        apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
+          if (path.startsWith("/sessions/active")) return Promise.resolve(activeSession);
+          if (path === "/sessions/s1/teams") return Promise.resolve(teamList);
+          if (path.startsWith("/users")) return Promise.resolve(userPage);
+          if (init?.method === "PATCH") {
+            const found = levels().find((candidate) => candidate.visit.id === path.split("/")[2]);
+            return Promise.resolve({ ...found?.visit, interestLevel: "low" });
+          }
+          return Promise.resolve(page(levels()));
+        });
+      serve();
+      await shown();
+      // A poll answers with the same order: a new answer, nothing reordered.
+      await poll();
+      const { scroll } = model(-150);
+
+      await pressByKey(user, screen.getByRole("button", amendRow("#05-1")));
+      await user.click(screen.getByRole("radio", { name: "Low" }));
+      await user.click(screen.getByRole("button", { name: "Save changes" }));
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).toBeNull();
+      });
+
+      // The amended record went from the top of the sort to the bottom, under the same filters.
+      expect(doors()).toEqual(["#05-2", "#05-3", "#05-4", "#05-1"]);
+      expect(scroll).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("says nothing and moves nothing when a poll fails", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      serveOrder(["1", "2", "3", "4"]);
+      await shown();
+      const { scroll } = model(-150);
+      apiFetch.mockRejectedValue(new TypeError("Failed to fetch"));
+      await poll();
+      expect(doors()).toEqual(["#05-1", "#05-2", "#05-3", "#05-4"]);
+      expect(scroll).not.toHaveBeenCalled();
+      expect(screen.queryByRole("status")).toBeNull();
+      expect(screen.queryByRole("alert")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

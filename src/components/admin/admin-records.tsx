@@ -6,6 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { AmendVisitSheet } from "@/components/visits/amend-visit-sheet";
 import { UndoMarkedButton } from "@/components/follow-ups/undo-marked-button";
 import { HouseholdHistorySheet } from "@/components/households/household-history-sheet";
+import { HoldReorder } from "@/components/ui/hold-reorder";
 import { EmptyUnderLine, LeftLine, withLeftLine } from "@/components/ui/left-line";
 import { ListNote, PanelNote } from "@/components/ui/list-note";
 import { InterestChip } from "@/components/ui/interest-chip";
@@ -123,6 +124,8 @@ export function AdminRecords() {
 
   /* Null data is a session that is not running: an ordinary state, not a failure. */
   const [state, setState] = useState<Held<Records | null>>({ status: "loading" });
+  /* The answer a poll drew: a reorder it brings is unasked, so it is held (#331). */
+  const [polled, setPolled] = useState<Records | null>(null);
   const [members, setMembers] = useState<User[]>([]);
   /* With where the row was among those drawn, for the sentence that replaces it. */
   const [amending, setAmending] = useState<{ entry: HistoryEntry; at: number } | null>(null);
@@ -200,13 +203,9 @@ export function AdminRecords() {
           if (row === null) giveBackRow();
           else leaveRow({ ...row, replaced: true }, sent.words);
         }
-        setState((previous) =>
-          answered(
-            previous,
-            { session, teams, entries: page.data, total: page.pagination.total },
-            read,
-          ),
-        );
+        const data = { session, teams, entries: page.data, total: page.pagination.total };
+        setState((previous) => answered(previous, data, read));
+        setPolled(read === "poll" ? data : null);
       } catch (error) {
         if (mine !== generation.current) return;
         listRead.current = null;
@@ -412,10 +411,8 @@ export function AdminRecords() {
     filters.sort,
   );
   const blocks = session.blocks.map((entry) => entry.block);
-  const gone = leftRows.placed(
-    "records",
-    visible.map((entry) => entry.visit.id),
-  );
+  const visibleIds = visible.map((entry) => entry.visit.id);
+  const gone = leftRows.placed("records", visibleIds);
   const leftLine = (left: LeftRow) => <LeftLine rows={leftRows} left={left} as="tr" colSpan={6} />;
   const markedText = marked === null ? null : markedDoneLine(0, marked.ids, marked.undo);
   const undoIds = markedText?.undo ?? null;
@@ -673,26 +670,34 @@ export function AdminRecords() {
                 {/* One body whatever the first row is: a key that moved with it
                 would remount the table and drop focus. */}
                 <tbody role="rowgroup" className="block list-table:table-row-group">
-                  {withLeftLine(
-                    visible,
-                    gone,
-                    (entry) => entry.visit.id,
-                    (entry, index) => (
-                      <RecordRow
-                        entry={entry}
-                        onAmend={() => {
-                          leftRows.notePress();
-                          leftRows.clear();
-                          dropOtherResent(entry.visit.id);
-                          setAmending({ entry, at: index });
-                        }}
-                        onHistory={() => {
-                          setViewing(entry);
-                        }}
-                      />
-                    ),
-                    leftLine,
-                  )}
+                  <HoldReorder
+                    list="records"
+                    ids={visibleIds}
+                    at={gone?.at ?? null}
+                    watch={state.data}
+                    still={polled !== null && state.data === polled}
+                  >
+                    {withLeftLine(
+                      visible,
+                      gone,
+                      (entry) => entry.visit.id,
+                      (entry, index) => (
+                        <RecordRow
+                          entry={entry}
+                          onAmend={() => {
+                            leftRows.notePress();
+                            leftRows.clear();
+                            dropOtherResent(entry.visit.id);
+                            setAmending({ entry, at: index });
+                          }}
+                          onHistory={() => {
+                            setViewing(entry);
+                          }}
+                        />
+                      ),
+                      leftLine,
+                    )}
+                  </HoldReorder>
                 </tbody>
               </table>
             </div>
