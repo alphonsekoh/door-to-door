@@ -1,6 +1,15 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { LINE_HEIGHT, linesPushDown } from "../../../test/lines-push-down";
-import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  type MockInstance,
+  onTestFinished,
+  vi,
+} from "vitest";
 import { AdminFollowUps, parseFollowUpTab } from "@/components/admin/admin-follow-ups";
 import type { FollowUp, FollowUpList } from "@/generated/types.gen";
 import type * as ApiClientModule from "@/lib/api-client";
@@ -777,6 +786,51 @@ describe("a note that leaves its tab (#300)", () => {
 
         await screen.findByText("Marked done.");
         expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: -150, behavior: "instant" });
+      });
+
+      it("puts the sentence's middle on the tap when the note began above the view and its button is far from the foot (#332)", async () => {
+        const two = [listed("1", "ha"), listed("2", "ha"), listed("3", "hc")];
+        const change = serveChange({ list: two }, { list: without(two, "2") });
+        // The page at 1000; a note 788 tall begun above the view, its Mark done tapped at 330.
+        Object.defineProperty(window, "scrollY", {
+          value: 1000,
+          configurable: true,
+          writable: true,
+        });
+        onTestFinished(() => {
+          Object.defineProperty(window, "scrollY", {
+            value: 0,
+            configurable: true,
+            writable: true,
+          });
+        });
+        const scrollBy = vi.spyOn(window, "scrollBy").mockImplementation(() => undefined);
+        const real = window.getComputedStyle.bind(window);
+        vi.spyOn(window, "getComputedStyle").mockImplementation((element, pseudo) =>
+          element.getAttribute("role") === "status"
+            ? ({ scrollMarginTop: "56px" } as CSSStyleDeclaration)
+            : real(element, pseudo),
+        );
+        render(<AdminFollowUps />);
+        const mark = at(await screen.findAllByRole("button", { name: "Mark done" }), 1);
+        vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+          this: Element,
+        ) {
+          const [top, bottom] =
+            this === mark
+              ? [281, 379]
+              : this.getAttribute("data-left-row") === "list:ha:2"
+                ? [-168, 620]
+                : this.textContent.startsWith("Marked done.")
+                  ? [-168, -86]
+                  : [100, 200];
+          return { top, bottom, height: bottom - top } as DOMRect;
+        });
+        fireEvent.click(mark, { detail: 1, clientY: 330 });
+        change.release();
+
+        await screen.findByText("Marked done.");
+        expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: -457, behavior: "instant" });
       });
     });
 
