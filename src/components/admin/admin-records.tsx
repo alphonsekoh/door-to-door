@@ -136,6 +136,11 @@ export function AdminRecords() {
   const searchRef = useRef<HTMLInputElement>(null);
   const returnTo = useRef<HTMLElement | null>(null);
   const [marked, setMarked] = useState<Marked | null>(null);
+  /* The line "Newest first" leaves in its place, until the admin's next filter, search or sort. */
+  const [said, setSaid] = useState<{ search: string; q: string } | null>(null);
+  if (said !== null && (said.search !== search || said.q !== q)) setSaid(null);
+  const sortFocus = usePressFocus();
+  const sortWords = useRef<HTMLSpanElement>(null);
   const online = useOnline();
   /* The record whose Undo is on its way, as on the member's Saved line. */
   const undoing = useRef<string | null>(null);
@@ -276,7 +281,17 @@ export function AdminRecords() {
   /* Written to the URL too, so the view can be sent to someone else and
      survives a reload. The search term is not: it names people. */
   function sortBy(key: RecordSortKey): void {
-    setFilter("sort", nextSort(filters.sort, key, FIRST_RECORD_DIRECTION[key]));
+    chooseSort(nextSort(filters.sort, key, FIRST_RECORD_DIRECTION[key]));
+  }
+
+  /* The sentence and a pending re-send go in the sort's own commit: one leaving
+     a tick later would pull the first row up under the head (#342). */
+  function chooseSort(sort: RecordFilters["sort"]): string {
+    clearLeft();
+    resent.current = null;
+    const next = toSearchParams({ ...filters, sort });
+    chooseFilters(next);
+    return next;
   }
 
   function setFilter<K extends Exclude<keyof RecordFilters, "q">>(
@@ -606,13 +621,23 @@ export function AdminRecords() {
             /* A real table with its roles said outright, a table only where there
            is room for one (D-283-14); below that, the cards a phone has. */
             <div className="@container/data-table">
-              {isDefaultSort(filters.sort) ? null : (
+              {isDefaultSort(filters.sort) ? (
+                said === null ? null : (
+                  <p className="mb-4 text-caption text-foreground-muted list-table:hidden">
+                    <span ref={sortWords} tabIndex={-1} className="scroll-clear-nav">
+                      Sorted by {SORTED_BY.recorded.descending}.
+                    </span>
+                  </p>
+                )
+              ) : (
                 <p className="mb-4 text-caption text-foreground-muted list-table:hidden">
                   Sorted by {SORTED_BY[filters.sort.key][filters.sort.direction]}.{" "}
                   <button
                     type="button"
                     onClick={() => {
-                      setFilter("sort", DEFAULT_RECORD_SORT);
+                      sortFocus.notePress();
+                      setSaid({ search: chooseSort(DEFAULT_RECORD_SORT), q });
+                      sortFocus.giveBack(sortWords);
                     }}
                     className="min-h-11 font-medium btn-text"
                   >
@@ -676,6 +701,7 @@ export function AdminRecords() {
                     at={gone?.at ?? null}
                     watch={state.data}
                     still={polled !== null && state.data === polled}
+                    order={`${filters.sort.key}:${filters.sort.direction}`}
                   >
                     {withLeftLine(
                       visible,

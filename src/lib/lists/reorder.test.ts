@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { heldBox, reordered, staying, withLine } from "@/lib/lists/reorder";
+import { firstRowShift, heldBox, reordered, staying, withLine } from "@/lib/lists/reorder";
 
 describe("withLine", () => {
   it("is the ids when there is no sentence", () => {
@@ -155,5 +155,29 @@ describe("heldBox", () => {
   it("holds nothing for a row that begins at the reach", () => {
     const below = [{ top: 700, bottom: 800 }];
     expect(heldBox({ focused: null, rows: below, listTop: -10, ...view })).toBeNull();
+  });
+});
+
+describe("firstRowShift", () => {
+  const view = { clearance: 56, ceiling: 700 };
+
+  it("goes up to the clearance for a row above it", () => {
+    expect(firstRowShift({ top: -94, bottom: 6, ...view })).toBe(-150);
+  });
+
+  it("is nothing for a row in view", () => {
+    expect(firstRowShift({ top: 200, bottom: 300, ...view })).toBe(0);
+  });
+
+  it("goes down to the ceiling for a row below it", () => {
+    expect(firstRowShift({ top: 650, bottom: 750, ...view })).toBe(50);
+  });
+
+  it("is nothing for a row taller than the view whose top is at the clearance", () => {
+    expect(firstRowShift({ top: 56, bottom: 900, ...view })).toBe(0);
+  });
+
+  it("stops at the clearance for a row below the ceiling and taller than the view", () => {
+    expect(firstRowShift({ top: 100, bottom: 900, ...view })).toBe(44);
   });
 });

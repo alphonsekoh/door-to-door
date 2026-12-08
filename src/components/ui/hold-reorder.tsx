@@ -2,9 +2,16 @@
 
 import { Component, type ReactNode } from "react";
 import { heldForRow, holdAnchoring } from "@/lib/anchoring";
-import { clearanceOf, scrollerOf } from "@/lib/hold-still";
+import { ceilingOf, clearanceOf, scrollerOf } from "@/lib/hold-still";
 import { leftRowAttr, leftRowElement } from "@/lib/lists/left-row";
-import { type Box, heldBox, reordered, staying, withLine } from "@/lib/lists/reorder";
+import {
+  type Box,
+  firstRowShift,
+  heldBox,
+  reordered,
+  staying,
+  withLine,
+} from "@/lib/lists/reorder";
 
 type Props = {
   list: string;
@@ -14,17 +21,22 @@ type Props = {
   at: number | null;
   /* What the list says: a new value is a change that may reorder rows. */
   watch: unknown;
+  /* The order the member asked for: a change brings the list's first row into view instead of holding a place (#342). */
+  order: string;
   /* False where the change was asked for (a sort, an amend, a pick), not a poll's answer. */
   still: boolean;
   children: ReactNode;
 };
 
-type Snapshot = {
-  element: HTMLElement;
-  top: number;
-  scroller: HTMLElement | null;
-  release: () => void;
-};
+type Snapshot =
+  | {
+      kind: "hold";
+      element: HTMLElement;
+      top: number;
+      scroller: HTMLElement | null;
+      release: () => void;
+    }
+  | { kind: "first"; scroller: HTMLElement | null; release: () => void };
 
 /*
  * Holds what the member is looking at across a poll that reorders the rows a
@@ -34,11 +46,23 @@ type Snapshot = {
  * row passes, the sentence among them, and the browser then re-anchors on the
  * row React left in place, so the page follows it; this scrolls back by how far
  * the held element moved. React restores focus within the commit, so it takes none.
+ * A change of `order` is the member's own sort, a new question: no place is
+ * held, and the new first row is brought into view instead (#342).
  * A class, for `getSnapshotBeforeUpdate` (D-315-2). Draws no box of its own.
  */
 export class HoldReorder extends Component<Props, Record<string, never>, Snapshot | null> {
   override getSnapshotBeforeUpdate(prev: Readonly<Props>): Snapshot | null {
-    const { list, ids, at, watch, still } = this.props;
+    const { list, ids, at, watch, still, order } = this.props;
+    if (prev.order !== order) {
+      const was = prev.ids[0];
+      const row = was === undefined ? null : leftRowElement(list, was);
+      const scroller = row === null ? null : scrollerOf(row);
+      return {
+        kind: "first",
+        scroller,
+        release: holdAnchoring(scroller ?? document.documentElement, "line"),
+      };
+    }
     if (prev.watch === watch || !still) return null;
     if (!reordered(withLine(prev.ids, prev.at), withLine(ids, at))) return null;
     const first = prev.ids[0];
@@ -88,6 +112,7 @@ export class HoldReorder extends Component<Props, Record<string, never>, Snapsho
     // Measured before anchoring goes off, so changes already pending are still anchored as usual.
     const top = element.getBoundingClientRect().top;
     return {
+      kind: "hold",
       element,
       top,
       scroller,
@@ -101,9 +126,25 @@ export class HoldReorder extends Component<Props, Record<string, never>, Snapsho
     snapshot: Snapshot | null,
   ): void {
     if (snapshot === null) return;
-    const shift = snapshot.element.getBoundingClientRect().top - snapshot.top;
-    if (Math.abs(shift) > 0.5)
-      (snapshot.scroller ?? window).scrollBy({ top: shift, behavior: "instant" });
+    const { list, ids } = this.props;
+    const { scroller } = snapshot;
+    let shift = 0;
+    if (snapshot.kind === "hold") {
+      shift = snapshot.element.getBoundingClientRect().top - snapshot.top;
+    } else {
+      const id = ids[0];
+      const row = id === undefined ? null : leftRowElement(list, id);
+      if (row !== null) {
+        const rect = row.getBoundingClientRect();
+        shift = firstRowShift({
+          top: rect.top,
+          bottom: rect.bottom,
+          clearance: (scroller?.getBoundingClientRect().top ?? 0) + clearanceOf(row, scroller),
+          ceiling: ceilingOf(row, scroller),
+        });
+      }
+    }
+    if (Math.abs(shift) > 0.5) (scroller ?? window).scrollBy({ top: shift, behavior: "instant" });
     snapshot.release();
   }
 

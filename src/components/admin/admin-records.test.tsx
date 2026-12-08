@@ -2430,19 +2430,53 @@ describe("a poll that reorders the records (#331)", () => {
     }
   });
 
-  it("leaves the admin's own sort change alone, even after a poll's answer", async () => {
+  const headButton = (name: RegExp) =>
+    within(screen.getByRole("columnheader", { name })).getByRole("button");
+
+  it("brings the new first record to the clearance when the admin sorts, even after a poll's answer", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     try {
       const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
       serveOrder(["3", "1", "2"]);
       await shown();
       await poll();
-      const { scroll } = model(-150);
-      await user.click(
-        within(screen.getByRole("columnheader", { name: /Door/ })).getByRole("button"),
-      );
+      const { state, scroll } = model(-150);
+      const head = headButton(/Door/);
+      await pressByKey(user, head);
       expect(doors()).toEqual(["#05-1", "#05-2", "#05-3"]);
-      expect(scroll).not.toHaveBeenCalled();
+      // jsdom has no scroll-margin, so the clearance is 0: the first row's top goes from -150 to it.
+      expect(scroll).toHaveBeenCalledExactlyOnceWith({ top: -150, behavior: "instant" });
+      expect(state.scrolled).toBe(-150);
+      expect(head).toHaveFocus();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("scrolls nothing for a sort when the list begins in view", async () => {
+    serveOrder(["3", "1", "2"]);
+    const user = userEvent.setup();
+    await shown();
+    const { scroll } = model(100);
+    await user.click(headButton(/Door/));
+    expect(doors()).toEqual(["#05-1", "#05-2", "#05-3"]);
+    expect(scroll).not.toHaveBeenCalled();
+  });
+
+  it("takes the sentence away in the sort's own commit, not a tick later", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      openAt("/admin/records?interestLevel=low");
+      serveOrder(["1", "2", "3", "4"], { interestLevel: "high" });
+      await shown();
+      await pressByKey(user, screen.getByRole("button", amendRow("#05-2")));
+      await user.click(screen.getByRole("radio", { name: "High" }));
+      await user.click(screen.getByRole("button", { name: "Save changes" }));
+      await screen.findByText(GONE);
+
+      fireEvent.click(headButton(/Door/));
+      expect(screen.queryByText(GONE)).toBeNull();
     } finally {
       vi.useRealTimers();
     }
@@ -2461,6 +2495,22 @@ describe("a poll that reorders the records (#331)", () => {
       await waitFor(() => {
         expect(doors()).toEqual(["#05-4", "#05-1", "#05-2", "#05-3"]);
       });
+      expect(scroll).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("scrolls nothing for a search that drops rows", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      serveOrder(["1", "2", "3", "4"]);
+      await shown();
+      await poll();
+      const { scroll } = model(-150);
+      await user.type(screen.getByLabelText("Search by unit, name or contact"), "05-3");
+      expect(doors()).toEqual(["#05-3"]);
       expect(scroll).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
@@ -2522,6 +2572,71 @@ describe("a poll that reorders the records (#331)", () => {
       expect(scroll).not.toHaveBeenCalled();
       expect(screen.queryByRole("status")).toBeNull();
       expect(screen.queryByRole("alert")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("Newest first on cards (#342)", () => {
+  const SAID = "Sorted by newest first.";
+  const search = () => screen.getByLabelText("Search by unit, name or contact");
+
+  async function opened() {
+    searchParams.value = new URLSearchParams("sort=member");
+    openAt("/admin/records?sort=member");
+    serve([entry("#05-1"), entry("#05-2")]);
+    render(<AdminRecords />);
+    await screen.findByText("#05-1");
+  }
+
+  it("says what the list is sorted by, in place of the button, and gives it the focus", async () => {
+    const user = userEvent.setup();
+    await opened();
+    await pressByKey(user, screen.getByRole("button", { name: "Newest first" }));
+    expect(address()).toBe("/admin/records");
+    const words = await screen.findByText(SAID);
+    expect(words).toHaveFocus();
+    expect(screen.queryByRole("button", { name: "Newest first" })).toBeNull();
+  });
+
+  it("draws the words after a tap that focused nothing, and takes no focus", async () => {
+    await opened();
+    expect(document.body).toHaveFocus();
+    fireEvent.click(screen.getByRole("button", { name: "Newest first" }));
+    const words = await screen.findByText(SAID);
+    expect(words).not.toHaveFocus();
+    expect(document.body).toHaveFocus();
+  });
+
+  it("takes the words away with the admin's next filter, search or sort", async () => {
+    const user = userEvent.setup();
+    await opened();
+    await user.click(screen.getByRole("button", { name: "Newest first" }));
+    await screen.findByText(SAID);
+    await user.selectOptions(screen.getByLabelText("Filter by block"), "b1");
+    expect(screen.queryByText(SAID)).toBeNull();
+
+    await user.click(
+      within(screen.getByRole("columnheader", { name: /Door/ })).getByRole("button"),
+    );
+    await user.click(screen.getByRole("button", { name: "Newest first" }));
+    await screen.findByText(SAID);
+    await user.type(search(), "1");
+    expect(screen.queryByText(SAID)).toBeNull();
+  });
+
+  it("keeps the words through a poll", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      await opened();
+      await user.click(screen.getByRole("button", { name: "Newest first" }));
+      await screen.findByText(SAID);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      expect(screen.getByText(SAID)).toBeInTheDocument();
     } finally {
       vi.useRealTimers();
     }
