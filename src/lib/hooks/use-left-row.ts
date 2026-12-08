@@ -340,6 +340,7 @@ export function useLeftRow(): LeftRows {
         // to it, with TAP_MARGIN of sentence above the tap.
         const floor =
           tap === null ? view + clearance : Math.min(view + clearance, tap - TAP_MARGIN);
+        const ceiling = ceilingOf(sentence, scroller) + toContent;
         // Above: keep what followed the row where it was, the sentence's foot at its old foot,
         // unless that leaves the old tap point above the sentence's middle (D-332-1). A member
         // who scrolled or went to a field keeps their view (D-315-13, D-315-21).
@@ -349,14 +350,14 @@ export function useLeftRow(): LeftRows {
         const shift = below
           ? 0
           : above
-            ? aboveShift({ top, bottom, rowBottom: before.bottom, tap, floor })
+            ? aboveShift({ top, bottom, rowBottom: before.bottom, tap, floor, ceiling })
             : inViewShift({
                 top,
                 bottom,
                 rowTop: before.top,
                 tap,
                 floor,
-                ceiling: ceilingOf(sentence, scroller) + toContent,
+                ceiling,
               });
         // Never past the end: WebKit has honoured a scroll past a page that just got shorter,
         // leaving a blank band below the content until the next scroll.

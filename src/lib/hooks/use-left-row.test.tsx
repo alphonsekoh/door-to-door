@@ -464,6 +464,16 @@ describe("useLeftRow keeping the screen still", () => {
       expect(scrollBy).not.toHaveBeenCalled();
     });
 
+    it("keeps the sentence's foot above the nav when the row's own foot was under it (#340)", async () => {
+      // The row ends at 700, 100px under the nav's top at 668: the foot rule would leave the
+      // sentence's foot there; the ceiling stops it at 668.
+      const scrollBy = await tapped(
+        { row: [-168, 700], button: [620, 664], line: [-168, -86] },
+        { clientY: 650, bottom: "100px" },
+      );
+      expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: -754, behavior: "instant" });
+    });
+
     it("keeps the foot rule for a key press, whose click has no pointer", async () => {
       const scrollBy = await tapped(worked, { detail: 0 });
       expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: -706, behavior: "instant" });

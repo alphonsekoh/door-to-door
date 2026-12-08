@@ -160,7 +160,8 @@ export function tapOf(
  * The sentence's foot goes to the row's old foot, unless that leaves the old tap point above
  * the sentence's middle: then its middle goes on the tap point, or its top on `floor` when
  * that puts the middle lower. The foot still wins when it asks for the larger scroll, and the
- * top may then sit above `floor`.
+ * top may then sit above `floor`. After a tap, the sentence's foot goes no lower than `ceiling`, for a
+ * row whose own foot was under the nav, unless that lifts its top above `floor` (D-340).
  */
 export function aboveShift({
   top,
@@ -168,6 +169,7 @@ export function aboveShift({
   rowBottom,
   tap,
   floor,
+  ceiling,
 }: {
   /* The sentence as drawn. */
   top: number;
@@ -178,11 +180,14 @@ export function aboveShift({
   tap: number | null;
   /* The view's top plus what the banner covers, or 12px above the tap point if that is higher. */
   floor: number;
+  /* The lowest the sentence's foot may go: above the nav, or a panel body's foot. */
+  ceiling: number;
 }): number {
   const foot = bottom - rowBottom;
   if (tap === null) return foot;
+  const clear = Math.min(bottom - ceiling, top - floor);
   const half = (bottom - top) / 2;
-  return Math.max(foot, top + half - Math.max(tap, floor + half));
+  return Math.max(foot, top + half - Math.max(tap, floor + half), clear);
 }
 
 /*

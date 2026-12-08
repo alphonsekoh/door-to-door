@@ -343,7 +343,7 @@ describe("tapOf", () => {
 describe("aboveShift", () => {
   /* A sentence 82 tall at [100, 182], its row's foot at 400: at the foot it would sit at
      [318, 400], its middle at 359. The view's top, with the banner, is 56. */
-  const sentence = { top: 100, bottom: 182, rowBottom: 400, floor: 56 };
+  const sentence = { top: 100, bottom: 182, rowBottom: 400, floor: 56, ceiling: 700 };
 
   it("puts the sentence's foot at the row's foot when there is no tap to keep", () => {
     expect(aboveShift({ ...sentence, tap: null })).toBe(-218);
@@ -371,6 +371,20 @@ describe("aboveShift", () => {
 
   it("keeps the foot for a tap below the row's foot", () => {
     expect(aboveShift({ ...sentence, tap: 450 })).toBe(-218);
+  });
+
+  it("stops the foot at the ceiling when the row's own foot was under the nav (#340)", () => {
+    expect(aboveShift({ ...sentence, rowBottom: 760, tap: 740 })).toBe(-518);
+  });
+
+  it("keeps the foot at the row's foot with no tap, whatever the ceiling", () => {
+    expect(aboveShift({ ...sentence, rowBottom: 760, tap: null })).toBe(-578);
+  });
+
+  it("lets the floor win when the sentence cannot clear both", () => {
+    expect(
+      aboveShift({ top: 100, bottom: 900, rowBottom: 1000, tap: 950, floor: 56, ceiling: 700 }),
+    ).toBe(44);
   });
 });
 
