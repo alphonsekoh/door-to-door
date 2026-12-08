@@ -101,7 +101,7 @@ no contract, schema or server change.
   - Sessions: "Removed from this session. It is still on the follow-up list."
   - End lines: "All N are shown.", "No earlier sessions.", "No earlier records.", "No
     earlier visits."
-- **D-300-17 · Keep the screen still (owner, 2026-12-04).** _(Refined by D-317-14: not when a re-sent read replaced the list.)_ _(Refined by #332, D-332-1: after a tap, the "above" branch lands the sentence under the thumb, not always at the row's old foot.)_ When a row leaves and the press
+- **D-300-17 · Keep the screen still (owner, 2026-12-04).** _(Refined by D-317-14: not when a re-sent read replaced the list.)_ _(Refined by #332, D-332-1: after a tap, the "above" branch lands the sentence under the thumb, not always at the row's old foot.)_ _(Refined by #339, D-339-1: "a noted press needs none" now holds only for key presses; a pointer tap on the leaving row's own button is kept still too.)_ When a row leaves and the press
   noted no button (an iPhone tap focuses nothing), the page holds the content in view by
   the height the row lost, so the next row stays where it was and the sentence sits in the
   tapped row's place. Rows are named `data-left-row="${list}:${id}"` and measured at
@@ -127,7 +127,7 @@ no contract, schema or server change.
   _(orchestrator's choice; the owner can override)_. `overflow-anchor: none` on `<html>` or
   the panel body; restored on arrival, `clear()`, `landed()`, `failed()`, the next press and
   unmount. _Why:_ WebKit anchors some of the time, which would add to D-300-17's scroll
-  (R-269).
+  (R-269). _(Scope widened by #339, D-339-2: also during every kept pointer press, on every engine.)_
 - **D-300-21 · `moved()` means the member scrolled, and counts only member-made scrolls.**
   `notePress` listens on the document, passive and capturing, for `wheel`; `touchmove` past
   about 10px from its `touchstart` (a tap's jitter does not count); scroll keys (PageUp,

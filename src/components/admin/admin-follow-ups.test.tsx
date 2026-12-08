@@ -832,6 +832,53 @@ describe("a note that leaves its tab (#300)", () => {
         await screen.findByText("Marked done.");
         expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: -457, behavior: "instant" });
       });
+
+      it("does the same after a tap that focused its button, as Chromium's does, and the sentence has focus (#339)", async () => {
+        const two = [listed("1", "ha"), listed("2", "ha"), listed("3", "hc")];
+        const change = serveChange({ list: two }, { list: without(two, "2") });
+        Object.defineProperty(window, "scrollY", {
+          value: 1000,
+          configurable: true,
+          writable: true,
+        });
+        onTestFinished(() => {
+          Object.defineProperty(window, "scrollY", {
+            value: 0,
+            configurable: true,
+            writable: true,
+          });
+        });
+        const scrollBy = vi.spyOn(window, "scrollBy").mockImplementation(() => undefined);
+        const real = window.getComputedStyle.bind(window);
+        vi.spyOn(window, "getComputedStyle").mockImplementation((element, pseudo) =>
+          element.getAttribute("role") === "status"
+            ? ({ scrollMarginTop: "56px" } as CSSStyleDeclaration)
+            : real(element, pseudo),
+        );
+        render(<AdminFollowUps />);
+        const mark = at(await screen.findAllByRole("button", { name: "Mark done" }), 1);
+        vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+          this: Element,
+        ) {
+          const [top, bottom] =
+            this === mark
+              ? [281, 379]
+              : this.getAttribute("data-left-row") === "list:ha:2"
+                ? [-168, 620]
+                : this.textContent.startsWith("Marked done.")
+                  ? [-168, -86]
+                  : [100, 200];
+          return { top, bottom, height: bottom - top } as DOMRect;
+        });
+        mark.focus();
+        fireEvent.click(mark, { detail: 1, clientY: 330 });
+        await focusDropped();
+        change.release();
+
+        const line = await screen.findByText("Marked done.");
+        expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: -457, behavior: "instant" });
+        expect(line).toHaveFocus();
+      });
     });
 
     it("puts the sentence above the empty line when the last door goes", async () => {
