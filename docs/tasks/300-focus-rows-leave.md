@@ -101,7 +101,7 @@ no contract, schema or server change.
   - Sessions: "Removed from this session. It is still on the follow-up list."
   - End lines: "All N are shown.", "No earlier sessions.", "No earlier records.", "No
     earlier visits."
-- **D-300-17 · Keep the screen still (owner, 2026-12-04).** _(Refined by D-317-14: not when a re-sent read replaced the list.)_ When a row leaves and the press
+- **D-300-17 · Keep the screen still (owner, 2026-12-04).** _(Refined by D-317-14: not when a re-sent read replaced the list.)_ _(Refined by #332, D-332-1: after a tap, the "above" branch lands the sentence under the thumb, not always at the row's old foot.)_ When a row leaves and the press
   noted no button (an iPhone tap focuses nothing), the page holds the content in view by
   the height the row lost, so the next row stays where it was and the sentence sits in the
   tapped row's place. Rows are named `data-left-row="${list}:${id}"` and measured at

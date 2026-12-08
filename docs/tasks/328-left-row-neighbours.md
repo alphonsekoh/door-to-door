@@ -93,7 +93,7 @@ the owner**; it is a separate commit (c4eb43f) and can move to its own issue.
   1. **The 32px tap.** On an iPhone tap at 32px, when the pressed row starts above the
      screen, D-300-17's "above" branch in `arrived()` (`src/lib/hooks/use-left-row.ts`) keeps
      what followed in place, so another note's Edit can end up under the thumb. A single Mark
-     done at 32px does this too (682px).
+     done at 32px does this too (682px). _Answered by #332 (D-332-1)._
   2. **The scroll clamp.** Keep-still counts a browser scroll clamp (the page got shorter and
      WebKit clamped `scrollY` before the sentence arrived) as the member's own scroll. The
      sentence lands 87 to 169px low. Seen on session households (129px), the timeline
