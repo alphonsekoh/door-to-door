@@ -738,9 +738,14 @@ describe("useLeftRow keeping the screen still", () => {
       ["began in view", issue, {}, -113],
       [
         "began in view, its top holding the tap",
-        { ...issue, button: [190, 234] as [number, number] },
+        // The sentence is drawn 16 below the row's top, as a line arriving above it does.
+        {
+          ...issue,
+          button: [190, 234] as [number, number],
+          line: [200, 266] as [number, number],
+        },
         { clientY: 220 },
-        null,
+        16,
       ],
       [
         "began below the view",
@@ -762,7 +767,7 @@ describe("useLeftRow keeping the screen still", () => {
       },
     );
 
-    it("scrolls once, then lets focus's nearest scroll find the sentence already in place", async () => {
+    it("scrolls once, then focus's nearest scroll runs once", async () => {
       const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView");
       const scrollBy = await tapped(worked, { focused: true });
       expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: -457, behavior: "instant" });
