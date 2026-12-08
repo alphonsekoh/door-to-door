@@ -45,7 +45,8 @@ owner**.
   foot rule can therefore win with the top above the floor; the comment says so. _(Refined by #340: a kept foot under the nav now moves, D-340-7.)_
 - **D-332-6 · Scope.** Changed: un-noted presses (iPhone, desktop Safari, the iPad panel), the
   above arm only. Unchanged: the in-view and below arms, #330's drift, cap and keyboard
-  guard, HoldStill (D-315-3), noted presses, callers and `usePressFocus`.
+  guard, HoldStill (D-315-3), noted presses, callers and `usePressFocus`. _(Superseded in
+  scope by #340: the in-view arm changed too, D-340-1 and D-340-10.)_
 - **D-332-7 · In a sheet flow the tap is the row's own button that opened the sheet, not the
   sheet's confirm (C5).** _Why:_ D-233-6, "where the press was". A Withdraw with a typed
   reason measures from the row's Withdraw.
@@ -65,7 +66,8 @@ owner**.
   (D-332-2) is what keeps a stale click from naming a tap.
 - **D-332-12 · 16px moves too (C2).** What followed a tapped row that began above moves up
   (about 66px on a household-page note). _Why:_ the thumb outranks "the next row stays", as
-  ruled in #315. Rows that began in view are identical to dev.
+  ruled in #315. Rows that began in view are identical to dev. _(Superseded in scope by #340:
+  rows that began in view now move too, D-340-1 and D-340-10.)_
 - **D-332-13 · Pixel 5 and other Chromium taps are out of scope (C3).** A Chromium tap focuses
   the button, so the press is noted and this arm never runs. _Why:_ folding it in would take
   pointer presses through keep-still on every engine, changing D-300-17's "a noted press needs
