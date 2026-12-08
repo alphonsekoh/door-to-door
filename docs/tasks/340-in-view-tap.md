@@ -90,7 +90,7 @@ owner**.
 
 - Gates: 363 files, 7159 tests under coverage, `src/lib/**` at 100%; lint, typecheck and format
   clean. One unidentified test failed once on the first run and passed on the rerun. Linux
-  container E2E: _pending_.
+  container E2E on a28cc8d (dev c80fffe): 251 passed, 42 skipped, 0 failed.
 - Native E2E: Pixel 5 106 passed, 0 failed; the iPhone and wide projects had 11 load-spike
   timeouts, which passed 11/0 rerun alone.
 - Bite proofs: the plan's 16; 3 for the above-arm ceiling; the M1 correction dropped, or applied
