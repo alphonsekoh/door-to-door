@@ -118,6 +118,7 @@ owner**.
   the busy label is narrower, the controls fit on one line and the row shrinks 52px first.
   WebKit pulls the scroll back and the row above's Remove from list ends under the thumb, as on
   dev. Possible fixes: keep the busy button's width, or measure from the press.
+  _Answered by #341 (D-341-1): the busy button keeps the larger footprint._
 - Pixel 5 taps (D-332-13) and the in-view arm (D-332-14), as above.
 - Not checked: the "went to a field" gate on a device (no list has such a field), real iOS touch
   adjustment, VoiceOver.
