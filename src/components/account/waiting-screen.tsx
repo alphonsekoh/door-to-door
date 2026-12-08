@@ -1,5 +1,6 @@
 "use client";
 
+import { BusyLabel } from "@/components/ui/busy-label";
 import { signOut, useSession } from "next-auth/react";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { User } from "@/generated/types.gen";
@@ -64,7 +65,7 @@ export function WaitingScreen({ account }: { account: WaitingAccount }) {
         }}
         className="min-h-12 w-full btn-secondary rounded-xl text-body font-medium"
       >
-        {signingOut ? "Signing out…" : "Sign out"}
+        <BusyLabel busy={signingOut} label="Sign out" busyLabel="Signing out…" />
       </button>
     </div>
   );
@@ -192,7 +193,7 @@ function NameForm({ initial }: { initial: string | null }) {
         disabled={saving}
         className="min-h-12 w-full btn-secondary rounded-xl text-body font-medium"
       >
-        {saving ? "Saving…" : "Save name"}
+        <BusyLabel busy={saving} label="Save name" busyLabel="Saving…" />
       </button>
     </form>
   );

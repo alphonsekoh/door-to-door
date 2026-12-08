@@ -1,5 +1,6 @@
 "use client";
 
+import { BusyLabel } from "@/components/ui/busy-label";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Block, BlockList } from "@/generated/types.gen";
 import { apiFetch } from "@/lib/api-client";
@@ -217,7 +218,7 @@ export function BlockAttachSheet({
             onClick={() => void createBlock()}
             className="min-h-12 w-full btn-secondary rounded-xl text-body font-medium"
           >
-            {busy ? "Adding…" : "Add to the registry"}
+            <BusyLabel busy={busy} label="Add to the registry" busyLabel="Adding…" />
           </button>
         </div>
       ) : (

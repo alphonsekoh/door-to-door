@@ -412,7 +412,7 @@
 }
 
 /*
- * As tall as its words would be if they read data-hold instead, as well as
+ * As wide and as tall as its words would be if they read data-hold instead, as well as
  * its own: the held words are laid out invisibly in the same cell, so the
  * words changing to them moves nothing below. They come from CSS, so they
  * are in no text a test or a screen reader reads. Its words go in one child.

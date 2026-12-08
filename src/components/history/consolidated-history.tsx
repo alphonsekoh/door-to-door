@@ -1,5 +1,6 @@
 "use client";
 
+import { BusyLabel } from "@/components/ui/busy-label";
 import { INTEREST_OUTCOMES } from "@/lib/visits/outcome-only";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -641,7 +642,7 @@ export function ConsolidatedHistory() {
               onClick={() => void exportCsv()}
               className="min-h-11 flex-1 btn-secondary rounded-lg text-body font-medium"
             >
-              {exporting ? "Exporting…" : "Export CSV"}
+              <BusyLabel busy={exporting} label="Export CSV" busyLabel="Exporting…" />
             </button>
             {hasHistoryFilter(filters) ? (
               <button
@@ -812,7 +813,11 @@ export function ConsolidatedHistory() {
                   }}
                   className="min-h-12 w-full btn-secondary rounded-xl text-body font-medium"
                 >
-                  {busy ? "Loading…" : `Show more (${String(entries.length)} of ${String(total)})`}
+                  <BusyLabel
+                    busy={busy}
+                    label={`Show more (${String(entries.length)} of ${String(total)})`}
+                    busyLabel="Loading…"
+                  />
                 </button>
               ) : null}
               <PageFailure note={note} control={moreButton} />

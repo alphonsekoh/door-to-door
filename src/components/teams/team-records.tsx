@@ -1,5 +1,6 @@
 "use client";
 
+import { BusyLabel } from "@/components/ui/busy-label";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PageFailure } from "@/components/ui/list-note";
 import { OwnRecords, TEAM_VIEW_NOTE } from "@/components/history/own-records";
@@ -141,7 +142,7 @@ export function TeamRecords() {
           }}
           className="min-h-12 w-full btn-secondary rounded-xl text-body font-medium"
         >
-          {loadingMore ? "Loading…" : "Show earlier records"}
+          <BusyLabel busy={loadingMore} label="Show earlier records" busyLabel="Loading…" />
         </button>
       ) : null}
       <PageFailure note={state.note} control={moreButton} />
