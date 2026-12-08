@@ -1,5 +1,6 @@
 "use client";
 
+import { BusyLabel } from "@/components/ui/busy-label";
 import {
   startTransition,
   useCallback,
@@ -1192,7 +1193,7 @@ export function SaveAndNext({
 }) {
   return (
     <button type="submit" form={form} disabled={saving} className={SAVE_BUTTON}>
-      {saving ? "Saving…" : next ? "Save and next" : "Save"}
+      <BusyLabel busy={saving} label={next ? "Save and next" : "Save"} busyLabel="Saving…" />
     </button>
   );
 }

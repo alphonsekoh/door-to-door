@@ -1,5 +1,6 @@
 "use client";
 
+import { BusyLabel } from "@/components/ui/busy-label";
 import { DockedActions } from "@/components/ui/docked-actions";
 import { signOut, useSession } from "next-auth/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -143,7 +144,11 @@ export function AccountScreen() {
           }}
           className="min-h-12 w-full btn-secondary rounded-xl text-body font-medium"
         >
-          {signingOut && !confirmingSignOut ? "Signing out…" : "Sign out"}
+          <BusyLabel
+            busy={signingOut && !confirmingSignOut}
+            label="Sign out"
+            busyLabel="Signing out…"
+          />
         </button>
       </div>
 
@@ -235,7 +240,7 @@ export function AccountScreen() {
             disabled={saving}
             className="min-h-12 w-full btn-primary rounded-xl text-body font-semibold"
           >
-            {saving ? "Saving…" : "Save name"}
+            <BusyLabel busy={saving} label="Save name" busyLabel="Saving…" />
           </button>
         </DockedActions>
       </form>

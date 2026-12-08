@@ -604,6 +604,21 @@ describe("a note that leaves the list (#300)", () => {
     );
   });
 
+  it("keeps Mark done's footprint while Saving…, on the same button (#341)", async () => {
+    const change = serve([note("1")], []);
+    const user = userEvent.setup();
+    render(<FollowUpsScreen />);
+    const pressed = await screen.findByRole("button", { name: "Mark done" });
+    await pressByKey(user, pressed);
+
+    const busy = screen.getByRole("button", { name: "Saving…" });
+    expect(busy).toBe(pressed);
+    expect(busy.querySelector(".hold-text")).toHaveAttribute("data-hold", "Mark done");
+
+    change.release();
+    await screen.findByText("Marked done.");
+  });
+
   it("is drawn in place after a tap, which noted no control, and moves nothing", async () => {
     const change = serve(three, [note("1"), note("3")]);
     render(<FollowUpsScreen />);

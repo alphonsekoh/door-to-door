@@ -1,5 +1,6 @@
 "use client";
 
+import { BusyLabel } from "@/components/ui/busy-label";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -569,7 +570,11 @@ export function AttentionList() {
               }}
               className="min-h-12 w-full btn-secondary rounded-xl text-body font-medium"
             >
-              {busy ? "Loading…" : `Show more (${String(rows.length)} of ${String(total)})`}
+              <BusyLabel
+                busy={busy}
+                label={`Show more (${String(rows.length)} of ${String(total)})`}
+                busyLabel="Loading…"
+              />
             </button>
           ) : null}
           <PageFailure note={note} control={moreButton} />

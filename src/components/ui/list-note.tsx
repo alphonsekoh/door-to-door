@@ -1,5 +1,6 @@
 "use client";
 
+import { BusyLabel } from "@/components/ui/busy-label";
 import {
   type ReactNode,
   type RefObject,
@@ -113,7 +114,7 @@ export function ListNote({
             : TRY_AGAIN
         }
       >
-        {retrying ? "Loading…" : "Try again"}
+        <BusyLabel busy={retrying} label="Try again" busyLabel="Loading…" />
       </button>
     );
 

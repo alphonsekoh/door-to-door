@@ -1,5 +1,6 @@
 "use client";
 
+import { BusyLabel } from "@/components/ui/busy-label";
 import {
   AnimatePresence,
   LazyMotion,
@@ -456,7 +457,7 @@ export function ConfirmDialog({
           onClick={onConfirm}
           className={`${tone === "destructive" ? "btn-danger" : "btn-primary"} min-h-14 w-full rounded-xl text-title font-semibold`}
         >
-          {busy ? "Working…" : confirmLabel}
+          <BusyLabel busy={busy} label={confirmLabel} busyLabel="Working…" />
         </button>
         <button
           ref={keep}

@@ -1,5 +1,6 @@
 "use client";
 
+import { BusyLabel } from "@/components/ui/busy-label";
 import { useRef, useState, type RefObject } from "react";
 import { InterestPicker } from "@/components/ui/interest-picker";
 import { OutcomeOnlyNote } from "@/components/visits/outcome-only-note";
@@ -256,7 +257,7 @@ export function RecordOnBehalfForm({
               disabled={saving}
               className="min-h-14 w-full btn-primary rounded-xl text-title font-semibold"
             >
-              {saving ? "Saving…" : "Save the record"}
+              <BusyLabel busy={saving} label="Save the record" busyLabel="Saving…" />
             </button>
           </SheetActions>
         </form>
