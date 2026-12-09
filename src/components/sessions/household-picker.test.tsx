@@ -492,7 +492,7 @@ describe("a sort change (#351)", () => {
     document.documentElement.style.removeProperty("overflow-anchor");
   });
 
-  it("brings the first row into view for Interest, then Due, one scroll each", async () => {
+  it("brings the first row into view for Interest, once, and leaves the anchoring as it was", async () => {
     const user = userEvent.setup();
     render(<Planner />);
     const { scroll } = model(-150);

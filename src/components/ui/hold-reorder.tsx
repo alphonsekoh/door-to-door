@@ -22,7 +22,8 @@ type Props = {
   /* What the list says: a new value is a change that may reorder rows. */
   watch: unknown;
   /*
-   * The order the member asked for: a change brings the list's first row into
+   * The order the rows are drawn in (for a list sorted on the server, the
+   * answer's, not the address's): a change brings the list's first row into
    * view instead of holding a place (#342).
    */
   order: string;

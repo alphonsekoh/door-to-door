@@ -1796,7 +1796,11 @@ describe("a sort change (#351)", () => {
 
   it("leaves a block and a toggle to the browser, though their answers reorder", async () => {
     const user = userEvent.setup();
-    serve((query) => page(query.has("blockId") || query.has("minimumInterest") ? reversed : four));
+    // The toggle's request carries the block too, so it is checked first.
+    const swapped = [at(four, 1), at(four, 0), at(four, 2), at(four, 3)];
+    serve((query) =>
+      page(query.has("minimumInterest") ? swapped : query.has("blockId") ? reversed : four),
+    );
     const { scroll } = await shown(-150);
     await blocksListed();
 
@@ -1807,6 +1811,7 @@ describe("a sort change (#351)", () => {
     await user.click(screen.getByRole("button", { name: "Include medium interest" }));
     await waitFor(() => {
       expect(listRequests().at(-1)).toContain("minimumInterest=medium");
+      expect(doors()).toEqual(["#05-13", "#05-12", "#06-01", "#07-02"]);
     });
     expect(scroll).not.toHaveBeenCalled();
   });
@@ -1941,9 +1946,12 @@ describe("Longest waiting first on cards (#351)", () => {
     await user.click(screen.getByRole("button", { name: "Include medium interest" }));
     expect(screen.queryByText(SAID)).toBeNull();
 
+    // Back to the default sort is the address the words were said at: they must not return.
     await user.click(head("Door"));
     await press();
-    await user.click(head("Interest"));
+    await user.click(head("Door"));
+    expect(screen.queryByText(SAID)).toBeNull();
+    await user.click(head("Last visit"));
     expect(screen.queryByText(SAID)).toBeNull();
 
     await user.click(head("Door"));

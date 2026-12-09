@@ -272,11 +272,8 @@ export function AttentionList() {
   const filtered = hasAttentionFilter(filters, q);
   const now = new Date();
   const sorted = columnSort(filters.sort);
-  const gone = leftRows.placed(
-    "attention",
-    visible.map((row) => row.household.id),
-  );
   const visibleIds = visible.map((row) => row.household.id);
+  const gone = leftRows.placed("attention", visibleIds);
   const leftLine = (left: LeftRow) => <LeftLine rows={leftRows} left={left} as="tr" colSpan={6} />;
 
   return (
