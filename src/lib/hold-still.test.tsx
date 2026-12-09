@@ -9,10 +9,12 @@ import {
   inViewShift,
   keepShift,
   measureSlot,
+  pinnedFoot,
   scrollEndOf,
   scrollOf,
   scrolledBy,
   scrollerOf,
+  tapFloor,
   tapOf,
 } from "@/lib/hold-still";
 
@@ -339,6 +341,57 @@ describe("tapOf", () => {
     window.dispatchEvent(new MouseEvent("click", { detail: 1, clientY: 5 }));
     window.removeEventListener("click", listener, { capture: true });
     expect(tap).toBeNull();
+  });
+});
+
+describe("tapFloor", () => {
+  it.each([
+    ["a tap well below the band, where the clearance holds", 1068, 0, 1056],
+    ["a tap in the band, 12px of sentence above it", 1020, 0, 1008],
+    ["a tap just under a pinned bar, which wins over the margin", 1050, 44, 1044],
+    ["a bar wrapped taller than the clearance, which caps it", 1075, 70, 1056],
+    ["a panel, with no pinned chrome to count", 1005, -Infinity, 993],
+    ["a tap in the view's top 12px, never above the view", 1007, 0, 1000],
+  ])("is as the rule says for %s", (_what, tap, pinned, floor) => {
+    expect(tapFloor({ view: 1000, clearance: 56, tap, pinned })).toBe(floor);
+  });
+});
+
+describe("pinnedFoot", () => {
+  afterEach(() => {
+    document.documentElement.style.removeProperty("--banner-top");
+  });
+
+  function bar(bottom: number) {
+    const element = document.createElement("div");
+    element.setAttribute("data-sync-pinned", "");
+    document.body.append(element);
+    box(element, bottom - 44, bottom);
+  }
+
+  it("is 0 with nothing pinned", () => {
+    expect(pinnedFoot()).toBe(0);
+  });
+
+  it("reaches the update banner's foot", () => {
+    document.documentElement.style.setProperty("--banner-top", "40px");
+    expect(pinnedFoot()).toBe(40);
+  });
+
+  it("reaches the pinned sync row's foot", () => {
+    bar(84);
+    expect(pinnedFoot()).toBe(84);
+  });
+
+  it("reaches the lower of the two", () => {
+    document.documentElement.style.setProperty("--banner-top", "40px");
+    bar(84);
+    expect(pinnedFoot()).toBe(84);
+  });
+
+  it("is never above the view's top, whatever a row scrolled out reports", () => {
+    bar(-10);
+    expect(pinnedFoot()).toBe(0);
   });
 });
 

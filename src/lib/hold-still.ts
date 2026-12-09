@@ -206,7 +206,7 @@ export function aboveShift({
   rowBottom: number;
   /* The old tap point, or null when there is none to keep. */
   tap: number | null;
-  /* The view's top plus what the banner covers, or 12px above the tap point if that is higher. */
+  /* The view's top plus what the banner covers, or 12px above the tap point if that is higher, never above what is pinned. */
   floor: number;
   /* The lowest the sentence's foot may go: above the nav, or a panel body's foot. */
   ceiling: number;
@@ -220,9 +220,41 @@ export function aboveShift({
 
 /*
  * At least 12px of sentence either side of the tap, so a fingertip does not reach the control
- * above; it also keeps the top clear of a pinned sync row, which ends 12px above the clearance.
+ * above. It does not keep the top clear of a pinned bar: `tapFloor` bounds that.
  */
 export const TAP_MARGIN = 12;
+
+/* The sync row while a summary pins it (globals.css's :root:has() reads it too). */
+export const SYNC_PINNED = "data-sync-pinned";
+
+/*
+ * How far down the view what is pinned over the page's top reaches now: the update banner
+ * (`--banner-top` on <html>, 0 when none) and the pinned sync row under it. The banner's 0 keeps
+ * it from going above the view's top.
+ */
+export function pinnedFoot(): number {
+  const banner = parseFloat(document.documentElement.style.getPropertyValue("--banner-top")) || 0;
+  const sync = document.querySelector(`[${SYNC_PINNED}]`)?.getBoundingClientRect().bottom ?? 0;
+  return Math.max(banner, sync);
+}
+
+/*
+ * The floor after a kept tap, in content coordinates (D-332-10): the clearance, or TAP_MARGIN
+ * above the tap where that is higher, but never above `pinned` (view px) below `view`.
+ */
+export function tapFloor({
+  view,
+  clearance,
+  tap,
+  pinned,
+}: {
+  view: number;
+  clearance: number;
+  tap: number;
+  pinned: number;
+}): number {
+  return Math.min(view + clearance, Math.max(tap - TAP_MARGIN, view + pinned));
+}
 
 /*
  * How far to scroll for a sentence that took the place of a row that began in view

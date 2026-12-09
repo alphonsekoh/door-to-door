@@ -3,16 +3,17 @@
 import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { holdAnchoring } from "@/lib/anchoring";
 import {
-  TAP_MARGIN,
   aboveShift,
   ceilingOf,
   inViewShift,
+  pinnedFoot,
   scrollOf,
   scrolledBy,
   scrollerOf,
+  tapFloor,
   tapOf,
 } from "@/lib/hold-still";
-import { usePressFocus } from "@/lib/hooks/use-press-focus";
+import { scrollTarget, usePressFocus } from "@/lib/hooks/use-press-focus";
 import type { Read } from "@/lib/lists/held";
 import { type LeftRow, drawnRows, groupOf, leftPlace, leftRowElement } from "@/lib/lists/left-row";
 import {
@@ -325,6 +326,9 @@ export function useLeftRow(): LeftRows {
       const sentence = line.current;
       /* The member read on during the wait: the sentence is not theirs to be taken to. */
       const scrolledOn = moved();
+      // The floor a kept tap on the page set above the clearance, in view px: the sentence's
+      // scroll margin, so a later nearest scroll stops there too (D-300-18, a sheet's return focus).
+      let band: number | null = null;
       if (held !== null && sentence !== null && before?.still === true) {
         const { scroller } = before;
         // Under a banner or the sync row, a row is as hidden as above the screen.
@@ -351,10 +355,19 @@ export function useLeftRow(): LeftRows {
             : before.tap + kept;
         const top = box.top + toContent;
         const bottom = box.bottom + toContent;
-        // A click that reached the row's button was under no banner: the sentence may rise
-        // to it, with TAP_MARGIN of sentence above the tap.
+        // A click that reached the row's button was under no banner at the press: the sentence
+        // may rise to it, with TAP_MARGIN of sentence above the tap and never above what is
+        // pinned now (a bar can arrive during the wait). Panels have no pinned chrome to count.
         const floor =
-          tap === null ? view + clearance : Math.min(view + clearance, tap - TAP_MARGIN);
+          tap === null
+            ? view + clearance
+            : tapFloor({
+                view,
+                clearance,
+                tap,
+                pinned: scroller === null ? pinnedFoot() : -Infinity,
+              });
+        band = scroller === null && floor < view + clearance ? Math.floor(floor - view) : null;
         const ceiling = ceilingOf(sentence, scroller) + toContent;
         // Above: keep what followed the row where it was, the sentence's foot at its old foot,
         // unless that leaves the old tap point above the sentence's middle (D-332-1). A member
@@ -388,6 +401,10 @@ export function useLeftRow(): LeftRows {
         }
       }
       anchorAgain();
+      // On every arrival, so an emptied list's pair, which outlives a sentence, is reset.
+      if (sentence !== null) {
+        scrollTarget(sentence).style.scrollMarginTop = band === null ? "" : `${String(band)}px`;
+      }
       const spent = failedRead.current && (gaveBack.current || !noted.current);
       failedRead.current = false;
       gaveBack.current = false;
