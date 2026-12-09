@@ -1673,3 +1673,307 @@ describe("a saved Add to list whose re-read fails (#315)", () => {
     expect(screen.queryByText(/What is shown may be out of date/)).toBeNull();
   });
 });
+
+/* A sort is read from the server, so the rows change in the answer's commit, not at the press
+   (#351). Rows are 100 tall from `listTop`, read from the DOM; `scrollBy` takes the page with it. */
+describe("a sort change (#351)", () => {
+  const four = [row("#05-12"), row("#05-13"), row("#06-01"), row("#07-02")];
+  const reversed = [...four].reverse();
+  const head = (name: string) =>
+    within(screen.getByRole("columnheader", { name: new RegExp(name) })).getByRole("button");
+
+  function model(listTop: number) {
+    const state = { scrolled: 0 };
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: Element,
+    ) {
+      const child = this.closest("tbody > *");
+      const tbody = this.closest("tbody");
+      if (tbody === null) return { top: 0, bottom: 0, height: 0 } as DOMRect;
+      const index = child === null ? 0 : Array.from(tbody.children).indexOf(child);
+      const top = listTop + index * 100 - state.scrolled;
+      return { top, bottom: top + 100, height: 100 } as DOMRect;
+    });
+    const scroll = vi.spyOn(window, "scrollBy").mockImplementation((options?: unknown) => {
+      if (typeof options === "object" && options !== null && "top" in options) {
+        if (typeof options.top === "number") state.scrolled += options.top;
+      }
+    });
+    return { state, scroll };
+  }
+
+  /* Every sort is answered by the test, in `reads`; the default order is answered at once. */
+  function serveSorts(first: HouseholdAttention[] = four) {
+    const reads = new Map<string, ReturnType<typeof held>>();
+    serve((query) => {
+      const sort = query.get("sort");
+      if (sort === null || query.get("offset") !== "0") return page(first);
+      const read = held();
+      reads.set(sort, read);
+      return read.promise;
+    });
+    return reads;
+  }
+
+  async function shown(listTop: number) {
+    render(<AttentionList />);
+    await screen.findByText(door("Blk 123, #05-12"));
+    return model(listTop);
+  }
+
+  async function requested(reads: Map<string, ReturnType<typeof held>>, sort: string) {
+    await waitFor(() => {
+      expect(reads.has(sort)).toBe(true);
+    });
+    const read = reads.get(sort);
+    if (read === undefined) throw new Error("not asked for");
+    return read;
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    document.documentElement.style.removeProperty("overflow-anchor");
+  });
+
+  it("scrolls nothing at the press, and brings the new first row into view when the answer lands", async () => {
+    const user = userEvent.setup();
+    const reads = serveSorts();
+    const { scroll } = await shown(-150);
+
+    await pressByKey(user, head("Door"));
+    const read = await requested(reads, "door");
+    expect(doors()).toEqual(["#05-12", "#05-13", "#06-01", "#07-02"]);
+    expect(scroll).not.toHaveBeenCalled();
+
+    await read.answer(page(reversed));
+    expect(doors()).toEqual(["#07-02", "#06-01", "#05-13", "#05-12"]);
+    expect(scroll).toHaveBeenCalledExactlyOnceWith({ top: -150, behavior: "instant" });
+    expect(head("Door")).toHaveFocus();
+    expect(document.documentElement.style.getPropertyValue("overflow-anchor")).toBe("");
+  });
+
+  it("scrolls nothing when the list begins in view", async () => {
+    const reads = serveSorts();
+    const { scroll } = await shown(100);
+
+    fireEvent.click(head("Interest"));
+    await (await requested(reads, "interest")).answer(page(reversed));
+    expect(doors()).toEqual(["#07-02", "#06-01", "#05-13", "#05-12"]);
+    expect(scroll).not.toHaveBeenCalled();
+  });
+
+  it("scrolls once, for the newest answer, when a second sort is pressed before the first lands", async () => {
+    const reads = serveSorts();
+    const { scroll } = await shown(-150);
+
+    fireEvent.click(head("Door"));
+    const door = await requested(reads, "door");
+    fireEvent.click(head("Interest"));
+    const interest = await requested(reads, "interest");
+
+    await door.answer(page(reversed));
+    expect(scroll).not.toHaveBeenCalled();
+    await interest.answer(page([at(four, 1), at(four, 0), at(four, 2), at(four, 3)]));
+    expect(scroll).toHaveBeenCalledExactlyOnceWith({ top: -150, behavior: "instant" });
+  });
+
+  it("scrolls nothing for a sort undone before its answer, as the rows never changed", async () => {
+    const reads = serveSorts();
+    const { scroll } = await shown(-150);
+
+    fireEvent.click(head("Door"));
+    const door = await requested(reads, "door");
+    // Last visit after Door is the longest waiting again: the default, read at once.
+    fireEvent.click(head("Last visit"));
+    await waitFor(() => {
+      expect(listRequests().at(-1)).toBe("/households/attention?limit=50&offset=0");
+    });
+    await door.answer(page(reversed));
+
+    expect(doors()).toEqual(["#05-12", "#05-13", "#06-01", "#07-02"]);
+    expect(scroll).not.toHaveBeenCalled();
+  });
+
+  it("leaves a block and a toggle to the browser, though their answers reorder", async () => {
+    const user = userEvent.setup();
+    // The toggle's request carries the block too, so it is checked first.
+    const swapped = [at(four, 1), at(four, 0), at(four, 2), at(four, 3)];
+    serve((query) =>
+      page(query.has("minimumInterest") ? swapped : query.has("blockId") ? reversed : four),
+    );
+    const { scroll } = await shown(-150);
+    await blocksListed();
+
+    await user.selectOptions(blockPicker(), BLOCK_B);
+    await waitFor(() => {
+      expect(doors()).toEqual(["#07-02", "#06-01", "#05-13", "#05-12"]);
+    });
+    await user.click(screen.getByRole("button", { name: "Include medium interest" }));
+    await waitFor(() => {
+      expect(listRequests().at(-1)).toContain("minimumInterest=medium");
+      expect(doors()).toEqual(["#05-13", "#05-12", "#06-01", "#07-02"]);
+    });
+    expect(scroll).not.toHaveBeenCalled();
+  });
+
+  it("leaves Show more to the browser", async () => {
+    const user = userEvent.setup();
+    serve((query) =>
+      query.get("offset") === "2"
+        ? page([row("#08-01"), row("#08-02")], 4)
+        : page(four.slice(0, 2), 4),
+    );
+    const { scroll } = await shown(-150);
+    await user.click(screen.getByRole("button", { name: "Show more (2 of 4)" }));
+    await waitFor(() => {
+      expect(doors()).toHaveLength(4);
+    });
+    expect(scroll).not.toHaveBeenCalled();
+  });
+
+  it("scrolls nothing and leaves anchoring alone when the sort read fails", async () => {
+    const reads = serveSorts();
+    const { scroll } = await shown(-150);
+
+    fireEvent.click(head("Door"));
+    await (await requested(reads, "door")).refuse(new TypeError("Failed to fetch"));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(scroll).not.toHaveBeenCalled();
+    expect(document.documentElement.style.getPropertyValue("overflow-anchor")).toBe("");
+  });
+
+  describe("after Add to list", () => {
+    async function listed() {
+      const user = userEvent.setup();
+      const reads = new Map<string, ReturnType<typeof held>>();
+      const reread = held();
+      let added = false;
+      serve(
+        (query) => {
+          const sort = query.get("sort");
+          if (sort !== null) {
+            const read = held();
+            reads.set(sort, read);
+            return read.promise;
+          }
+          return added ? reread.promise : page(four);
+        },
+        () => {
+          added = true;
+        },
+      );
+      const { scroll } = await shown(-150);
+      const [first] = screen.getAllByRole("button", { name: "Add to list" });
+      if (first === undefined) throw new Error("no Add to list");
+      await user.click(first);
+      const sheet = within(screen.getByRole("dialog"));
+      await user.type(sheet.getByLabelText("What should the next visit do?"), "Bring the booklet");
+      const add = sheet.getByRole("button", { name: "Add to list" });
+      await waitFor(() => {
+        expect(add).toBeEnabled();
+      });
+      await user.click(add);
+      return { reads, reread, scroll };
+    }
+
+    it("scrolls nothing for the reload, though it reorders", async () => {
+      const { reread, scroll } = await listed();
+      await reread.answer(page([at(four, 3), at(four, 2), at(four, 1)]));
+      await screen.findByText("Added to the follow-up list.");
+      expect(scroll).not.toHaveBeenCalled();
+    });
+
+    it("has its sentence gone in the commit of the press on a head", async () => {
+      const { reread } = await listed();
+      await reread.answer(page(four.slice(1)));
+      await screen.findByText("Added to the follow-up list.");
+
+      fireEvent.click(head("Door"));
+      expect(screen.queryByText("Added to the follow-up list.")).toBeNull();
+    });
+  });
+});
+
+describe("Longest waiting first on cards (#351)", () => {
+  const SAID = "Sorted by longest waiting.";
+  const two = [row("#05-12"), row("#05-13")];
+
+  async function opened(rows = two, total = rows.length) {
+    searchParams.value = new URLSearchParams("sort=interest");
+    window.history.replaceState(NEXT, "", "/admin/attention?sort=interest");
+    serveRows(rows, total);
+    render(<AttentionList />);
+    await screen.findByText(door("Blk 123, #05-12"));
+  }
+  const button = () => screen.getByRole("button", { name: "Longest waiting first" });
+  const head = (name: string) =>
+    within(screen.getByRole("columnheader", { name: new RegExp(name) })).getByRole("button");
+
+  it("says what the list is sorted by, in place of the button, and gives it the focus by key", async () => {
+    const user = userEvent.setup();
+    await opened();
+    await pressByKey(user, button());
+    expect(address()).toBe("/admin/attention");
+    const words = await screen.findByText(SAID);
+    expect(words).toHaveFocus();
+    expect(screen.queryByRole("button", { name: "Longest waiting first" })).toBeNull();
+  });
+
+  it("draws the words after a tap that focused nothing, and takes no focus", async () => {
+    await opened();
+    expect(document.body).toHaveFocus();
+    fireEvent.click(button());
+    const words = await screen.findByText(SAID);
+    expect(words).not.toHaveFocus();
+    expect(document.body).toHaveFocus();
+  });
+
+  it("takes the words away with the next block, toggle, search, sort or Clear filters", async () => {
+    const user = userEvent.setup();
+    await opened();
+    await blocksListed();
+    const press = async () => {
+      await user.click(button());
+      await screen.findByText(SAID);
+    };
+
+    await press();
+    await user.selectOptions(blockPicker(), BLOCK_B);
+    expect(screen.queryByText(SAID)).toBeNull();
+
+    await user.click(head("Door"));
+    await press();
+    await user.click(screen.getByRole("button", { name: "Include medium interest" }));
+    expect(screen.queryByText(SAID)).toBeNull();
+
+    // Back to the default sort is the address the words were said at: they must not return.
+    await user.click(head("Door"));
+    await press();
+    await user.click(head("Door"));
+    expect(screen.queryByText(SAID)).toBeNull();
+    await user.click(head("Last visit"));
+    expect(screen.queryByText(SAID)).toBeNull();
+
+    await user.click(head("Door"));
+    await press();
+    await user.type(searchBox(), "1");
+    expect(screen.queryByText(SAID)).toBeNull();
+
+    await user.click(head("Door"));
+    await press();
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(screen.queryByText(SAID)).toBeNull();
+  });
+
+  it("keeps the words through the answer and Show more", async () => {
+    const user = userEvent.setup();
+    await opened(two, 4);
+    await user.click(button());
+    await screen.findByText(SAID);
+    await user.click(await screen.findByRole("button", { name: /^Show more/ }));
+    await waitFor(() => {
+      expect(listRequests().at(-1)).toContain("offset=2");
+    });
+    expect(screen.getByText(SAID)).toBeInTheDocument();
+  });
+});
