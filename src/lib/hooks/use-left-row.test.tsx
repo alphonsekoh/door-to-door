@@ -1,15 +1,26 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState } from "react";
+import { type RefObject, useState } from "react";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { LeftLine, withLeftLine } from "@/components/ui/left-line";
 import { heldForRow } from "@/lib/anchoring";
 import { useLeftRow } from "@/lib/hooks/use-left-row";
+import { useModal } from "@/lib/hooks/use-modal";
 import { leftRowAttr } from "@/lib/lists/left-row";
 import { focusDropped, pressByKey } from "../../../test/focus-dropped";
 
 type Answer = () => void;
 type Held = { answer: Answer; reread: Answer };
+
+/* A modal that names `returnFocus` and goes as the list drops its row, as a sheet does. */
+function Modal({ returnFocus }: { returnFocus: RefObject<HTMLElement | null> }) {
+  const { overlay, panel } = useModal(() => undefined, undefined, true, returnFocus);
+  return (
+    <div ref={overlay}>
+      <div ref={panel} role="dialog" aria-label="Open" tabIndex={-1} />
+    </div>
+  );
+}
 
 /* A list of two rows. Done is disabled while its change is out, and when the
    change is answered the row leaves, or stays with `stays`. */
@@ -25,9 +36,15 @@ function List({
   clearsAfterPress = false,
   replaced = false,
   together = false,
+  table = false,
+  modal = false,
   dropsToo,
   start = ["a", "b", "c"],
 }: {
+  /* Rows and the sentence are table rows, as a wide list's are. */
+  table?: boolean;
+  /* A modal is open until the row is dropped, returning focus to the sentence. */
+  modal?: boolean;
   /* The list sits in a `data-scroll-together` wrapper, as an emptied list's sentence and line do. */
   together?: boolean;
   /* The read that drops the row drops this one too. */
@@ -86,6 +103,7 @@ function List({
 
   return (
     <div>
+      {modal && ids.includes("b") ? <Modal returnFocus={rows.line} /> : null}
       <button type="button">Elsewhere</button>
       <button
         type="button"
@@ -139,29 +157,64 @@ function List({
         Remount
       </button>
       <div {...(together ? { "data-scroll-together": "" } : {})}>
-        <ul key={remounted} {...(inSheet ? { "data-sheet-body": "" } : {})}>
-          {withLeftLine(
-            ids,
-            gone,
-            (id) => id,
-            (id, at) => (
-              <li {...leftRowAttr("list", id)}>
-                {id}
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void done(id, at)}
-                  aria-label={`Done ${id}`}
-                >
-                  Done
-                </button>
-              </li>
-            ),
-            (left) => (
-              <LeftLine rows={rows} left={left} />
-            ),
-          )}
-        </ul>
+        {table ? (
+          <table>
+            <thead>
+              <tr>
+                <th>Name</th>
+              </tr>
+            </thead>
+            <tbody>
+              {withLeftLine(
+                ids,
+                gone,
+                (id) => id,
+                (id, at) => (
+                  <tr {...leftRowAttr("list", id)}>
+                    <td>
+                      {id}
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void done(id, at)}
+                        aria-label={`Done ${id}`}
+                      >
+                        Done
+                      </button>
+                    </td>
+                  </tr>
+                ),
+                (left) => (
+                  <LeftLine rows={rows} left={left} as="tr" />
+                ),
+              )}
+            </tbody>
+          </table>
+        ) : (
+          <ul key={remounted} {...(inSheet ? { "data-sheet-body": "" } : {})}>
+            {withLeftLine(
+              ids,
+              gone,
+              (id) => id,
+              (id, at) => (
+                <li {...leftRowAttr("list", id)}>
+                  {id}
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void done(id, at)}
+                    aria-label={`Done ${id}`}
+                  >
+                    Done
+                  </button>
+                </li>
+              ),
+              (left) => (
+                <LeftLine rows={rows} left={left} />
+              ),
+            )}
+          </ul>
+        )}
       </div>
     </div>
   );
@@ -179,6 +232,8 @@ function setup(
     clearsAfterPress?: boolean;
     replaced?: boolean;
     together?: boolean;
+    table?: boolean;
+    modal?: boolean;
     dropsToo?: string;
     start?: string[];
   } = {},
@@ -316,6 +371,9 @@ describe("useLeftRow keeping the screen still", () => {
     button?: [number, number];
     /* A sync row pinned over the page's top. */
     bar?: [number, number];
+    /* A table's head; the sentence's `<p>` sits this far below its `tr`'s top. */
+    head?: [number, number];
+    inset?: number;
   }) {
     // jsdom lays nothing out: a page tall enough that a scroll down is never past its end.
     Object.defineProperty(document.documentElement, "scrollHeight", {
@@ -329,13 +387,17 @@ describe("useLeftRow keeping the screen still", () => {
       // A scroller sits at the top of the viewport.
       const [top, bottom] = this.hasAttribute("data-sync-pinned")
         ? (sizes.bar ?? [0, 0])
-        : this.hasAttribute("data-sheet-body")
-          ? (sizes.body ?? [0, 600])
-          : this.tagName === "BUTTON" && sizes.button !== undefined
-            ? sizes.button
-            : this.textContent.startsWith("Done")
-              ? sizes.line
-              : sizes.row;
+        : this.tagName === "TH"
+          ? (sizes.head ?? [0, 0])
+          : this.getAttribute("role") === "status" && sizes.inset !== undefined
+            ? [sizes.line[0] + sizes.inset, sizes.line[1]]
+            : this.hasAttribute("data-sheet-body")
+              ? (sizes.body ?? [0, 600])
+              : this.tagName === "BUTTON" && sizes.button !== undefined
+                ? sizes.button
+                : this.textContent.startsWith("Done")
+                  ? sizes.line
+                  : sizes.row;
       return { top, bottom, height: bottom - top } as DOMRect;
     });
     return scrollBy;
@@ -373,6 +435,8 @@ describe("useLeftRow keeping the screen still", () => {
       line: [number, number];
       body?: [number, number];
       bar?: [number, number];
+      head?: [number, number];
+      inset?: number;
     },
     {
       clientY = 330,
@@ -654,11 +718,17 @@ describe("useLeftRow keeping the screen still", () => {
     });
 
     it("lets the sentence rise to a tap at the row's top, no higher than 12px above it", async () => {
+      const seen: string[] = [];
+      vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (this: Element) {
+        seen.push(this instanceof HTMLElement ? this.style.scrollMarginTop : "");
+      });
       const scrollBy = await tapped(
         { row: [60, 236], button: [60, 104], line: [60, 126] },
         { clientY: 64 },
       );
       expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: 8, behavior: "instant" });
+      // The floor is 64 - 12 = 52 in a view at 0, below the 56px clearance.
+      expect(seen).toEqual(["52px"]);
     });
 
     it("keeps the top at the row's for a key press", async () => {
@@ -813,6 +883,33 @@ describe("useLeftRow keeping the screen still", () => {
       );
       expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: -322, behavior: "instant" });
       expect(seen.map((one) => one.margin)).toEqual(["15px"]);
+    });
+
+    it("measures the floor to the sentence's own top, a `tr`'s padding below the row's", async () => {
+      const seen = nearest();
+      const scrollBy = await tapped(
+        { row: [-400, 100], button: [0, 60], line: [-400, -222], inset: 12 },
+        { clientY: 27, props: { table: true } },
+      );
+      expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: -322, behavior: "instant" });
+      expect(seen.map((one) => one.margin)).toEqual(["27px"]);
+    });
+
+    it("keeps the top under a table's head that is stuck over the page", async () => {
+      const seen = nearest();
+      const scrollBy = await tapped(
+        { ...band, head: [0, 50] },
+        { clientY: 30, props: { table: true } },
+      );
+      expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: -450, behavior: "instant" });
+      expect(seen.map((one) => one.margin)).toEqual(["50px"]);
+    });
+
+    it("is on the sentence when a modal closing in the arrival's commit scrolls it into view", async () => {
+      const seen = nearest();
+      await tapped(band, { clientY: 20, props: { modal: true } });
+      // The modal's return focus is the one scroll, and it already sees the band.
+      expect(seen).toEqual([{ margin: "8px", arg: { block: "nearest" } }]);
     });
 
     it("keeps the top under a pinned sync row", async () => {

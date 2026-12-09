@@ -393,6 +393,37 @@ describe("pinnedFoot", () => {
     bar(-10);
     expect(pinnedFoot()).toBe(0);
   });
+
+  describe("with the sentence in a table", () => {
+    function inTable(headBottom: number) {
+      const sentence = document.createElement("p");
+      const table = document.createElement("table");
+      table.innerHTML = "<thead><tr><th>Name</th></tr></thead><tbody><tr><td></td></tr></tbody>";
+      part(table, "td").append(sentence);
+      document.body.append(table);
+      box(part(table, "th"), headBottom - 40, headBottom);
+      return sentence;
+    }
+
+    it("reaches the table head's foot", () => {
+      expect(pinnedFoot(inTable(48))).toBe(48);
+    });
+
+    it("reaches the lowest of the banner, the sync row and the head", () => {
+      document.documentElement.style.setProperty("--banner-top", "40px");
+      bar(84);
+      expect(pinnedFoot(inTable(48))).toBe(84);
+      expect(pinnedFoot(inTable(120))).toBe(120);
+    });
+
+    it("counts a head that is not shown, a card layout's, as 0", () => {
+      expect(pinnedFoot(inTable(0))).toBe(0);
+    });
+
+    it("ignores a sentence outside any table", () => {
+      expect(pinnedFoot(document.createElement("p"))).toBe(0);
+    });
+  });
 });
 
 describe("aboveShift", () => {

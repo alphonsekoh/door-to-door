@@ -229,13 +229,15 @@ export const SYNC_PINNED = "data-sync-pinned";
 
 /*
  * How far down the view what is pinned over the page's top reaches now: the update banner
- * (`--banner-top` on <html>, 0 when none) and the pinned sync row under it. The banner's 0 keeps
+ * (`--banner-top` on <html>, 0 when none), the pinned sync row under it, and the head of the
+ * sentence's table (sticky on wide screens; `display: none` as cards, so 0). The banner's 0 keeps
  * it from going above the view's top.
  */
-export function pinnedFoot(): number {
+export function pinnedFoot(sentence?: Element | null): number {
   const banner = parseFloat(document.documentElement.style.getPropertyValue("--banner-top")) || 0;
   const sync = document.querySelector(`[${SYNC_PINNED}]`)?.getBoundingClientRect().bottom ?? 0;
-  return Math.max(banner, sync);
+  const head = sentence?.closest("table")?.querySelector("th")?.getBoundingClientRect().bottom ?? 0;
+  return Math.max(banner, sync, head);
 }
 
 /*

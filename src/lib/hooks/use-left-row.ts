@@ -365,9 +365,15 @@ export function useLeftRow(): LeftRows {
                 view,
                 clearance,
                 tap,
-                pinned: scroller === null ? pinnedFoot() : -Infinity,
+                pinned: scroller === null ? pinnedFoot(sentence) : -Infinity,
               });
-        band = scroller === null && floor < view + clearance ? Math.floor(floor - view) : null;
+        // The margin sits on the sentence, which a `tr`'s padding puts below the row's top.
+        band =
+          scroller === null && floor < view + clearance
+            ? Math.floor(
+                floor - view + (scrollTarget(sentence).getBoundingClientRect().top - box.top),
+              )
+            : null;
         const ceiling = ceilingOf(sentence, scroller) + toContent;
         // Above: keep what followed the row where it was, the sentence's foot at its old foot,
         // unless that leaves the old tap point above the sentence's middle (D-332-1). A member
