@@ -110,11 +110,15 @@ export function usePressFocus(): {
   stop: () => void;
   /* Forgets the press, so no later outcome gives focus back for it. */
   forget: () => void;
-  giveBack: (fallback?: RefObject<HTMLElement | null>, options?: { scroll?: boolean }) => void;
+  giveBack: (
+    fallback?: RefObject<HTMLElement | null>,
+    options?: { scroll?: boolean; owed?: boolean },
+  ) => void;
 } {
   const pressed = useRef<HTMLButtonElement | null>(null);
   const fallbackRef = useRef<RefObject<HTMLElement | null> | null>(null);
   const scrollRef = useRef(true);
+  const owedRef = useRef(false);
   const scrolled = useRef(false);
   const unwatch = useRef<(() => void) | null>(null);
   /* A count, not a value: an outcome can repeat with nothing else changed. */
@@ -130,20 +134,29 @@ export function usePressFocus(): {
     const button = pressed.current;
     const fallback = fallbackRef.current?.current ?? null;
     const scroll = scrollRef.current;
+    const owed = owedRef.current;
     const stayed = !scrolled.current;
     scrolled.current = false;
     stopWatching();
     pressed.current = null;
     fallbackRef.current = null;
     scrollRef.current = true;
-    if (document.activeElement !== document.body) return;
+    owedRef.current = false;
+    const active = document.activeElement;
+    const onPage = active === document.body;
     if (button === null) {
+      if (fallback?.isConnected !== true) return;
+      // Whatever holds the fallback (the panel a WebKit tap focused) gives it up; a field never does (D-208-7).
+      if (owed && active instanceof Element && active.contains(fallback)) {
+        fallback.focus({ preventScroll: true });
+      }
       /* A member who scrolled on during the wait is not pulled back to it. */
-      if (scroll && stayed && fallback?.isConnected) {
+      if (onPage && scroll && stayed) {
         scrollTarget(fallback).scrollIntoView({ block: "nearest", behavior: "instant" });
       }
       return;
     }
+    if (!onPage) return;
     if (button.isConnected && !button.disabled) {
       button.focus({ preventScroll: true });
     } else if (fallback?.isConnected) {
@@ -167,9 +180,13 @@ export function usePressFocus(): {
     stopWatching();
   }, [stopWatching]);
   const giveBack = useCallback(
-    (fallback?: RefObject<HTMLElement | null>, { scroll = true }: { scroll?: boolean } = {}) => {
+    (
+      fallback?: RefObject<HTMLElement | null>,
+      { scroll = true, owed = false }: { scroll?: boolean; owed?: boolean } = {},
+    ) => {
       fallbackRef.current = fallback ?? null;
       scrollRef.current = scroll;
+      owedRef.current = owed;
       setOutcomes((count) => count + 1);
     },
     [],

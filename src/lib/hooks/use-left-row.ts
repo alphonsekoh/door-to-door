@@ -12,6 +12,7 @@ import {
   scrollerOf,
   tapOf,
 } from "@/lib/hold-still";
+import { modalsOpened } from "@/lib/hooks/use-modal";
 import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import type { Read } from "@/lib/lists/held";
 import { type LeftRow, drawnRows, groupOf, leftPlace, leftRowElement } from "@/lib/lists/left-row";
@@ -129,6 +130,9 @@ type Measured = {
  * D-315-4). A scroll the browser lowered during the wait (a page that got shorter)
  * is undone unless the member scrolled: the row is read against the view they left.
  *
+ * A press that opened a sheet or confirm owes focus back: its sentence takes it as it is
+ * drawn, tapped or keyed, with no scroll of its own (D-350-1).
+ *
  * It also keeps the rows whose change saved, for a row to say once the list's
  * re-read has failed (D-315-5), until a whole read lands (D-315-7).
  */
@@ -146,6 +150,10 @@ export function useLeftRow(): LeftRows {
   const pressed = useRef(false);
   /* The press focused a button: the sentence takes its focus (D-300-5), and a key press is left to its scroll. */
   const noted = useRef(false);
+  /* Modals opened by the last press: a sheet that opened since took focus, and owes it back (D-350-2). */
+  const opensAtPress = useRef(0);
+  /* The row left through a modal opened by its press: its sentence takes focus however it is drawn. */
+  const owed = useRef(false);
   /* Where the pressed row sat as it left, read once by the sentence that replaces it. */
   const measured = useRef<Measured | null>(null);
   /* The re-read failed. */
@@ -203,6 +211,8 @@ export function useLeftRow(): LeftRows {
     notePressed();
     anchorAgain();
     pressed.current = true;
+    opensAtPress.current = modalsOpened();
+    owed.current = false;
     unwatch();
     fieldWasFocused.current = false;
     const onFocus = (event: FocusEvent) => {
@@ -226,6 +236,7 @@ export function useLeftRow(): LeftRows {
     ) => {
       const wasPressed = pressed.current;
       pressed.current = false;
+      owed.current = wasPressed && modalsOpened() > opensAtPress.current;
       unwatch();
       failedRead.current = false;
       gaveBack.current = false;
@@ -281,6 +292,7 @@ export function useLeftRow(): LeftRows {
   );
   /* Not `stop`: a press site clears right after `notePress`, which is watching. */
   const clear = useCallback(() => {
+    owed.current = false;
     anchorAgain();
     measured.current = null;
     current.current = null;
@@ -299,6 +311,7 @@ export function useLeftRow(): LeftRows {
   const failed = useCallback(
     (read?: Read) => {
       failedRead.current = true;
+      owed.current = false;
       anchorAgain();
       measured.current = null;
       if (read !== "poll") setSaved(readFailed);
@@ -391,7 +404,9 @@ export function useLeftRow(): LeftRows {
       const spent = failedRead.current && (gaveBack.current || !noted.current);
       failedRead.current = false;
       gaveBack.current = false;
-      giveBackPress(line, { scroll: !scrolledOn && !spent });
+      const owe = owed.current;
+      owed.current = false;
+      giveBackPress(line, { scroll: !scrolledOn && !spent, owed: owe });
     },
     [giveBackPress, anchorAgain, moved],
   );
