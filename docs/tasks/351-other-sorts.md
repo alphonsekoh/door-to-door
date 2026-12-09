@@ -87,7 +87,7 @@ the owner**.
 ## Evidence
 
 - Gates: 367 files, 7265 tests under coverage; lint, typecheck and format clean. Linux
-  container E2E: _pending_.
+  container E2E on e76b7d5 (dev d639c75): 251 passed, 42 skipped, 0 failed.
 - Review passed; should-fix done (the `order` prop's comment: "the order the rows are drawn
   in"); test nits done.
 - Bite proofs: the builder's 8, plus the `said` reset and `order={filters.sort}` from the fix
