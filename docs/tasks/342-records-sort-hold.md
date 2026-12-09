@@ -62,6 +62,16 @@ Choices 1 to 3 below were taken as defaults by the orchestrator and are **open t
   order, which jsdom sees, and the device check covered layout). `wide-screens.spec.ts`'s
   Records sort runs at the page top, where nothing moves.
 
+## Notes from later tasks
+
+- **D-342-3, refined by D-351-2:** `order` is the order of the rows drawn, not the order asked
+  for; a server-sorted list stores it with each answer, so the branch fires at the answer.
+- **D-342-4, refined by D-351-9:** the first row's room is `roomOf`, which also counts a sheet
+  body's edges and scroll padding.
+- **D-342-9, refined by D-351-13:** Needs a return visit and the planner's picker opt in to
+  the order branch too (`still={false}`; D-331-12 stands for polls). Records is still the only
+  list that polls.
+
 ## How existing decisions are handled
 
 | Decision                   | Handling                                                               | By               |
@@ -112,7 +122,7 @@ Choices 1 to 3 below were taken as defaults by the orchestrator and are **open t
 - If a commit ever changed a `HoldStill` line and the order together, `HoldReorder` would undo
   that line's compensation and the final place would follow the first-row rule.
 - The sheet body's clearance is 0 and its ceiling ignores docked actions. Unreachable today
-  (D-331-12).
+  (D-331-12). _Answered by D-351-9: `roomOf` counts a body's edges and padding._
 - On cards the clearance counts the table head, which is not drawn there. Reachable from
   "Newest first", harmless: the first card lands up to 44px lower (88px at 32px).
 - A record that arrives between the sort and its pick's answer, sorting first, may land under
