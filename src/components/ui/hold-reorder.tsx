@@ -2,7 +2,7 @@
 
 import { Component, type ReactNode } from "react";
 import { heldForRow, holdAnchoring } from "@/lib/anchoring";
-import { ceilingOf, clearanceOf, scrollOf, scrollerOf } from "@/lib/hold-still";
+import { clearanceOf, roomOf, scrollOf, scrollerOf } from "@/lib/hold-still";
 import { leftRowAttr, leftRowElement } from "@/lib/lists/left-row";
 import {
   type Box,
@@ -59,7 +59,9 @@ export class HoldReorder extends Component<Props, Record<string, never>, Snapsho
     if (prev.order !== order) {
       const was = prev.ids[0];
       const row = was === undefined ? null : leftRowElement(list, was);
-      const scroller = row === null ? null : scrollerOf(row);
+      // No row to find the scroller from: the rows appear where an empty line was.
+      if (row === null) return null;
+      const scroller = scrollerOf(row);
       return {
         kind: "first",
         scroller,
@@ -148,8 +150,7 @@ export class HoldReorder extends Component<Props, Record<string, never>, Snapsho
           firstRowShift({
             top: rect.top + moved,
             bottom: rect.bottom + moved,
-            clearance: (scroller?.getBoundingClientRect().top ?? 0) + clearanceOf(row, scroller),
-            ceiling: ceilingOf(row, scroller),
+            ...roomOf(row, scroller),
           }) - moved;
       }
     }
