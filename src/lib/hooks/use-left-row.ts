@@ -150,8 +150,18 @@ export function useLeftRow(): LeftRows {
   const pressed = useRef(false);
   /* The press focused a button: the sentence takes its focus (D-300-5), and a key press is left to its scroll. */
   const noted = useRef(false);
-  /* Modals opened by the last press: a sheet that opened since took focus, and owes it back (D-350-2). */
+  /* The modal count at the last press, and whether one opened in the press's own commit: a sheet
+     that did took focus, and owes it back (D-350-2). Latched in a timeout after the commit, so a
+     sheet opened later from elsewhere on the page is not the press's. */
   const opensAtPress = useRef(0);
+  const opened = useRef(false);
+  const latch = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const latched = useCallback(() => {
+    if (latch.current === null) return;
+    clearTimeout(latch.current);
+    latch.current = null;
+    opened.current = modalsOpened() > opensAtPress.current;
+  }, []);
   /* The row left through a modal opened by its press: its sentence takes focus however it is drawn. */
   const owed = useRef(false);
   /* Where the pressed row sat as it left, read once by the sentence that replaces it. */
@@ -196,6 +206,12 @@ export function useLeftRow(): LeftRows {
     watching.current = null;
   }, []);
   useEffect(() => unwatch, [unwatch]);
+  useEffect(
+    () => () => {
+      if (latch.current !== null) clearTimeout(latch.current);
+    },
+    [],
+  );
 
   const giveBack = useCallback<typeof giveBackPress>(
     (...args) => {
@@ -212,6 +228,9 @@ export function useLeftRow(): LeftRows {
     anchorAgain();
     pressed.current = true;
     opensAtPress.current = modalsOpened();
+    opened.current = false;
+    if (latch.current !== null) clearTimeout(latch.current);
+    latch.current = setTimeout(latched, 0);
     owed.current = false;
     unwatch();
     fieldWasFocused.current = false;
@@ -226,7 +245,7 @@ export function useLeftRow(): LeftRows {
     };
     noted.current = document.activeElement instanceof HTMLButtonElement;
     press.current = { tap: tapOf(click.current), focusAt: document.activeElement };
-  }, [notePressed, anchorAgain, unwatch]);
+  }, [notePressed, anchorAgain, unwatch, latched]);
 
   const leave = useCallback(
     (
@@ -236,7 +255,9 @@ export function useLeftRow(): LeftRows {
     ) => {
       const wasPressed = pressed.current;
       pressed.current = false;
-      owed.current = wasPressed && modalsOpened() > opensAtPress.current;
+      // An answer faster than the timeout reads the count now: nothing else has run since.
+      latched();
+      owed.current = wasPressed && opened.current;
       unwatch();
       failedRead.current = false;
       gaveBack.current = false;
@@ -288,7 +309,7 @@ export function useLeftRow(): LeftRows {
       };
       setLeft(current.current);
     },
-    [anchorAgain, unwatch],
+    [anchorAgain, unwatch, latched],
   );
   /* Not `stop`: a press site clears right after `notePress`, which is watching. */
   const clear = useCallback(() => {

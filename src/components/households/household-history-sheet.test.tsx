@@ -479,4 +479,38 @@ describe("a row removed inside the panel by a tap (#350)", () => {
       expect(line).toHaveFocus();
     });
   });
+
+  /* The sentence is focused without a scroll; the sheet body's focus scroll clears the sentence by
+     the nav and would pull a tap near the panel's top, or a member who has scrolled, back to it. */
+  it.each([
+    ["with no wheel", false],
+    ["after a wheel on the panel during the re-read", true],
+  ])("brings no sentence into view by the sheet body's own scroll, %s", async (_name, wheel) => {
+    serve((call) => ({ ...history, followUps: call === 1 ? [owed] : [] }));
+    render(<Opener />);
+    fireEvent.click(screen.getByRole("button", { name: "History" }));
+    const panel = await screen.findByRole("dialog", { name: "History of Blk 123 · #05-123" });
+    const remove = await within(panel).findByRole("button", { name: "Remove from list" });
+    panel.focus();
+    fireEvent.click(remove);
+    fireEvent.change(await screen.findByLabelText("Why take it off the list?"), {
+      target: { value: "Moved away" },
+    });
+    const scrolled = vi
+      .spyOn(Element.prototype, "scrollIntoView")
+      .mockImplementation(() => undefined);
+    fireEvent.click(
+      within(screen.getByRole("dialog", { name: /Remove/ })).getByRole("button", {
+        name: "Remove from list",
+      }),
+    );
+    if (wheel) fireEvent.wheel(panel);
+
+    const line = await within(panel).findByText("Removed from the list.");
+    await waitFor(() => {
+      expect(line).toHaveFocus();
+    });
+    expect(scrolled.mock.contexts).not.toContain(line);
+    scrolled.mockRestore();
+  });
 });

@@ -193,6 +193,14 @@ function List({
       <button
         type="button"
         onClick={() => {
+          setDialog({ id: "other", at: 0, active: true });
+        }}
+      >
+        Edit other
+      </button>
+      <button
+        type="button"
+        onClick={() => {
           setDialog(null);
         }}
       >
@@ -482,6 +490,27 @@ describe("useLeftRow after a sheet opened from the row", () => {
     confirm();
     await flush(() => {
       held.answer();
+    });
+    const line = await screen.findByRole("status");
+    expect(line).not.toHaveFocus();
+    expect(document.body).toHaveFocus();
+  });
+
+  it("gives nothing when the sheet that opened while the change was out was not the press's own", async () => {
+    const held = setup({ slow: true });
+    fireEvent.click(screen.getByRole("button", { name: "Done a" }));
+    // The press's own commit is over; a sheet opened now belongs to something else.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Edit other" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel", hidden: true }));
+    expect(screen.queryByRole("dialog", { hidden: true })).toBeNull();
+    await flush(() => {
+      held.answer();
+    });
+    await flush(() => {
+      held.reread();
     });
     const line = await screen.findByRole("status");
     expect(line).not.toHaveFocus();

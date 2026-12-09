@@ -90,6 +90,10 @@ export function watchScrolling(onScroll: () => void): () => void {
  * the button that read the rows now above it, and a scroll would carry the
  * member past them (D-300-8).
  *
+ * An `owed` fallback takes focus with `preventScroll`, from the page or from
+ * whatever holds it, never from a field or another control; the scroll
+ * decision is unchanged.
+ *
  * A press that noted no button (an iPhone tap focuses nothing) gets no
  * focus, but a fallback that is drawn is still brought into view with
  * `nearest`: where the opener was might have been under the nav or off the

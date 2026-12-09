@@ -52,6 +52,7 @@ export function LeftLine({
       key={left.n}
       ref={place}
       tabIndex={-1}
+      data-left-line=""
       role="status"
       className={`${as === "tr" ? "scroll-clear-list-head scroll-clear-sentence-bottom" : CLEAR[clear]} ${(left.tone ?? tone) === "info" ? "notice-info" : "notice-success"}`}
     >
