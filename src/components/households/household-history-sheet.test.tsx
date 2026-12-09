@@ -454,3 +454,29 @@ describe("a notice inside the panel takes focus (#300)", () => {
     expect(within(panel).queryByRole("button", { name: "Add to follow-up list" })).toBeNull();
   });
 });
+
+/* WebKit's tap on a button focuses nothing in it, and goes to its nearest focusable ancestor: the
+   panel. The sheet that closes gives focus back to the panel, and the sentence still takes it (D-350-3). */
+describe("a row removed inside the panel by a tap (#350)", () => {
+  it("moves focus from the panel to the sentence that replaces the row", async () => {
+    serve((call) => ({ ...history, followUps: call === 1 ? [owed] : [] }));
+    render(<Opener />);
+    fireEvent.click(screen.getByRole("button", { name: "History" }));
+    const panel = await screen.findByRole("dialog", { name: "History of Blk 123 · #05-123" });
+    const remove = await within(panel).findByRole("button", { name: "Remove from list" });
+    panel.focus();
+    fireEvent.click(remove);
+    fireEvent.change(await screen.findByLabelText("Why take it off the list?"), {
+      target: { value: "Moved away" },
+    });
+    const confirm = within(screen.getByRole("dialog", { name: /Remove/ })).getByRole("button", {
+      name: "Remove from list",
+    });
+    fireEvent.click(confirm);
+
+    const line = await within(panel).findByText("Removed from the list.");
+    await waitFor(() => {
+      expect(line).toHaveFocus();
+    });
+  });
+});

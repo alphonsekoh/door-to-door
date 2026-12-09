@@ -1426,6 +1426,24 @@ describe("a note that leaves its section (#300)", () => {
     expect(line.closest("ul")).toBe(screen.getByRole("list", { name: "Waiting for review" }));
   });
 
+  it("Withdraw by a tap, which focused nothing, takes focus on Withdrawn. too (D-350-1)", async () => {
+    const release = gate();
+    const user = userEvent.setup();
+    const mine = suggestion({ author: { id: "u1", name: "Alice", image: null } });
+    render(<Parent before={[mine]} after={[]} release={release} />);
+    fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+    await user.type(await screen.findByLabelText("Why withdraw it?"), "Wrong unit");
+    await user.click(screen.getByRole("button", { name: "Withdraw suggestion" }));
+    act(() => {
+      release.go();
+    });
+    const line = await screen.findByText("Withdrawn.");
+    await waitFor(() => {
+      expect(line).toHaveFocus();
+    });
+    expect(line.closest("ul")).toBe(screen.getByRole("list", { name: "Waiting for review" }));
+  });
+
   it("Add to list on a waiting suggestion says what the sheet said there, and no notice above", async () => {
     asViewer("admin", true);
     const release = gate();

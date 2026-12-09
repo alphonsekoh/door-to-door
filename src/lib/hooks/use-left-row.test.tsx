@@ -4,12 +4,46 @@ import { useState } from "react";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { LeftLine, withLeftLine } from "@/components/ui/left-line";
 import { heldForRow } from "@/lib/anchoring";
+import { useModal } from "@/lib/hooks/use-modal";
 import { useLeftRow } from "@/lib/hooks/use-left-row";
 import { leftRowAttr } from "@/lib/lists/left-row";
 import { focusDropped, pressByKey } from "../../../test/focus-dropped";
 
 type Answer = () => void;
 type Held = { answer: Answer; reread: Answer };
+
+/* A step of the flow, and the continuation it releases, which runs a microtask later. */
+async function flush(step: () => void): Promise<void> {
+  await act(async () => {
+    step();
+    await Promise.resolve();
+  });
+}
+
+/* What a row's sheet is: a modal that takes focus, and stays drawn while `active` is false, as one animating out does. */
+function Dialog({
+  active,
+  onConfirm,
+  onCancel,
+}: {
+  active: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  const { overlay, panel } = useModal(onCancel, undefined, active);
+  return (
+    <div ref={overlay}>
+      <div ref={panel} tabIndex={-1} role="dialog" aria-label="Sheet">
+        <button type="button" onClick={onConfirm}>
+          Confirm
+        </button>
+        <button type="button" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </div>
+  );
+}
 
 /* A list of two rows. Done is disabled while its change is out, and when the
    change is answered the row leaves, or stays with `stays`. */
@@ -26,7 +60,13 @@ function List({
   replaced = false,
   dropsToo,
   start = ["a", "b", "c"],
+  sheet = [],
+  holder = false,
 }: {
+  /* The rows whose Done opens a sheet that confirms the change, as a row's Withdraw does. */
+  sheet?: string[];
+  /* The list sits in an element that holds focus, as a panel a tap focused does. */
+  holder?: boolean;
   /* The read that drops the row drops this one too. */
   dropsToo?: string;
   start?: string[];
@@ -52,11 +92,16 @@ function List({
   const [ids, setIds] = useState(start);
   const [busy, setBusy] = useState(false);
   const [remounted, setRemounted] = useState(0);
+  const [dialog, setDialog] = useState<{ id: string; at: number; active: boolean } | null>(null);
   const gone = rows.placed("list", ids);
 
-  async function done(id: string, at: number): Promise<void> {
-    if (!unpressed) rows.notePress();
-    if (clearsAfterPress) rows.clear();
+  async function done(id: string, at: number, confirmed = false): Promise<void> {
+    if (!unpressed && !confirmed) rows.notePress();
+    if (clearsAfterPress && !confirmed) rows.clear();
+    if (sheet.includes(id) && !confirmed) {
+      setDialog({ id, at, active: true });
+      return;
+    }
     setBusy(true);
     await new Promise<void>((resolve) => {
       held.answer = resolve;
@@ -65,6 +110,7 @@ function List({
       { list: "list", id, at, ...(replaced ? { replaced: true as const } : {}) },
       `Done ${id}.`,
     );
+    if (confirmed) setDialog((open) => open && { ...open, active: false });
     if (slow) {
       await new Promise<void>((resolve) => {
         held.reread = resolve;
@@ -135,29 +181,48 @@ function List({
       >
         Remount
       </button>
-      <ul key={remounted} {...(inSheet ? { "data-sheet-body": "" } : {})}>
-        {withLeftLine(
-          ids,
-          gone,
-          (id) => id,
-          (id, at) => (
-            <li {...leftRowAttr("list", id)}>
-              {id}
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void done(id, at)}
-                aria-label={`Done ${id}`}
-              >
-                Done
-              </button>
-            </li>
-          ),
-          (left) => (
-            <LeftLine rows={rows} left={left} />
-          ),
-        )}
-      </ul>
+      {dialog === null ? null : (
+        <Dialog
+          active={dialog.active}
+          onConfirm={() => void done(dialog.id, dialog.at, true)}
+          onCancel={() => {
+            setDialog(null);
+          }}
+        />
+      )}
+      <button
+        type="button"
+        onClick={() => {
+          setDialog(null);
+        }}
+      >
+        Drop dialog
+      </button>
+      <div {...(holder ? { tabIndex: -1, "data-testid": "holder" } : {})}>
+        <ul key={remounted} {...(inSheet ? { "data-sheet-body": "" } : {})}>
+          {withLeftLine(
+            ids,
+            gone,
+            (id) => id,
+            (id, at) => (
+              <li {...leftRowAttr("list", id)}>
+                {id}
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void done(id, at)}
+                  aria-label={`Done ${id}`}
+                >
+                  Done
+                </button>
+              </li>
+            ),
+            (left) => (
+              <LeftLine rows={rows} left={left} />
+            ),
+          )}
+        </ul>
+      </div>
     </div>
   );
 }
@@ -175,6 +240,8 @@ function setup(
     replaced?: boolean;
     dropsToo?: string;
     start?: string[];
+    sheet?: string[];
+    holder?: boolean;
   } = {},
 ) {
   const held = { answer: () => undefined, reread: () => undefined };
@@ -289,6 +356,152 @@ describe("useLeftRow", () => {
 });
 
 /*
+ * A row opened a sheet, and its change closed it: the sentence takes focus as it is drawn,
+ * tapped or keyed, whether the re-read lands while the closing sheet is still on screen or
+ * after it (D-350-1).
+ */
+describe("useLeftRow after a sheet opened from the row", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const confirm = () => {
+    fireEvent.click(screen.getByRole("button", { name: "Confirm", hidden: true }));
+  };
+  const dialog = () => screen.getByRole("dialog", { name: "Sheet", hidden: true });
+
+  /* A tap on Done opens the sheet; a tap on Confirm saves it, and the sheet starts to leave. */
+  async function tappedThrough(props: Parameters<typeof setup>[0] = {}, row = "a") {
+    const held = setup({ sheet: [row], slow: true, ...props });
+    fireEvent.click(screen.getByRole("button", { name: `Done ${row}` }));
+    expect(dialog()).toHaveFocus();
+    confirm();
+    await flush(() => {
+      held.answer();
+    });
+    return held;
+  }
+
+  it("takes focus, with no scroll of its own, when the re-read lands as the closing sheet is still mounted", async () => {
+    const focused = vi.spyOn(HTMLElement.prototype, "focus");
+    const held = await tappedThrough();
+    // The sheet let go as its exit started, though a tap gave it nothing to return to.
+    expect(dialog()).toBeInTheDocument();
+    expect(document.body).toHaveFocus();
+
+    focused.mockClear();
+    await flush(() => {
+      held.reread();
+    });
+    const line = await screen.findByRole("status");
+    expect(line).toHaveFocus();
+    expect(focused.mock.contexts).toEqual([line]);
+    expect(focused).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
+  });
+
+  it("takes focus when the re-read lands after the sheet has gone", async () => {
+    const held = await tappedThrough();
+    fireEvent.click(screen.getByRole("button", { name: "Drop dialog" }));
+    expect(screen.queryByRole("dialog", { hidden: true })).toBeNull();
+    await flush(() => {
+      held.reread();
+    });
+    expect(await screen.findByRole("status")).toHaveFocus();
+  });
+
+  it("takes focus after a key press, as it did", async () => {
+    const user = userEvent.setup();
+    const held = setup({ sheet: ["a"], slow: true });
+    const opener = screen.getByRole("button", { name: "Done a" });
+    await pressByKey(user, opener);
+    expect(dialog()).toHaveFocus();
+    confirm();
+    await flush(() => {
+      held.answer();
+    });
+    await flush(() => {
+      held.reread();
+    });
+    expect(await screen.findByRole("status")).toHaveFocus();
+  });
+
+  it("takes focus, and scrolls nothing, from an element that holds it, as a tapped panel does", async () => {
+    const held = setup({ sheet: ["a"], slow: true, holder: true });
+    const holder = screen.getByTestId("holder");
+    holder.focus();
+    fireEvent.click(screen.getByRole("button", { name: "Done a" }));
+    confirm();
+    await flush(() => {
+      held.answer();
+    });
+    // The close gave focus back to what had it, which is not the page.
+    expect(holder).toHaveFocus();
+
+    const scrolled = vi
+      .spyOn(Element.prototype, "scrollIntoView")
+      .mockImplementation(() => undefined);
+    await flush(() => {
+      held.reread();
+    });
+    expect(await screen.findByRole("status")).toHaveFocus();
+    expect(scrolled).not.toHaveBeenCalled();
+  });
+
+  it("gives nothing for a sheet that was cancelled, nor to the next plain tap", async () => {
+    const held = setup({ sheet: ["a"] });
+    fireEvent.click(screen.getByRole("button", { name: "Done a" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel", hidden: true }));
+    expect(screen.queryByRole("dialog", { hidden: true })).toBeNull();
+    expect(document.body).toHaveFocus();
+
+    fireEvent.click(screen.getByRole("button", { name: "Done b" }));
+    await flush(() => {
+      held.answer();
+    });
+    const line = await screen.findByRole("status");
+    expect(line).not.toHaveFocus();
+    expect(document.body).toHaveFocus();
+  });
+
+  it("gives nothing once the re-read has failed: a sentence a later read draws takes no focus", async () => {
+    const held = await tappedThrough({ fails: true }, "b");
+    await flush(() => {
+      held.reread();
+    });
+    // No sentence is coming from a failed read; a later one drops the row.
+    expect(screen.queryByRole("status")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Drop b" }));
+    const line = await screen.findByRole("status");
+    expect(line).not.toHaveFocus();
+    expect(document.body).toHaveFocus();
+  });
+
+  it("gives nothing for a row left by what the member did not press, though a sheet opened", async () => {
+    const held = setup({ sheet: ["a"], unpressed: true });
+    fireEvent.click(screen.getByRole("button", { name: "Done a" }));
+    confirm();
+    await flush(() => {
+      held.answer();
+    });
+    const line = await screen.findByRole("status");
+    expect(line).not.toHaveFocus();
+    expect(document.body).toHaveFocus();
+  });
+
+  it("leaves focus where the member put it after the sheet closed", async () => {
+    const held = await tappedThrough();
+    const elsewhere = screen.getByRole("button", { name: "Elsewhere" });
+    elsewhere.focus();
+    await flush(() => {
+      held.reread();
+    });
+    const line = await screen.findByRole("status");
+    expect(line).not.toHaveFocus();
+    expect(elsewhere).toHaveFocus();
+  });
+});
+
+/*
  * Where a row leaves with nothing noted (a tap on an iPhone), the page is
  * given back what the row took, so the next row stays under the thumb
  * (D-300-17).
@@ -354,6 +567,28 @@ describe("useLeftRow keeping the screen still", () => {
     });
     await screen.findByRole("status");
     expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: -150, behavior: "instant" });
+  });
+
+  it("makes the same scrolls after a tap through a sheet, the sentence taking focus without one", async () => {
+    const scrollBy = boxes({ row: [-300, -100], line: [-300, -250] });
+    const held = setup({ sheet: ["b"], slow: true });
+    fireEvent.click(screen.getByRole("button", { name: "Done b" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm", hidden: true }));
+    await flush(() => {
+      held.answer();
+    });
+    // After the sheet's own give-back: what is counted is the sentence's.
+    const scrolled = vi
+      .spyOn(Element.prototype, "scrollIntoView")
+      .mockImplementation(() => undefined);
+    await flush(() => {
+      held.reread();
+    });
+    const line = await screen.findByRole("status");
+    expect(line).toHaveFocus();
+    expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: -150, behavior: "instant" });
+    expect(scrolled).toHaveBeenCalledExactlyOnceWith({ block: "nearest", behavior: "instant" });
+    expect(scrolled.mock.contexts).toEqual([line]);
   });
 
   async function tapped(
