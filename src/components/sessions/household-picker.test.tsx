@@ -1,10 +1,11 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { useState } from "react";
 import { HouseholdPicker } from "@/components/sessions/household-picker";
 import type { FollowUp, FollowUpHousehold, InterestLevel } from "@/generated/types.gen";
 import { type PlanRow, toPlanRows } from "@/lib/follow-ups/plan";
+import { pressByKey } from "../../../test/focus-dropped";
 
 const NOW = new Date("2026-10-15T12:00:00");
 
@@ -453,5 +454,169 @@ describe("HouseholdPicker", () => {
     render(<Planner />);
     expect(screen.queryByRole("button", { name: /^History/ })).toBeNull();
     expect(screen.queryByRole("columnheader", { name: "History" })).toBeNull();
+  });
+});
+
+/* A sort is the admin's own change of order: the new first row is brought into view (#351).
+   Every row of a table body, a block's heading too, is 100 tall from `listTop`, in document
+   order, less how far the page has scrolled. */
+describe("a sort change (#351)", () => {
+  function model(listTop: number) {
+    const state = { scrolled: 0 };
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: Element,
+    ) {
+      if (this.hasAttribute("data-sheet-body"))
+        return { top: 100, bottom: 700, height: 600 } as DOMRect;
+      const row = this.closest("tbody > tr");
+      if (row === null) return { top: 0, bottom: 0, height: 0 } as DOMRect;
+      const index = Array.from(document.querySelectorAll("tbody > tr")).indexOf(row);
+      const top = listTop + index * 100 - state.scrolled;
+      return { top, bottom: top + 100, height: 100 } as DOMRect;
+    });
+    const scroll = vi.spyOn(window, "scrollBy").mockImplementation((options?: unknown) => {
+      if (typeof options === "object" && options !== null && "top" in options) {
+        if (typeof options.top === "number") state.scrolled += options.top;
+      }
+    });
+    return { state, scroll };
+  }
+  const press = (name: string) => within(header(name)).getByRole("button");
+  const tops = () =>
+    Array.from(document.querySelectorAll("tbody > tr")).map(
+      (row) => row.getBoundingClientRect().top,
+    );
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    document.documentElement.style.removeProperty("overflow-anchor");
+  });
+
+  it("brings the first row into view for Interest, then Due, one scroll each", async () => {
+    const user = userEvent.setup();
+    render(<Planner />);
+    const { scroll } = model(-150);
+
+    await user.click(press("Interest"));
+    expect(scroll).toHaveBeenCalledExactlyOnceWith({ top: -150, behavior: "instant" });
+    expect(tops()[0]).toBe(0);
+    expect(document.documentElement.style.getPropertyValue("overflow-anchor")).toBe("");
+  });
+
+  it("brings the first row into view for Due", async () => {
+    const user = userEvent.setup();
+    render(<Planner />);
+    const { scroll } = model(-150);
+
+    await user.click(press("Due"));
+    expect(scroll).toHaveBeenCalledExactlyOnceWith({ top: -150, behavior: "instant" });
+  });
+
+  it("brings the first block's heading into view, not its first household, in Door order", async () => {
+    const user = userEvent.setup();
+    render(<Planner />);
+    await user.click(press("Interest"));
+    const { scroll } = model(-150);
+
+    await user.click(press("Door"));
+    expect(doors()[0]).toBe("Blk 123 · #01-01");
+    // The heading is the first row of the grouped body: -150 brings it, -50 would its household.
+    expect(scroll).toHaveBeenCalledExactlyOnceWith({ top: -150, behavior: "instant" });
+  });
+
+  it("brings the first heading into view when Door turns the blocks over", async () => {
+    const user = userEvent.setup();
+    render(<Planner />);
+    const { scroll } = model(-150);
+
+    await user.click(press("Door"));
+    expect(doors()[0]).toBe("Blk 125 · #04-04");
+    expect(scroll).toHaveBeenCalledExactlyOnceWith({ top: -150, behavior: "instant" });
+  });
+
+  it("scrolls nothing when the list begins in view", async () => {
+    const user = userEvent.setup();
+    render(<Planner />);
+    const { scroll } = model(100);
+    await user.click(press("Interest"));
+    await user.click(press("Door"));
+    expect(scroll).not.toHaveBeenCalled();
+  });
+
+  it("scrolls nothing for a tick, a filter or new rows with the same sort", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<Planner />);
+    await user.click(press("Interest"));
+    const { scroll } = model(-150);
+
+    await user.click(screen.getByRole("checkbox", { name: "Blk 123 · #02-02" }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Interest" }), "high");
+    await user.selectOptions(screen.getByRole("combobox", { name: "Interest" }), "any");
+    rerender(<Planner rows={[...ROWS].reverse()} />);
+    expect(scroll).not.toHaveBeenCalled();
+  });
+
+  it("brings the first row into view for Show all, which resets the sort", async () => {
+    const user = userEvent.setup();
+    render(<Planner />);
+    await user.click(press("Interest"));
+    await user.type(screen.getByRole("searchbox", { name: "Search households" }), "tan");
+    const { scroll } = model(-150);
+
+    await user.click(only(screen.getAllByRole("button", { name: "Show all" })));
+    expect(header("Door")).toHaveAttribute("aria-sort", "ascending");
+    expect(scroll).toHaveBeenCalledExactlyOnceWith({ top: -150, behavior: "instant" });
+  });
+
+  it("scrolls nothing for Show all from a list with no match", async () => {
+    const user = userEvent.setup();
+    render(<Planner />);
+    await user.click(press("Interest"));
+    await user.type(screen.getByRole("searchbox", { name: "Search households" }), "zzz");
+    const { scroll } = model(-150);
+
+    await user.click(only(screen.getAllByRole("button", { name: "Show all" })));
+    expect(doors()).toHaveLength(4);
+    expect(scroll).not.toHaveBeenCalled();
+  });
+
+  it("keeps a head's focus by key, through the switch between grouped and one run", async () => {
+    const user = userEvent.setup();
+    render(<Planner />);
+    model(-150);
+
+    await pressByKey(user, press("Door"));
+    expect(press("Door")).toHaveFocus();
+    await pressByKey(user, press("Interest"));
+    expect(press("Interest")).toHaveFocus();
+    await pressByKey(user, press("Door"));
+    expect(press("Door")).toHaveFocus();
+  });
+
+  it("scrolls a sheet's body, clearing its top, its scroll padding and the row's margin", async () => {
+    const user = userEvent.setup();
+    const real = window.getComputedStyle.bind(window);
+    vi.spyOn(window, "getComputedStyle").mockImplementation((element, pseudo) => {
+      if (element.hasAttribute("data-sheet-body"))
+        return { scrollPaddingTop: "8px", scrollPaddingBottom: "0px" } as CSSStyleDeclaration;
+      if (element.closest("tbody > tr") === element)
+        return { scrollMarginTop: "44px", scrollMarginBottom: "0px" } as CSSStyleDeclaration;
+      return real(element, pseudo);
+    });
+    const { container } = render(
+      <div data-sheet-body="">
+        <Planner />
+      </div>,
+    );
+    const body = container.querySelector<HTMLElement>("[data-sheet-body]");
+    if (body === null) throw new Error("no body");
+    const bodyScroll = vi.fn();
+    body.scrollBy = bodyScroll;
+    const { scroll } = model(0);
+
+    await user.click(press("Interest"));
+    // The row is at 0; it must end at 100 + 8 + 44.
+    expect(bodyScroll).toHaveBeenCalledExactlyOnceWith({ top: -152, behavior: "instant" });
+    expect(scroll).not.toHaveBeenCalled();
   });
 });

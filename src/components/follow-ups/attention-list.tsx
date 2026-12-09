@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { FollowUpSheet, type FollowUpSheetMode } from "@/components/follow-ups/follow-up-sheet";
 import { HouseholdHistorySheet } from "@/components/households/household-history-sheet";
 import { LeftLine, withLeftLine } from "@/components/ui/left-line";
+import { HoldReorder } from "@/components/ui/hold-reorder";
 import { SavedLine } from "@/components/ui/saved-line";
 import { ListNote, PanelNote, PageFailure } from "@/components/ui/list-note";
 import { InterestChip } from "@/components/ui/interest-chip";
@@ -51,7 +52,8 @@ const SORTED_BY: Record<AttentionSort, string> = {
   interest: "interest",
 };
 
-type Page = { rows: HouseholdAttention[]; total: number };
+/* `sort` is the order the rows were drawn in: the address changes at the press, the rows at the answer. */
+type Page = { rows: HouseholdAttention[]; total: number; sort: AttentionSort };
 
 /* Whole days, rounded down: "3 days ago" for anything inside the fourth day. */
 export function daysSince(iso: string, now: Date): number {
@@ -128,6 +130,11 @@ export function AttentionList() {
   const leftRows = useLeftRow();
   const { notePress: notePressMore, forget: forgetMore, giveBack: giveBackMore } = usePressFocus();
   const { clear: clearLeft, landed, failed, fresh, giveBack: giveBackLeft } = leftRows;
+  /* The words "Longest waiting first" leaves in its place, until the admin's next filter, search or sort. */
+  const [said, setSaid] = useState<{ search: string; q: string } | null>(null);
+  if (said !== null && (said.search !== search || said.q !== q)) setSaid(null);
+  const sortFocus = usePressFocus();
+  const sortWords = useRef<HTMLSpanElement>(null);
   const endLine = useRef<HTMLParagraphElement>(null);
   const moreButton = useRef<HTMLButtonElement>(null);
   const [blocks, setBlocks] = useState<Block[]>([]);
@@ -162,6 +169,7 @@ export function AttentionList() {
                   ? [...previous.data.rows, ...page.data]
                   : page.data,
               total: page.pagination.total,
+              sort: current.sort,
             },
             read,
           ),
@@ -268,6 +276,7 @@ export function AttentionList() {
     "attention",
     visible.map((row) => row.household.id),
   );
+  const visibleIds = visible.map((row) => row.household.id);
   const leftLine = (left: LeftRow) => <LeftLine rows={leftRows} left={left} as="tr" colSpan={6} />;
 
   return (
@@ -355,13 +364,25 @@ export function AttentionList() {
             <div className="@container/data-table">
               {/* Pressed at a width with a table, the sort is under the heads; anywhere
               else nothing shows it, so a line says so (D-283-21). */}
-              {filters.sort === DEFAULT_ATTENTION_SORT ? null : (
+              {filters.sort === DEFAULT_ATTENTION_SORT ? (
+                said === null ? null : (
+                  <p className="mb-4 text-caption text-foreground-muted list-table:hidden">
+                    <span ref={sortWords} tabIndex={-1} className="scroll-clear-nav">
+                      Sorted by {SORTED_BY[DEFAULT_ATTENTION_SORT]}.
+                    </span>
+                  </p>
+                )
+              ) : (
                 <p className="mb-4 text-caption text-foreground-muted list-table:hidden">
                   Sorted by {SORTED_BY[filters.sort]}.{" "}
                   <button
                     type="button"
                     onClick={() => {
-                      show({ ...filters, sort: DEFAULT_ATTENTION_SORT });
+                      sortFocus.notePress();
+                      const next = { ...filters, sort: DEFAULT_ATTENTION_SORT };
+                      show(next);
+                      setSaid({ search: toAttentionSearch(next), q });
+                      sortFocus.giveBack(sortWords);
                     }}
                     className="min-h-11 font-medium btn-text"
                   >
@@ -425,110 +446,119 @@ export function AttentionList() {
                 {/* One body whatever the first row is: a key that moved with it
                 would remount the table and drop focus. */}
                 <tbody role="rowgroup" className="block list-table:table-row-group">
-                  {withLeftLine(
-                    visible,
-                    gone,
-                    (row) => row.household.id,
-                    (row, index) => {
-                      const door = `Blk ${row.block.name} · ${row.household.unitNumber}`;
-                      const named = row.household.name ?? "Nobody named yet";
-                      return (
-                        <tr
-                          {...leftRowAttr("attention", row.household.id)}
-                          role="row"
-                          className="group/row relative flex min-h-16 scroll-clear-list-head flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-4 pt-3 pb-3 last:border-b-0 list-table:static list-table:table-row list-table:min-h-0 list-table:p-0"
-                        >
-                          <th
-                            role="rowheader"
-                            scope="row"
-                            className="block min-w-0 flex-[1_1_12ch] text-start font-normal list-table:table-cell list-table:px-3 list-table:py-2 list-table:align-middle"
+                  <HoldReorder
+                    list="attention"
+                    ids={visibleIds}
+                    at={gone?.at ?? null}
+                    watch={state.data}
+                    still={false}
+                    order={state.data.sort}
+                  >
+                    {withLeftLine(
+                      visible,
+                      gone,
+                      (row) => row.household.id,
+                      (row, index) => {
+                        const door = `Blk ${row.block.name} · ${row.household.unitNumber}`;
+                        const named = row.household.name ?? "Nobody named yet";
+                        return (
+                          <tr
+                            {...leftRowAttr("attention", row.household.id)}
+                            role="row"
+                            className="group/row relative flex min-h-16 scroll-clear-list-head scroll-clear-nav-bottom flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-4 pt-3 pb-3 last:border-b-0 list-table:static list-table:table-row list-table:min-h-0 list-table:p-0"
                           >
-                            {/* The whole card is the link, the chip and the gaps
-                          included; the Add button is raised above it. */}
-                            <Link
-                              href={`/households/${row.household.id}`}
-                              className="block after:absolute after:inset-0 list-table:hidden"
+                            <th
+                              role="rowheader"
+                              scope="row"
+                              className="block min-w-0 flex-[1_1_12ch] text-start font-normal list-table:table-cell list-table:px-3 list-table:py-2 list-table:align-middle"
                             >
-                              {/* At large text the chip drops under the door rather
+                              {/* The whole card is the link, the chip and the gaps
+                          included; the Add button is raised above it. */}
+                              <Link
+                                href={`/households/${row.household.id}`}
+                                className="block after:absolute after:inset-0 list-table:hidden"
+                              >
+                                {/* At large text the chip drops under the door rather
                             than cut who lives there to a few letters. */}
-                              <span className="block text-body font-semibold tabular-nums">
-                                Blk {row.block.name},{" "}
-                                <UnitNumber value={row.household.unitNumber} />
-                              </span>
-                              <span className="block truncate text-caption text-foreground-muted">
-                                {named} · last visited{" "}
-                                {sinceLabel(daysSince(row.lastVisitedAt, now))}
-                              </span>
+                                <span className="block text-body font-semibold tabular-nums">
+                                  Blk {row.block.name},{" "}
+                                  <UnitNumber value={row.household.unitNumber} />
+                                </span>
+                                <span className="block truncate text-caption text-foreground-muted">
+                                  {named} · last visited{" "}
+                                  {sinceLabel(daysSince(row.lastVisitedAt, now))}
+                                </span>
+                                {row.latestVisit.description === "" ? null : (
+                                  <span className="mt-0.5 block truncate text-caption text-foreground-muted">
+                                    {row.latestVisit.description}
+                                  </span>
+                                )}
+                              </Link>
+                              {/* From a table the door opens the household's history
+                          beside the list (D-283-23). */}
+                              <button
+                                type="button"
+                                aria-label={`History for ${door}`}
+                                onClick={() => {
+                                  setViewing(row);
+                                }}
+                                className="hidden min-h-11 min-w-11 items-center text-body font-semibold whitespace-nowrap btn-text tabular-nums list-table:inline-flex"
+                              >
+                                {`Blk ${row.block.name}, ${row.household.unitNumber}`}
+                              </button>
+                            </th>
+                            <td
+                              role="cell"
+                              className="hidden min-w-0 text-body list-table:table-cell list-table:px-3 list-table:py-2 list-table:align-middle"
+                            >
+                              <span className="block wrap-anywhere">{named}</span>
                               {row.latestVisit.description === "" ? null : (
-                                <span className="mt-0.5 block truncate text-caption text-foreground-muted">
+                                <span className="line-clamp-2 block text-caption wrap-anywhere text-foreground-muted">
                                   {row.latestVisit.description}
                                 </span>
                               )}
-                            </Link>
-                            {/* From a table the door opens the household's history
-                          beside the list (D-283-23). */}
-                            <button
-                              type="button"
-                              aria-label={`History for ${door}`}
-                              onClick={() => {
-                                setViewing(row);
-                              }}
-                              className="hidden min-h-11 min-w-11 items-center text-body font-semibold whitespace-nowrap btn-text tabular-nums list-table:inline-flex"
-                            >
-                              {`Blk ${row.block.name}, ${row.household.unitNumber}`}
-                            </button>
-                          </th>
-                          <td
-                            role="cell"
-                            className="hidden min-w-0 text-body list-table:table-cell list-table:px-3 list-table:py-2 list-table:align-middle"
-                          >
-                            <span className="block wrap-anywhere">{named}</span>
-                            {row.latestVisit.description === "" ? null : (
-                              <span className="line-clamp-2 block text-caption wrap-anywhere text-foreground-muted">
-                                {row.latestVisit.description}
-                              </span>
-                            )}
-                          </td>
-                          {/* Dimmed with the card on a press, which would raise the chip
+                            </td>
+                            {/* Dimmed with the card on a press, which would raise the chip
                         above the link's overlay and swallow the tap; with no
                         pointer events the tap falls through to the link. */}
-                          <td
-                            role="cell"
-                            className="pointer-events-none shrink-0 press-dim-with-row list-table:table-cell list-table:px-3 list-table:py-2 list-table:align-middle"
-                          >
-                            <InterestChip level={row.latestVisit.interestLevel} />
-                          </td>
-                          <td
-                            role="cell"
-                            className="hidden text-body whitespace-nowrap list-table:table-cell list-table:px-3 list-table:py-2 list-table:align-middle"
-                          >
-                            {formatDay(row.lastVisitedAt)}
-                            <span className="block text-caption text-foreground-muted">
-                              {sinceLabel(daysSince(row.lastVisitedAt, now))}
-                            </span>
-                          </td>
-                          <td
-                            role="cell"
-                            className="hidden text-body tabular-nums list-table:table-cell list-table:px-3 list-table:py-2 list-table:align-middle"
-                          >
-                            {row.visitCount}
-                          </td>
-                          {/* Beside the row, never inside its link. */}
-                          <AddToListCell
-                            said={leftRows.said("attention", row.household.id)}
-                            onAdd={() => {
-                              // A Show more still out would otherwise win focus over the sentence.
-                              forgetMore();
-                              leftRows.notePress();
-                              leftRows.clear();
-                              setAdding({ mode: addMode(row), id: row.household.id, at: index });
-                            }}
-                          />
-                        </tr>
-                      );
-                    },
-                    leftLine,
-                  )}
+                            <td
+                              role="cell"
+                              className="pointer-events-none shrink-0 press-dim-with-row list-table:table-cell list-table:px-3 list-table:py-2 list-table:align-middle"
+                            >
+                              <InterestChip level={row.latestVisit.interestLevel} />
+                            </td>
+                            <td
+                              role="cell"
+                              className="hidden text-body whitespace-nowrap list-table:table-cell list-table:px-3 list-table:py-2 list-table:align-middle"
+                            >
+                              {formatDay(row.lastVisitedAt)}
+                              <span className="block text-caption text-foreground-muted">
+                                {sinceLabel(daysSince(row.lastVisitedAt, now))}
+                              </span>
+                            </td>
+                            <td
+                              role="cell"
+                              className="hidden text-body tabular-nums list-table:table-cell list-table:px-3 list-table:py-2 list-table:align-middle"
+                            >
+                              {row.visitCount}
+                            </td>
+                            {/* Beside the row, never inside its link. */}
+                            <AddToListCell
+                              said={leftRows.said("attention", row.household.id)}
+                              onAdd={() => {
+                                // A Show more still out would otherwise win focus over the sentence.
+                                forgetMore();
+                                leftRows.notePress();
+                                leftRows.clear();
+                                setAdding({ mode: addMode(row), id: row.household.id, at: index });
+                              }}
+                            />
+                          </tr>
+                        );
+                      },
+                      leftLine,
+                    )}
+                  </HoldReorder>
                 </tbody>
               </table>
             </div>
