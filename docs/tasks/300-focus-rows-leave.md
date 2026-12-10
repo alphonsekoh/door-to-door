@@ -43,7 +43,7 @@ no contract, schema or server change.
   (`li`, `tr` or `div`), and `giveBack(fallback, { scroll })` takes the fallback from
   `rows.arrived(n, held)`. Show more has its own instance. List ids are namespaced
   (`list:id`) because eslint-config-next's react-hooks rules forbid the alternatives; React
-  Compiler is not enabled at runtime. Refines D-233-3. _Refined by D-301-22 (the spent press)._ _Why:_ one rule whatever the order
+  Compiler is not enabled at runtime. Refines D-233-3. _Refined by D-301-22 (the spent press)._ _Refined by D-350-1: "when the press had it" - a press that opened a modal always had focus, so a sheet's row sentence takes it, tap or key._ _Why:_ one rule whatever the order
   of close and re-read; the row's own hook unmounts with it.
 - **D-300-6 · A modal that closes after its opener left names the sentence as
   `returnFocus`.** _(Refined by D-317-13: another record's Amend press drops a pending re-send.)_ Each target exists only while it says this outcome, and each opener
