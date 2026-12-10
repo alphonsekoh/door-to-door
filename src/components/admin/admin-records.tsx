@@ -58,6 +58,7 @@ import {
   isDefaultSort,
   matchesSearch,
   parseFilters,
+  serverSearch,
   sortRecords,
   toHistoryQuery,
   toSearchParams,
@@ -121,6 +122,7 @@ export function AdminRecords() {
   /* Held here, never in the URL (record-filters). */
   const [q, setQ] = useSearchTerm("/admin/records", search);
   const filters: RecordFilters = { ...parseFilters(new URLSearchParams(search)), q };
+  const asked = serverSearch(filters);
 
   /* Null data is a session that is not running: an ordinary state, not a failure. */
   const [state, setState] = useState<Held<Records | null>>({ status: "loading" });
@@ -245,7 +247,9 @@ export function AdminRecords() {
   }, []);
 
   useEffect(() => {
-    const current = parseFilters(new URLSearchParams(search));
+    /* Keyed on what is asked, not the address: a sort is the device's and
+       reads nothing (#352). */
+    const current = parseFilters(new URLSearchParams(asked));
     const initial = setTimeout(() => {
       clearLeft();
       resent.current = null;
@@ -260,7 +264,7 @@ export function AdminRecords() {
          that lands in it must not be drawn (D-246-13). */
       generation.current += 1;
     };
-  }, [load, loadMembers, search, clearLeft]);
+  }, [load, loadMembers, asked, clearLeft]);
 
   /*
    * A team id that is not one of this session's teams - the session changed, the
