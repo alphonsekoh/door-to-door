@@ -142,3 +142,7 @@ D-330-10.
 ## Open questions
 
 None.
+
+## Notes from later issues
+
+- _#348, D-348-5:_ D-332-10's floor is refined: never above the pinned banner, sync row or stuck table head, nor the view's top; its _Why_ that 12px keeps the top clear of a pinned sync row is wrong. The floor is also written as the sentence's scroll margin (D-348-1).
