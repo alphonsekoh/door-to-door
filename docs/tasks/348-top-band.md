@@ -78,7 +78,7 @@ owner**.
 ## Evidence
 
 - Gates: 367 files, 7270 tests under coverage, `src/lib/**` at 100%; lint, typecheck and format
-  clean. Linux container E2E: _(pending)_.
+  clean. Linux container E2E on d43e073 (dev d639c75): 251 passed, 42 skipped, 0 failed; again after merging dev a4d10b7 (#351) in (071d4c5): gates clean (367 files, 7298 tests) and 251 passed, 0 failed.
 - Offline and PWA specs: 20 passed.
 - Bite proofs: the plan's 11 (the `max(0)` one dead, so dropped), plus the above-arm-only write,
   the `<p>` offset and the table head.
