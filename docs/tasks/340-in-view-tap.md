@@ -151,3 +151,7 @@ D-330-7, D-330-10, D-332-3, D-332-4, D-332-7, D-332-8, D-332-10.
 ## Open questions
 
 None.
+
+## Notes from later issues
+
+- _#348, D-348-9:_ D-340-1, -5 and -6 are refined for in-view landings that are not held: the floor's scroll margin binds wherever the top lands above the clearance, and the nearest scroll honours it (D-348-1).
