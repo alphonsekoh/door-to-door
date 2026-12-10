@@ -106,6 +106,27 @@ export function ceilingOf(slot: HTMLElement, scroller: HTMLElement | null): numb
 }
 
 /*
+ * What `scrollIntoView({ block: "nearest" })` keeps clear around a row, in viewport px: on the
+ * page the row's scroll margins; in a sheet's body also the body's edges and scroll padding
+ * (its docked actions sit in the bottom padding).
+ */
+export function roomOf(
+  row: HTMLElement,
+  scroller: HTMLElement | null,
+): { clearance: number; ceiling: number } {
+  const margin = getComputedStyle(row);
+  const above = parseFloat(margin.scrollMarginTop) || 0;
+  const below = parseFloat(margin.scrollMarginBottom) || 0;
+  if (scroller === null) return { clearance: above, ceiling: window.innerHeight - below };
+  const body = scroller.getBoundingClientRect();
+  const padding = getComputedStyle(scroller);
+  return {
+    clearance: body.top + (parseFloat(padding.scrollPaddingTop) || 0) + above,
+    ceiling: body.bottom - (parseFloat(padding.scrollPaddingBottom) || 0) - below,
+  };
+}
+
+/*
  * How far to scroll for a line that changed from `before` to `after` tall
  * (D-315-1): its own change, when it began above what the member can see. All
  * in the scroller's content coordinates, as D-300-17's are.

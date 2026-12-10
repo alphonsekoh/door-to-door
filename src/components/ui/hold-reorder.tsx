@@ -2,7 +2,7 @@
 
 import { Component, type ReactNode } from "react";
 import { heldForRow, holdAnchoring } from "@/lib/anchoring";
-import { ceilingOf, clearanceOf, scrollOf, scrollerOf } from "@/lib/hold-still";
+import { clearanceOf, roomOf, scrollOf, scrollerOf } from "@/lib/hold-still";
 import { leftRowAttr, leftRowElement } from "@/lib/lists/left-row";
 import {
   type Box,
@@ -22,7 +22,8 @@ type Props = {
   /* What the list says: a new value is a change that may reorder rows. */
   watch: unknown;
   /*
-   * The order the member asked for: a change brings the list's first row into
+   * The order the rows are drawn in (for a list sorted on the server, the
+   * answer's, not the address's): a change brings the list's first row into
    * view instead of holding a place (#342).
    */
   order: string;
@@ -59,7 +60,9 @@ export class HoldReorder extends Component<Props, Record<string, never>, Snapsho
     if (prev.order !== order) {
       const was = prev.ids[0];
       const row = was === undefined ? null : leftRowElement(list, was);
-      const scroller = row === null ? null : scrollerOf(row);
+      // No row to find the scroller from: the rows appear where an empty line was.
+      if (row === null) return null;
+      const scroller = scrollerOf(row);
       return {
         kind: "first",
         scroller,
@@ -148,8 +151,7 @@ export class HoldReorder extends Component<Props, Record<string, never>, Snapsho
           firstRowShift({
             top: rect.top + moved,
             bottom: rect.bottom + moved,
-            clearance: (scroller?.getBoundingClientRect().top ?? 0) + clearanceOf(row, scroller),
-            ceiling: ceilingOf(row, scroller),
+            ...roomOf(row, scroller),
           }) - moved;
       }
     }

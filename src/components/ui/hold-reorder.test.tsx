@@ -147,7 +147,7 @@ describe("HoldReorder", () => {
       expect(scroll).not.toHaveBeenCalled();
     });
 
-    it("scrolls the panel's body, not the page", () => {
+    it("scrolls the panel's body, not the page, clearing the body's top and the row's margin", () => {
       layout(0, 0);
       const bodyScroll = vi.fn();
       const { container, rerender } = render(
@@ -170,7 +170,44 @@ describe("HoldReorder", () => {
           <List ids={["b", "a"]} watch="one" order="door:ascending" />
         </div>,
       );
-      expect(bodyScroll).toHaveBeenCalledExactlyOnceWith({ top: -140, behavior: "instant" });
+      expect(bodyScroll).toHaveBeenCalledExactlyOnceWith({ top: -196, behavior: "instant" });
+    });
+
+    it("clears a body's padding: a docked bar below and a gap above", () => {
+      layout(0, 0);
+      const bodyScroll = vi.fn();
+      const { container, rerender } = render(
+        <div data-sheet-body="" style={{ scrollPaddingTop: "8px", scrollPaddingBottom: "120px" }}>
+          <List ids={["a", "b"]} watch="one" />
+        </div>,
+      );
+      const body = container.querySelector<HTMLElement>("[data-sheet-body]");
+      if (body === null) throw new Error("no body");
+      body.scrollBy = bodyScroll;
+      // The body runs 100 to 700 and the bar takes its last 120: the row must end by 580.
+      // Rows are 100 tall, so a first row at 560 (bottom 660) is brought up by 80.
+      vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+        this: Element,
+      ) {
+        if (this.hasAttribute("data-sheet-body"))
+          return { top: 100, bottom: 700, height: 600 } as DOMRect;
+        return { top: 560, bottom: 660, height: 100 } as DOMRect;
+      });
+      rerender(
+        <div data-sheet-body="" style={{ scrollPaddingTop: "8px", scrollPaddingBottom: "120px" }}>
+          <List ids={["b", "a"]} watch="one" order="door:ascending" />
+        </div>,
+      );
+      // Ceiling 700 - 120 - 0 = 580, so the foot (660) is 80 too low; top clears 100 + 8 + 56.
+      expect(bodyScroll).toHaveBeenCalledExactlyOnceWith({ top: 80, behavior: "instant" });
+    });
+
+    it("scrolls nothing and holds no anchoring when rows arrive in a list that had none", () => {
+      const { scroll } = layout(-150);
+      const { rerender } = render(<List ids={[]} watch="one" />);
+      rerender(<List ids={["a", "b"]} watch="two" order="door:ascending" />);
+      expect(scroll).not.toHaveBeenCalled();
+      expect(document.documentElement.style.getPropertyValue("overflow-anchor")).toBe("");
     });
   });
 

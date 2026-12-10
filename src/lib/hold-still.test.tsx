@@ -4,6 +4,7 @@ import {
   aboveShift,
   ceilingOf,
   clearanceOf,
+  roomOf,
   commitShift,
   holdShift,
   inViewShift,
@@ -574,5 +575,34 @@ describe("scrollEndOf", () => {
     vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(300);
     Object.defineProperty(window, "innerHeight", { value: 700, configurable: true });
     expect(scrollEndOf(null)).toBe(0);
+  });
+});
+
+describe("roomOf", () => {
+  const row = document.createElement("div");
+
+  it("is the row's scroll margins on the page", () => {
+    vi.spyOn(window, "getComputedStyle").mockReturnValue({
+      scrollMarginTop: "56px",
+      scrollMarginBottom: "100px",
+    } as CSSStyleDeclaration);
+    expect(roomOf(row, null)).toEqual({ clearance: 56, ceiling: window.innerHeight - 100 });
+  });
+
+  it("adds the body's edges and scroll padding in a sheet's body", () => {
+    const body = document.createElement("div");
+    box(body, 100, 700);
+    vi.spyOn(window, "getComputedStyle").mockImplementation(((element: Element) =>
+      element === body
+        ? { scrollPaddingTop: "8px", scrollPaddingBottom: "120px" }
+        : { scrollMarginTop: "44px", scrollMarginBottom: "10px" }) as never);
+    expect(roomOf(row, body)).toEqual({ clearance: 152, ceiling: 570 });
+  });
+
+  it("reads what the browser leaves unset as 0", () => {
+    const body = document.createElement("div");
+    box(body, 60, 600);
+    expect(roomOf(row, null)).toEqual({ clearance: 0, ceiling: window.innerHeight });
+    expect(roomOf(row, body)).toEqual({ clearance: 60, ceiling: 600 });
   });
 });
