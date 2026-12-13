@@ -2658,11 +2658,16 @@ describe("Newest first on cards (#342)", () => {
 });
 
 describe("a sort reads nothing (#352)", () => {
-  const three = () => [
-    entry("#05-123", { interestLevel: "low", member: "Cara" }),
-    entry("#05-9", { interestLevel: "high", member: "Alice" }),
-    entry("#04-1", { interestLevel: "medium", member: "Ben" }),
-  ];
+  // Newest first, as the server sends them, a minute apart so Recorded has an order to show.
+  const three = () =>
+    [
+      entry("#05-123", { interestLevel: "low", member: "Cara" }),
+      entry("#05-9", { interestLevel: "high", member: "Alice" }),
+      entry("#04-1", { interestLevel: "medium", member: "Ben" }),
+    ].map((row, index) => ({
+      ...row,
+      visit: { ...row.visit, createdAt: new Date(Date.parse(AT) - index * 60_000).toISOString() },
+    }));
   const doors = () =>
     screen
       .getAllByRole("button", { name: /^Amend the record at/ })
@@ -2680,7 +2685,7 @@ describe("a sort reads nothing (#352)", () => {
     { head: /Door/, presses: 2, order: ["#05-123", "#05-9", "#04-1"] },
     { head: /Interest/, presses: 1, order: ["#05-9", "#04-1", "#05-123"] },
     { head: /Member/, presses: 1, order: ["#05-9", "#04-1", "#05-123"] },
-    { head: /Recorded/, presses: 1, order: ["#05-123", "#05-9", "#04-1"] },
+    { head: /Recorded/, presses: 1, order: ["#04-1", "#05-9", "#05-123"] },
   ])("sorts by $head, $presses press(es), with no request of any kind", async (c) => {
     const user = userEvent.setup();
     serve(three());
