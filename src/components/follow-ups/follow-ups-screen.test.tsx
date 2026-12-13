@@ -836,6 +836,34 @@ describe("a note that leaves the list (#300)", () => {
     between(line, "Note 1", "Note 3");
   });
 
+  it("Withdraw by a tap, which focused nothing, ends on the sentence in the note's place (D-350-1)", async () => {
+    search.value = "view=mine";
+    const mine = [
+      note("1", { status: "suggested" }),
+      note("2", { status: "suggested" }),
+      note("3", { status: "suggested" }),
+    ];
+    const change = serve(mine, [at(mine, 0), at(mine, 2)], true);
+    const user = userEvent.setup();
+    render(<FollowUpsScreen />);
+    const withdraws = await screen.findAllByRole("button", { name: "Withdraw" });
+    fireEvent.click(at(withdraws, 1));
+    await user.type(await screen.findByLabelText("Why withdraw it?"), "Wrong unit");
+    await user.click(screen.getByRole("button", { name: "Withdraw suggestion" }));
+    change.release();
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    });
+    await waitFor(() => {
+      expect(document.body).toHaveFocus();
+    });
+
+    change.reread();
+    const line = await screen.findByText("Withdrawn.");
+    expect(line).toHaveFocus();
+    between(line, "Note 1", "Note 3");
+  });
+
   describe("as an admin", () => {
     beforeEach(() => {
       useRole.mockReturnValue({ userId: "u9", isAdmin: true });
@@ -871,6 +899,64 @@ describe("a note that leaves the list (#300)", () => {
         between(line, "Note 1", "Note 3");
       },
     );
+
+    it.each([
+      ["Dismiss", "review", "Dismiss suggestion", "Dismissed.", { status: "suggested" as const }],
+      ["Remove from list", "list", "Remove from list", "Removed from the list.", {}],
+    ])(
+      "%s by a tap ends on its sentence in the note's place (D-350-1)",
+      async (opener, view, confirm, words, overrides) => {
+        search.value = view === "list" ? "" : `view=${view}`;
+        const notes = [note("1", overrides), note("2", overrides), note("3", overrides)];
+        const change = serve(notes, [at(notes, 0), at(notes, 2)], true);
+        const user = userEvent.setup();
+        render(<FollowUpsScreen />);
+        const buttons = await screen.findAllByRole("button", { name: opener });
+        fireEvent.click(at(buttons, 1));
+        await user.type(await screen.findByRole("textbox"), "Visited last week");
+        await user.click(
+          within(screen.getByRole("dialog")).getByRole("button", { name: new RegExp(confirm) }),
+        );
+        change.release();
+        await waitFor(() => {
+          expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+        });
+        await waitFor(() => {
+          expect(document.body).toHaveFocus();
+        });
+
+        change.reread();
+        const line = await screen.findByText(words);
+        expect(line).toHaveFocus();
+        between(line, "Note 1", "Note 3");
+      },
+    );
+
+    it("Add to list by a tap says what the sheet said, in the note's place, and takes focus (D-350-1)", async () => {
+      search.value = "view=review";
+      const notes = [
+        note("1", { status: "suggested" }),
+        note("2", { status: "suggested" }),
+        note("3", { status: "suggested" }),
+      ];
+      const change = serve(notes, [at(notes, 0), at(notes, 2)]);
+      const user = userEvent.setup();
+      render(<FollowUpsScreen />);
+      const adds = await screen.findAllByRole("button", { name: "Add to list" });
+      fireEvent.click(at(adds, 1));
+      const confirm = await within(await screen.findByRole("dialog")).findByRole("button", {
+        name: "Add to list",
+      });
+      await waitFor(() => {
+        expect(confirm).toBeEnabled();
+      });
+      await user.click(confirm);
+      change.release();
+
+      const line = await screen.findByText("Added to the follow-up list.");
+      expect(line).toHaveFocus();
+      between(line, "Note 1", "Note 3");
+    });
 
     it("Add to list says what the sheet said, in the note's place", async () => {
       search.value = "view=review";

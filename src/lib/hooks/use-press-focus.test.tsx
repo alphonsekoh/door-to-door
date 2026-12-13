@@ -18,6 +18,7 @@ function Attempt({
   stillDisabled = false,
   noSentence = false,
   noScroll = false,
+  owed = false,
   together = false,
   onDrawn = () => undefined,
 }: {
@@ -32,6 +33,8 @@ function Attempt({
   noSentence?: boolean;
   /* An end line takes focus where it is: the rows above it were just read. */
   noScroll?: boolean;
+  /* The sentence takes focus after a press that noted no button (D-350-3). */
+  owed?: boolean;
   /* The sentence is drawn in a wrapper that is scrolled to with it. */
   together?: boolean;
   onDrawn?: (focused: Element | null) => void;
@@ -53,7 +56,7 @@ function Attempt({
     setBusy(false);
     if (answer) setAccepted(true);
     else setFailed(true);
-    giveBack(sentence, noScroll ? { scroll: false } : {});
+    giveBack(sentence, { ...(noScroll ? { scroll: false } : {}), ...(owed ? { owed: true } : {}) });
   }
 
   return (
@@ -695,6 +698,95 @@ describe("usePressFocus", () => {
       await accept();
       expect(document.body).toHaveFocus();
       expect(focused).not.toHaveBeenCalled();
+    });
+
+    describe("a fallback that is owed, after a press that noted no button (D-350-3)", () => {
+      function scrolling() {
+        return vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => undefined);
+      }
+
+      /* A tap, answered with the focus where `at` puts it, and the sentence drawn. */
+      async function owedAfterATap(at: () => void, props: { noScroll?: boolean } = {}) {
+        const { attempt, answer } = held();
+        render(<Attempt attempt={attempt} leaves owed {...props} />);
+        const accept = await acceptedAfterADrop(() => {
+          fireEvent.click(go());
+        }, answer);
+        at();
+        focused.mockClear();
+        await accept();
+        return screen.getByText("Done.");
+      }
+
+      function focusCallsOn(element: Element) {
+        return focused.mock.calls.filter((_, index) => focused.mock.contexts[index] === element);
+      }
+
+      it("takes focus from the page without a scroll of its own, and scrolls as it would unowed", async () => {
+        const scrolled = scrolling();
+        const sentence = await owedAfterATap(() => undefined);
+        expect(sentence).toHaveFocus();
+        expect(focusCallsOn(sentence)).toEqual([[{ preventScroll: true }]]);
+        expect(scrolled).toHaveBeenCalledExactlyOnceWith({ block: "nearest", behavior: "instant" });
+        scrolled.mockRestore();
+      });
+
+      it("takes focus, and scrolls nothing, after the member's wheel", async () => {
+        const scrolled = scrolling();
+        const sentence = await owedAfterATap(() => fireEvent.wheel(document.body));
+        expect(sentence).toHaveFocus();
+        expect(scrolled).not.toHaveBeenCalled();
+        scrolled.mockRestore();
+      });
+
+      it("takes focus, and scrolls nothing, when asked for no scroll", async () => {
+        const scrolled = scrolling();
+        const sentence = await owedAfterATap(() => undefined, { noScroll: true });
+        expect(sentence).toHaveFocus();
+        expect(scrolled).not.toHaveBeenCalled();
+        scrolled.mockRestore();
+      });
+
+      it("takes focus from the element that holds it, the panel a tap focused, with no scroll", async () => {
+        const scrolled = scrolling();
+        const sentence = await owedAfterATap(() => {
+          screen.getByRole("dialog", { name: "Panel" }).focus();
+        });
+        expect(sentence).toHaveFocus();
+        expect(focusCallsOn(sentence)).toEqual([[{ preventScroll: true }]]);
+        expect(scrolled).not.toHaveBeenCalled();
+        scrolled.mockRestore();
+      });
+
+      it.each([
+        ["a field", () => screen.getByLabelText("Unit")],
+        ["another button", () => screen.getByRole("button", { name: "Elsewhere" })],
+      ])("leaves focus on %s the member went to", async (_, target) => {
+        const scrolled = scrolling();
+        const sentence = await owedAfterATap(() => {
+          target().focus();
+        });
+        expect(sentence).not.toHaveFocus();
+        expect(target()).toHaveFocus();
+        expect(focusCallsOn(sentence)).toEqual([]);
+        expect(scrolled).not.toHaveBeenCalled();
+        scrolled.mockRestore();
+      });
+
+      it("moves nothing, and throws nothing, when the fallback is not drawn", async () => {
+        const { attempt, answer } = held();
+        render(<Attempt attempt={attempt} leaves owed noSentence />);
+        await acceptedAfterADrop(() => {
+          fireEvent.click(go());
+        }, answer);
+        focused.mockClear();
+        answer(true);
+        await waitFor(() => {
+          expect(screen.queryByRole("button", { name: "Go" })).toBeNull();
+        });
+        expect(document.body).toHaveFocus();
+        expect(focused).not.toHaveBeenCalled();
+      });
     });
 
     it("moves nothing when the fallback is not on the page", async () => {

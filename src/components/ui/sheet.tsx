@@ -360,6 +360,8 @@ export function Sheet({
             data-sheet-body=""
             onFocus={(event) => {
               if (event.target.closest("[data-sheet-actions]") !== null) return;
+              // A row's sentence is focused without a scroll; its own gated one decides (D-350-4).
+              if (event.target.closest("[data-left-line]") !== null) return;
               wholeControl(event.target).scrollIntoView({ block: "nearest" });
             }}
             className={`min-h-0 flex-1 scroll-pt-2 scroll-clear-sheet-actions overflow-y-auto overscroll-contain px-4 inset-safe-bottom ${presentation === "panel" ? "" : "lg:pb-0"} ${bodyClassName}`}

@@ -1209,7 +1209,7 @@ describe("a door that leaves the list (#300)", () => {
     expect(line.parentElement?.nextElementSibling).toHaveTextContent("Nothing is waiting.");
   });
 
-  it("is drawn in place, with nothing focused, after a tap", async () => {
+  it("is drawn in place, and takes focus, after a tap", async () => {
     const user = userEvent.setup();
     const { answer } = serveAdd([at(three, 0), at(three, 2)]);
     render(<AttentionList />);
@@ -1218,7 +1218,8 @@ describe("a door that leaves the list (#300)", () => {
     const line = await screen.findByText("Added to the follow-up list.");
     expect(doors()).toEqual(["#05-12", "#06-01"]);
     expect(line.closest("tr")?.previousElementSibling).toHaveTextContent("#05-12");
-    expect(line).not.toHaveFocus();
+    // D-350-1: the sheet opened from the row took focus and owes it back, tap or key.
+    expect(line).toHaveFocus();
   });
 
   it("goes when the search changes", async () => {

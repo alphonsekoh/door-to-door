@@ -716,7 +716,7 @@ describe("a household that leaves the session (#300)", () => {
     expect(screen.queryByRole("link", { name: /#h1/ })).toBeNull();
   });
 
-  it("after a tap, is drawn in place once the re-read lands, and takes no focus from the page", async () => {
+  it("after a tap, is drawn in place once the re-read lands, and takes focus from the page", async () => {
     const user = userEvent.setup();
     const without = [pick("h1", "123"), pick("h3", "125")];
     const gate = { removed: false, reread: (): void => undefined };
@@ -747,8 +747,8 @@ describe("a household that leaves the session (#300)", () => {
     gate.reread();
     const line = await screen.findByText(SAID);
     expect(line.closest("li")?.previousElementSibling).toHaveTextContent("#h1");
-    expect(line).not.toHaveFocus();
-    expect(document.body).toHaveFocus();
+    // D-350-1: the confirm opened from the row took focus and owes it back, tap or key.
+    expect(line).toHaveFocus();
   });
 
   it("after a tap, puts the sentence where its block was in the view the member left, whatever the browser clamped on the re-read", async () => {

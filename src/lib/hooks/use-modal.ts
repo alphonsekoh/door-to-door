@@ -33,6 +33,12 @@ const FOCUSABLE = [
 ].join(",");
 
 const layers: Layer[] = [];
+let opens = 0;
+
+/* How many modals have opened: a list tells a press that opened one from a press that did not (D-350-2). */
+export function modalsOpened(): number {
+  return opens;
+}
 const madeInert = new Set<Element>();
 let lockedOverflow = "";
 /* Created on first open: this module is also evaluated during server
@@ -144,6 +150,7 @@ function bringIntoView(field: HTMLElement): void {
 function giveFocusBack(
   returnFocus: RefObject<HTMLElement | null> | undefined,
   trigger: Element | null,
+  overlay: HTMLElement,
 ): void {
   const named = returnFocus?.current;
   if (named?.isConnected === true) {
@@ -163,6 +170,10 @@ function giveFocusBack(
     if (box.top < 0 || box.bottom > window.innerHeight - bottom)
       target.scrollIntoView({ block: "nearest" });
   }
+  // A tap makes the trigger <body>, which focus() cannot take, and WebKit keeps focus in a
+  // closing sheet: let go of it, so the page has focus as the exit starts (D-350-6).
+  if (document.activeElement instanceof HTMLElement && overlay.contains(document.activeElement))
+    document.activeElement.blur();
 }
 
 /*
@@ -220,6 +231,7 @@ export function useModal<Panel extends HTMLElement = HTMLDivElement>(
     const blocker = layers.findIndex((open) => open.blocking);
     if (layer.blocking || blocker === -1) layers.push(layer);
     else layers.splice(blocker, 0, layer);
+    opens += 1;
     syncInert();
     document.addEventListener("keydown", onKey);
     // Without a scroll: a modal opens at its top, so a long one's heading is
@@ -235,7 +247,7 @@ export function useModal<Panel extends HTMLElement = HTMLDivElement>(
       syncInert();
       if (layers.length === 0) document.body.style.overflow = lockedOverflow;
       // Focus stays in a blocking modal when something beneath it closes.
-      if (layers.at(-1)?.blocking !== true) giveFocusBack(returnFocus, trigger);
+      if (layers.at(-1)?.blocking !== true) giveFocusBack(returnFocus, trigger, overlayElement);
     };
     // Ref objects, so this still runs once per open.
   }, [initialFocus, active, returnFocus]);

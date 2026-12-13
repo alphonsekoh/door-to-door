@@ -40,7 +40,7 @@ owner**.
   back to `<body>`, or `bringIntoView` runs, so D-300-18's nearest scroll does run; the ceiling
   equals its bound, so that later scroll is a no-op rather than a second jump after paint. The
   device check found no page case where the ceiling changes what the member sees: there it is a
-  consistency guard. In a sheet body focus stays on the panel, so the ceiling is the only bound.
+  consistency guard. In a sheet body focus stays on the panel, so the ceiling is the only bound. _(Refined by D-350-1, D-350-3: on WebKit focus now moves from the panel to the sentence, without a scroll.)_
   It applies only to a sentence the rule moves: held and no-tap sentences rely on the nearest
   scroll, as on dev. _(Not true of a panel body on Chromium after #339: D-339-7.)_
 - **D-340-7 · The above arm gets the same ceiling (refines D-332-1, D-332-5).** After a tap,

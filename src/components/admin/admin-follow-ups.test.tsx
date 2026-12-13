@@ -749,6 +749,30 @@ describe("a note that leaves its tab (#300)", () => {
       between(line, "Note 1", "Note 3");
     });
 
+    it("Remove from list by a tap, which focused nothing, takes focus on its sentence (D-350-1)", async () => {
+      const change = serveChange({ list: notes }, { list: without(notes, "2") }, true);
+      const user = userEvent.setup();
+      render(<AdminFollowUps />);
+      const removes = await screen.findAllByRole("button", { name: "Remove from list" });
+      fireEvent.click(at(removes, 1));
+      await user.type(await screen.findByLabelText("Why take it off the list?"), "Moved away");
+      await user.click(
+        within(screen.getByRole("dialog")).getByRole("button", { name: "Remove from list" }),
+      );
+      change.release();
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      });
+      await waitFor(() => {
+        expect(document.body).toHaveFocus();
+      });
+
+      change.reread();
+      const line = await screen.findByText("Removed from the list.");
+      expect(line).toHaveFocus();
+      between(line, "Note 1", "Note 3");
+    });
+
     describe("after a tap, which focuses no button", () => {
       afterEach(() => {
         vi.restoreAllMocks();

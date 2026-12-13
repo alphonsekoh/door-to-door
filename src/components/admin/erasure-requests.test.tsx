@@ -623,7 +623,7 @@ describe("Erasure requests (#279)", () => {
       expect(line.parentElement?.nextElementSibling).toHaveTextContent("No requests are waiting.");
     });
 
-    it("moves nothing after a tap, which noted no control, and draws the sentence in place", async () => {
+    it("takes focus, and moves nothing, after a tap, which noted no control, and draws the sentence in place", async () => {
       const user = userEvent.setup();
       const reread = serveChange([at(three, 0), at(three, 2)]);
       render(<ErasureRequests />);
@@ -635,7 +635,8 @@ describe("Erasure requests (#279)", () => {
       reread();
       const line = await screen.findByText("Withdrawn. Nothing was erased.");
       between(line, "#05-11", "#05-33");
-      expect(line).not.toHaveFocus();
+      // D-350-1: the confirm opened from the row took focus and owes it back, tap or key.
+      expect(line).toHaveFocus();
     });
 
     it("Erase… ends on Erased. in the row's place, after the confirm gave focus back", async () => {
