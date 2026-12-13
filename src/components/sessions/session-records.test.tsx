@@ -891,7 +891,7 @@ describe("a filter change caught by an amendment (#317)", () => {
     expect(screen.getByText("#05-3")).toBeInTheDocument();
   });
 
-  it("draws the sentence and brings it into view after a tap, which focuses nothing", async () => {
+  it("draws the sentence, focuses it and brings it into view after a tap, which focused nothing", async () => {
     const user = userEvent.setup();
     const picks = serveHeld(three());
     render(<SessionRecords sessionId="s1" />);
@@ -908,7 +908,8 @@ describe("a filter change caught by an amendment (#317)", () => {
     await land(picks[1], page([mine("#05-1"), mine("#05-3")]));
 
     const line = await screen.findByText(NOT_AMONG);
-    expect(document.body).toHaveFocus();
+    // D-350-1: the amend sheet took focus from the page and owes it back to the sentence, tap or key.
+    expect(line).toHaveFocus();
     expect(scrolled).toContain(line);
     vi.restoreAllMocks();
   });

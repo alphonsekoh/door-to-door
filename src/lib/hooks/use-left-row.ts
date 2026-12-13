@@ -3,16 +3,18 @@
 import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { holdAnchoring } from "@/lib/anchoring";
 import {
-  TAP_MARGIN,
   aboveShift,
   ceilingOf,
   inViewShift,
+  pinnedFoot,
   scrollOf,
   scrolledBy,
   scrollerOf,
+  tapFloor,
   tapOf,
 } from "@/lib/hold-still";
-import { usePressFocus } from "@/lib/hooks/use-press-focus";
+import { modalsOpened } from "@/lib/hooks/use-modal";
+import { scrollTarget, usePressFocus } from "@/lib/hooks/use-press-focus";
 import type { Read } from "@/lib/lists/held";
 import { type LeftRow, drawnRows, groupOf, leftPlace, leftRowElement } from "@/lib/lists/left-row";
 import {
@@ -129,6 +131,9 @@ type Measured = {
  * D-315-4). A scroll the browser lowered during the wait (a page that got shorter)
  * is undone unless the member scrolled: the row is read against the view they left.
  *
+ * A press that opened a sheet or confirm owes focus back: its sentence takes it as it is
+ * drawn, tapped or keyed, with no scroll of its own (D-350-1).
+ *
  * It also keeps the rows whose change saved, for a row to say once the list's
  * re-read has failed (D-315-5), until a whole read lands (D-315-7).
  */
@@ -146,6 +151,20 @@ export function useLeftRow(): LeftRows {
   const pressed = useRef(false);
   /* The press focused a button: the sentence takes its focus (D-300-5), and a key press is left to its scroll. */
   const noted = useRef(false);
+  /* The modal count at the last press, and whether one opened in the press's own commit: a sheet
+     that did took focus, and owes it back (D-350-2). Latched in a timeout after the commit, so a
+     sheet opened later from elsewhere on the page is not the press's. */
+  const opensAtPress = useRef(0);
+  const opened = useRef(false);
+  const latch = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const latched = useCallback(() => {
+    if (latch.current === null) return;
+    clearTimeout(latch.current);
+    latch.current = null;
+    opened.current = modalsOpened() > opensAtPress.current;
+  }, []);
+  /* The row left through a modal opened by its press: its sentence takes focus however it is drawn. */
+  const owed = useRef(false);
   /* Where the pressed row sat as it left, read once by the sentence that replaces it. */
   const measured = useRef<Measured | null>(null);
   /* The re-read failed. */
@@ -188,6 +207,12 @@ export function useLeftRow(): LeftRows {
     watching.current = null;
   }, []);
   useEffect(() => unwatch, [unwatch]);
+  useEffect(
+    () => () => {
+      if (latch.current !== null) clearTimeout(latch.current);
+    },
+    [],
+  );
 
   const giveBack = useCallback<typeof giveBackPress>(
     (...args) => {
@@ -203,6 +228,11 @@ export function useLeftRow(): LeftRows {
     notePressed();
     anchorAgain();
     pressed.current = true;
+    opensAtPress.current = modalsOpened();
+    opened.current = false;
+    if (latch.current !== null) clearTimeout(latch.current);
+    latch.current = setTimeout(latched, 0);
+    owed.current = false;
     unwatch();
     fieldWasFocused.current = false;
     const onFocus = (event: FocusEvent) => {
@@ -216,7 +246,7 @@ export function useLeftRow(): LeftRows {
     };
     noted.current = document.activeElement instanceof HTMLButtonElement;
     press.current = { tap: tapOf(click.current), focusAt: document.activeElement };
-  }, [notePressed, anchorAgain, unwatch]);
+  }, [notePressed, anchorAgain, unwatch, latched]);
 
   const leave = useCallback(
     (
@@ -226,6 +256,9 @@ export function useLeftRow(): LeftRows {
     ) => {
       const wasPressed = pressed.current;
       pressed.current = false;
+      // An answer faster than the timeout reads the count now: nothing else has run since.
+      latched();
+      owed.current = wasPressed && opened.current;
       unwatch();
       failedRead.current = false;
       gaveBack.current = false;
@@ -277,10 +310,11 @@ export function useLeftRow(): LeftRows {
       };
       setLeft(current.current);
     },
-    [anchorAgain, unwatch],
+    [anchorAgain, unwatch, latched],
   );
   /* Not `stop`: a press site clears right after `notePress`, which is watching. */
   const clear = useCallback(() => {
+    owed.current = false;
     anchorAgain();
     measured.current = null;
     current.current = null;
@@ -299,6 +333,7 @@ export function useLeftRow(): LeftRows {
   const failed = useCallback(
     (read?: Read) => {
       failedRead.current = true;
+      owed.current = false;
       anchorAgain();
       measured.current = null;
       if (read !== "poll") setSaved(readFailed);
@@ -325,6 +360,9 @@ export function useLeftRow(): LeftRows {
       const sentence = line.current;
       /* The member read on during the wait: the sentence is not theirs to be taken to. */
       const scrolledOn = moved();
+      // The floor a kept tap on the page set above the clearance, in view px: the sentence's
+      // scroll margin, so a later nearest scroll stops there too (D-300-18, a sheet's return focus).
+      let band: number | null = null;
       if (held !== null && sentence !== null && before?.still === true) {
         const { scroller } = before;
         // Under a banner or the sync row, a row is as hidden as above the screen.
@@ -351,10 +389,25 @@ export function useLeftRow(): LeftRows {
             : before.tap + kept;
         const top = box.top + toContent;
         const bottom = box.bottom + toContent;
-        // A click that reached the row's button was under no banner: the sentence may rise
-        // to it, with TAP_MARGIN of sentence above the tap.
+        // A click that reached the row's button was under no banner at the press: the sentence
+        // may rise to it, with TAP_MARGIN of sentence above the tap and never above what is
+        // pinned now (a bar can arrive during the wait). Panels have no pinned chrome to count.
         const floor =
-          tap === null ? view + clearance : Math.min(view + clearance, tap - TAP_MARGIN);
+          tap === null
+            ? view + clearance
+            : tapFloor({
+                view,
+                clearance,
+                tap,
+                pinned: scroller === null ? pinnedFoot(sentence) : -Infinity,
+              });
+        // The margin sits on the sentence, which a `tr`'s padding puts below the row's top.
+        band =
+          scroller === null && floor < view + clearance
+            ? Math.floor(
+                floor - view + (scrollTarget(sentence).getBoundingClientRect().top - box.top),
+              )
+            : null;
         const ceiling = ceilingOf(sentence, scroller) + toContent;
         // Above: keep what followed the row where it was, the sentence's foot at its old foot,
         // unless that leaves the old tap point above the sentence's middle (D-332-1). A member
@@ -388,10 +441,16 @@ export function useLeftRow(): LeftRows {
         }
       }
       anchorAgain();
+      // On every arrival, so an emptied list's pair, which outlives a sentence, is reset.
+      if (sentence !== null) {
+        scrollTarget(sentence).style.scrollMarginTop = band === null ? "" : `${String(band)}px`;
+      }
       const spent = failedRead.current && (gaveBack.current || !noted.current);
       failedRead.current = false;
       gaveBack.current = false;
-      giveBackPress(line, { scroll: !scrolledOn && !spent });
+      const owe = owed.current;
+      owed.current = false;
+      giveBackPress(line, { scroll: !scrolledOn && !spent, owed: owe });
     },
     [giveBackPress, anchorAgain, moved],
   );

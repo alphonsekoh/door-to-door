@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useRef, useState, type ReactNode, type RefObject } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { useModal } from "@/lib/hooks/use-modal";
+import { modalsOpened, useModal } from "@/lib/hooks/use-modal";
 
 function Sheet({
   label,
@@ -96,6 +96,21 @@ afterEach(() => {
 });
 
 describe("useModal", () => {
+  it("counts each modal opened, a confirm raised from a sheet too, and not a close (D-350-2)", async () => {
+    const user = userEvent.setup();
+    const before = modalsOpened();
+    render(<Page />);
+    expect(modalsOpened()).toBe(before);
+    await user.click(screen.getByRole("button", { name: "Open" }));
+    expect(modalsOpened()).toBe(before + 1);
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+    expect(modalsOpened()).toBe(before + 2);
+    await user.keyboard("{Escape}");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(modalsOpened()).toBe(before + 2);
+  });
+
   it("moves focus into the dialog on open, onto the panel by default", async () => {
     const user = userEvent.setup();
     render(<Page />);
@@ -834,6 +849,16 @@ describe("useModal", () => {
       expect(screen.getByRole("main")).not.toHaveAttribute("inert");
       expect(document.body.style.overflow).toBe("");
       expect(screen.getByRole("button", { name: "Open" })).toHaveFocus();
+    });
+
+    it("leaves focus on the page when a tap that focused nothing opened it, though it is still mounted (D-350-6)", () => {
+      render(<Host />);
+      fireEvent.click(screen.getByRole("button", { name: "Open" }));
+      expect(screen.getByRole("dialog", { name: "Leaving" })).toHaveFocus();
+
+      fireEvent.click(screen.getByRole("button", { name: "Toggle", hidden: true }));
+      expect(screen.getByRole("dialog", { name: "Leaving" })).toBeInTheDocument();
+      expect(document.body).toHaveFocus();
     });
 
     it("takes them back if it returns before it has gone", async () => {

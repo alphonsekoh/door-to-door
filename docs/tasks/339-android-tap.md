@@ -122,3 +122,4 @@ None beyond C1 to C3.
 ## Notes from later issues
 
 - _#338, D-338-10:_ C3 (D-301-22 unchanged for a Chromium tap that kept its button after a failed re-read) is refined: if the member scrolled after the failure, no nearest scroll; an unseen scroll still gets it.
+- _#348, D-348-12:_ D-339-5's nearest scroll is a no-op in the top band now: the sentence carries the floor as its scroll margin (D-348-1).
