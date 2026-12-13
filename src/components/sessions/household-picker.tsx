@@ -2,6 +2,7 @@
 
 import { type KeyboardEvent, useState } from "react";
 import { OverdueBadge } from "@/components/follow-ups/follow-up-item";
+import { HoldReorder } from "@/components/ui/hold-reorder";
 import { InterestChip } from "@/components/ui/interest-chip";
 import { HEAD_CELL, SortHeader } from "@/components/ui/sort-header";
 import { UnitNumber } from "@/components/ui/unit-number";
@@ -22,6 +23,7 @@ import {
   tickShown,
 } from "@/lib/follow-ups/plan";
 import { formatDay } from "@/lib/history/dates";
+import { leftRowAttr } from "@/lib/lists/left-row";
 import { nextSort } from "@/lib/tables/sort";
 
 /*
@@ -96,6 +98,11 @@ export function HouseholdPicker({
   const groups = grouped
     ? groupByBlock(shown)
     : [{ blockId: "", blockName: "", street: "", rows: shown }];
+  /* The rows in drawn order, a block's heading first where there is one: what a new order brings into view. */
+  const drawn = groups.flatMap((group) => [
+    ...(grouped ? [`block:${group.blockId}`] : []),
+    ...group.rows.map((row) => row.householdId),
+  ]);
   const columns = onHistory === undefined ? 5 : 6;
   const set = (change: Partial<PlanFilters>) => {
     setFilters((current) => ({ ...current, ...change }));
@@ -238,44 +245,57 @@ export function HouseholdPicker({
               )}
             </tr>
           </thead>
-          {groups.map((group) => (
-            <tbody
-              key={grouped ? group.blockId : "all"}
-              role="rowgroup"
-              className="mb-3 block tabular:mb-0 tabular:table-row-group"
-            >
-              {grouped ? (
-                <tr role="row" className="mb-1 block tabular:table-row">
-                  <th
-                    role="rowheader"
-                    scope="rowgroup"
-                    colSpan={columns}
-                    className="block text-start text-caption font-semibold whitespace-nowrap text-foreground-muted tabular:table-cell tabular:bg-surface-muted tabular:px-3 tabular:py-1"
+          <HoldReorder
+            list="picker"
+            ids={drawn}
+            at={null}
+            watch={shown}
+            still={false}
+            order={`${sort.key}:${sort.direction}`}
+          >
+            {groups.map((group) => (
+              <tbody
+                key={grouped ? group.blockId : "all"}
+                role="rowgroup"
+                className="mb-3 block tabular:mb-0 tabular:table-row-group"
+              >
+                {grouped ? (
+                  <tr
+                    {...leftRowAttr("picker", `block:${group.blockId}`)}
+                    role="row"
+                    className="mb-1 block scroll-clear-table-head tabular:table-row"
                   >
-                    Blk {group.blockName}
-                    <span className="hidden lg:inline"> · {group.street}</span>
-                  </th>
-                </tr>
-              ) : null}
-              {group.rows.map((row, index) => (
-                <PickRow
-                  key={row.householdId}
-                  row={row}
-                  first={index === 0}
-                  last={index === group.rows.length - 1}
-                  showBlock={!grouped}
-                  ticked={ticked.has(row.householdId)}
-                  onTick={(on) => {
-                    const next = new Set(ticked);
-                    if (on) next.add(row.householdId);
-                    else next.delete(row.householdId);
-                    onChange(next);
-                  }}
-                  onHistory={onHistory}
-                />
-              ))}
-            </tbody>
-          ))}
+                    <th
+                      role="rowheader"
+                      scope="rowgroup"
+                      colSpan={columns}
+                      className="block text-start text-caption font-semibold whitespace-nowrap text-foreground-muted tabular:table-cell tabular:bg-surface-muted tabular:px-3 tabular:py-1"
+                    >
+                      Blk {group.blockName}
+                      <span className="hidden lg:inline"> · {group.street}</span>
+                    </th>
+                  </tr>
+                ) : null}
+                {group.rows.map((row, index) => (
+                  <PickRow
+                    key={row.householdId}
+                    row={row}
+                    first={index === 0}
+                    last={index === group.rows.length - 1}
+                    showBlock={!grouped}
+                    ticked={ticked.has(row.householdId)}
+                    onTick={(on) => {
+                      const next = new Set(ticked);
+                      if (on) next.add(row.householdId);
+                      else next.delete(row.householdId);
+                      onChange(next);
+                    }}
+                    onHistory={onHistory}
+                  />
+                ))}
+              </tbody>
+            ))}
+          </HoldReorder>
         </table>
       </div>
     </div>
@@ -308,6 +328,7 @@ function PickRow({
 
   return (
     <tr
+      {...leftRowAttr("picker", row.householdId)}
       role="row"
       className={`flex scroll-clear-table-head flex-wrap overflow-hidden border-x border-b border-border bg-surface press-row-within tabular:table-row tabular:overflow-visible tabular:rounded-none tabular:border-x-0 tabular:border-t-0 ${corners}`}
     >

@@ -106,6 +106,27 @@ export function ceilingOf(slot: HTMLElement, scroller: HTMLElement | null): numb
 }
 
 /*
+ * What `scrollIntoView({ block: "nearest" })` keeps clear around a row, in viewport px: on the
+ * page the row's scroll margins; in a sheet's body also the body's edges and scroll padding
+ * (its docked actions sit in the bottom padding).
+ */
+export function roomOf(
+  row: HTMLElement,
+  scroller: HTMLElement | null,
+): { clearance: number; ceiling: number } {
+  const margin = getComputedStyle(row);
+  const above = parseFloat(margin.scrollMarginTop) || 0;
+  const below = parseFloat(margin.scrollMarginBottom) || 0;
+  if (scroller === null) return { clearance: above, ceiling: window.innerHeight - below };
+  const body = scroller.getBoundingClientRect();
+  const padding = getComputedStyle(scroller);
+  return {
+    clearance: body.top + (parseFloat(padding.scrollPaddingTop) || 0) + above,
+    ceiling: body.bottom - (parseFloat(padding.scrollPaddingBottom) || 0) - below,
+  };
+}
+
+/*
  * How far to scroll for a line that changed from `before` to `after` tall
  * (D-315-1): its own change, when it began above what the member can see. All
  * in the scroller's content coordinates, as D-300-17's are.
@@ -206,7 +227,7 @@ export function aboveShift({
   rowBottom: number;
   /* The old tap point, or null when there is none to keep. */
   tap: number | null;
-  /* The view's top plus what the banner covers, or 12px above the tap point if that is higher. */
+  /* The view's top plus what the banner covers, or 12px above the tap point if that is higher, never above what is pinned. */
   floor: number;
   /* The lowest the sentence's foot may go: above the nav, or a panel body's foot. */
   ceiling: number;
@@ -220,9 +241,43 @@ export function aboveShift({
 
 /*
  * At least 12px of sentence either side of the tap, so a fingertip does not reach the control
- * above; it also keeps the top clear of a pinned sync row, which ends 12px above the clearance.
+ * above. It does not keep the top clear of a pinned bar: `tapFloor` bounds that.
  */
 export const TAP_MARGIN = 12;
+
+/* The sync row while a summary pins it (globals.css's :root:has() reads it too). */
+export const SYNC_PINNED = "data-sync-pinned";
+
+/*
+ * How far down the view what is pinned over the page's top reaches now: the update banner
+ * (`--banner-top` on <html>, 0 when none), the pinned sync row under it, and the head of the
+ * sentence's table (sticky on wide screens; `display: none` as cards, so 0). The banner's 0 keeps
+ * it from going above the view's top.
+ */
+export function pinnedFoot(sentence?: Element | null): number {
+  const banner = parseFloat(document.documentElement.style.getPropertyValue("--banner-top")) || 0;
+  const sync = document.querySelector(`[${SYNC_PINNED}]`)?.getBoundingClientRect().bottom ?? 0;
+  const head = sentence?.closest("table")?.querySelector("th")?.getBoundingClientRect().bottom ?? 0;
+  return Math.max(banner, sync, head);
+}
+
+/*
+ * The floor after a kept tap, in content coordinates (D-332-10): the clearance, or TAP_MARGIN
+ * above the tap where that is higher, but never above `pinned` (view px) below `view`.
+ */
+export function tapFloor({
+  view,
+  clearance,
+  tap,
+  pinned,
+}: {
+  view: number;
+  clearance: number;
+  tap: number;
+  pinned: number;
+}): number {
+  return Math.min(view + clearance, Math.max(tap - TAP_MARGIN, view + pinned));
+}
 
 /*
  * How far to scroll for a sentence that took the place of a row that began in view

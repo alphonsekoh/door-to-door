@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSyncQueue } from "@/components/sync/sync-provider";
 import { type SyncQueueView, loadSyncQueue } from "@/components/sync/sync-queue-loader";
+import { SYNC_PINNED } from "@/lib/hold-still";
 import { useShellState } from "@/lib/offline/shell-state";
 import { barSummary, quietText } from "@/lib/sync/sync-ui";
 import { whenIdle } from "@/lib/hooks/when-idle";
@@ -102,7 +103,7 @@ export function SyncStatusBar() {
       ) : (
         <button
           type="button"
-          data-sync-pinned=""
+          {...{ [SYNC_PINNED]: "" }}
           onClick={() => {
             if (Queue !== null) {
               setOpen(true);
