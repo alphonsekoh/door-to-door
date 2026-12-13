@@ -95,6 +95,9 @@
     "@hey-api/json-schema-ref-parser": {
       "js-yaml@<4.3.2": "^4.3.2"
     },
+    "@hey-api/shared": {
+      "cross-spawn@<7.1.0": "^7.1.0"
+    },
     "@esbuild-kit/core-utils": {
       "esbuild@<0.25.0": "^0.25.0"
     }
