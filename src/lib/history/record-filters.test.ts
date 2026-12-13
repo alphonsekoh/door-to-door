@@ -9,6 +9,7 @@ import {
   hasServerFilter,
   matchesSearch,
   parseFilters,
+  serverSearch,
   toHistoryQuery,
   toSearchParams,
   type RecordFilters,
@@ -180,6 +181,38 @@ describe("hasAnyFilter", () => {
   it("counts a search term, which is not in the URL, and not one of spaces", () => {
     expect(hasAnyFilter(filters({ q: "tan" }))).toBe(true);
     expect(hasAnyFilter(filters({ q: "   " }))).toBe(false);
+  });
+});
+
+describe("serverSearch", () => {
+  const FILTERS = {
+    blockId: "b1",
+    memberId: "u1",
+    teamId: TEAM,
+    interestLevel: "high",
+  } as const;
+  const KEYS = ["recorded", "door", "interest", "member"] as const;
+  const DIRECTIONS = ["ascending", "descending"] as const;
+
+  it.each(KEYS.flatMap((key) => DIRECTIONS.map((direction) => ({ key, direction }))))(
+    "leaves the order out, sorted by $key $direction",
+    (sort) => {
+      expect(serverSearch(filters({ ...FILTERS, sort }))).toBe(
+        `blockId=b1&memberId=u1&teamId=${TEAM}&interestLevel=high`,
+      );
+      expect(serverSearch(filters({ sort }))).toBe("");
+    },
+  );
+
+  it("never writes the term", () => {
+    expect(serverSearch(filters({ blockId: "b1", q: "tan" }))).toBe("blockId=b1");
+  });
+
+  it("is the same question whichever way the rows are ordered", () => {
+    const door: RecordSort = { key: "door", direction: "ascending" };
+    expect(serverSearch(filters({ interestLevel: "low", sort: door }))).toBe(
+      serverSearch(filters({ interestLevel: "low" })),
+    );
   });
 });
 

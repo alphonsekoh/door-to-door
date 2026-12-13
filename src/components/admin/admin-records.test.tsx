@@ -2434,7 +2434,7 @@ describe("a poll that reorders the records (#331)", () => {
   const headButton = (name: RegExp) =>
     within(screen.getByRole("columnheader", { name })).getByRole("button");
 
-  it("brings the new first record to the clearance when the admin sorts, even after a poll's answer", async () => {
+  it("brings the new first record to the clearance when the admin sorts, even after a poll's answer, with no read", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     try {
       const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
@@ -2447,12 +2447,12 @@ describe("a poll that reorders the records (#331)", () => {
         apiFetch.mock.calls.filter(([path]) => String(path).startsWith("/history?")).length;
       const before = asked();
       await pressByKey(user, head);
-      // The pick's answer must land before the scroll is judged: a second one would show here.
-      // Past a frame: the fake clock holds jsdom's frame timer, so a real nextFrame() never comes.
+      // A sort reads nothing (#352). Past a frame, so a late commit would show: the fake
+      // clock holds jsdom's frame timer, so a real nextFrame() never comes.
       await act(async () => {
         await vi.advanceTimersByTimeAsync(50);
       });
-      expect(asked()).toBeGreaterThan(before);
+      expect(asked()).toBe(before);
       expect(doors()).toEqual(["#05-1", "#05-2", "#05-3"]);
       // jsdom has no scroll-margin, so the clearance is 0: the first row's top goes from -150 to it.
       expect(scroll).toHaveBeenCalledExactlyOnceWith({ top: -150, behavior: "instant" });
@@ -2655,5 +2655,297 @@ describe("Newest first on cards (#342)", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("a sort reads nothing (#352)", () => {
+  // Newest first, as the server sends them, a minute apart so Recorded has an order to show.
+  const three = () =>
+    [
+      entry("#05-123", { interestLevel: "low", member: "Cara" }),
+      entry("#05-9", { interestLevel: "high", member: "Alice" }),
+      entry("#04-1", { interestLevel: "medium", member: "Ben" }),
+    ].map((row, index) => ({
+      ...row,
+      visit: { ...row.visit, createdAt: new Date(Date.parse(AT) - index * 60_000).toISOString() },
+    }));
+  const doors = () =>
+    screen
+      .getAllByRole("button", { name: /^Amend the record at/ })
+      .map((button) => /#\d\d-\d+/.exec(button.getAttribute("aria-label") ?? "")?.[0]);
+  const headButton = (name: RegExp) =>
+    within(screen.getByRole("columnheader", { name })).getByRole("button");
+  const reads = () => apiFetch.mock.calls.filter(([path]) => String(path).startsWith("/history?"));
+  const later = () =>
+    act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+
+  it.each([
+    { head: /Door/, presses: 1, order: ["#04-1", "#05-9", "#05-123"] },
+    { head: /Door/, presses: 2, order: ["#05-123", "#05-9", "#04-1"] },
+    { head: /Interest/, presses: 1, order: ["#05-9", "#04-1", "#05-123"] },
+    { head: /Member/, presses: 1, order: ["#05-9", "#04-1", "#05-123"] },
+    { head: /Recorded/, presses: 1, order: ["#04-1", "#05-9", "#05-123"] },
+  ])("sorts by $head, $presses press(es), with no request of any kind", async (c) => {
+    const user = userEvent.setup();
+    serve(three());
+    render(<AdminRecords />);
+    await screen.findByText("#05-9");
+    await later();
+    apiFetch.mockClear();
+
+    for (let i = 0; i < c.presses; i += 1) await user.click(headButton(c.head));
+    await later();
+
+    expect(apiFetch).not.toHaveBeenCalled();
+    expect(doors()).toEqual(c.order);
+    expect(address()).toContain("sort=");
+  });
+
+  it("goes back to newest first with no request", async () => {
+    const user = userEvent.setup();
+    openAt("/admin/records?sort=member");
+    serve(three());
+    render(<AdminRecords />);
+    await screen.findByText("#05-9");
+    await later();
+    apiFetch.mockClear();
+
+    await user.click(screen.getByRole("button", { name: "Newest first" }));
+    await later();
+
+    expect(apiFetch).not.toHaveBeenCalled();
+    expect(doors()).toEqual(["#05-123", "#05-9", "#04-1"]);
+    expect(address()).toBe("/admin/records");
+  });
+
+  it("sorts offline, keeping the table and the head's focus", async () => {
+    const user = userEvent.setup();
+    serve(three());
+    render(<AdminRecords />);
+    await screen.findByText("#05-9");
+    await later();
+    apiFetch.mockReset();
+    apiFetch.mockRejectedValue(new TypeError("Failed to fetch"));
+
+    const head = headButton(/Door/);
+    await pressByKey(user, head);
+    await later();
+
+    expect(doors()).toEqual(["#04-1", "#05-9", "#05-123"]);
+    expect(address()).toBe("/admin/records?sort=door");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("table")).toBeInTheDocument();
+    expect(head).toHaveFocus();
+    expect(apiFetch).not.toHaveBeenCalled();
+  });
+
+  it("goes back to newest first offline, the words taking focus and no alert", async () => {
+    const user = userEvent.setup();
+    openAt("/admin/records?sort=member");
+    serve(three());
+    render(<AdminRecords />);
+    await screen.findByText("#05-9");
+    await later();
+    apiFetch.mockRejectedValue(new TypeError("Failed to fetch"));
+
+    await pressByKey(user, screen.getByRole("button", { name: "Newest first" }));
+    await later();
+
+    expect(await screen.findByText("Sorted by newest first.")).toHaveFocus();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(doors()).toEqual(["#05-123", "#05-9", "#04-1"]);
+  });
+
+  it("keeps a failed reload's line and Loaded. through a sort", async () => {
+    const user = userEvent.setup();
+    const door = "History for Blk 123 · #05-123";
+    serve(three());
+    render(<AdminRecords />);
+    await screen.findByText("#05-9");
+    await user.click(screen.getByRole("button", { name: door }));
+
+    let held = holdRecords();
+    await user.click(screen.getByRole("button", { name: "Change something" }));
+    await act(async () => {
+      (await held.waiting("any")).reject(new TypeError("Failed to fetch"));
+      await Promise.resolve();
+    });
+    await user.click(screen.getByRole("button", { name: "Close the panel" }));
+    const line = /What is shown may be out of date/;
+    await screen.findByText(line);
+
+    apiFetch.mockClear();
+    await user.click(headButton(/Door/));
+    await later();
+    expect(screen.getByText(line)).toBeInTheDocument();
+    expect(doors()).toEqual(["#04-1", "#05-9", "#05-123"]);
+    expect(apiFetch).not.toHaveBeenCalled();
+
+    held = holdRecords();
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await held.answer("any", page(three()));
+    await screen.findByText("Loaded.");
+
+    apiFetch.mockClear();
+    await user.click(headButton(/Interest/));
+    await later();
+    expect(screen.getByText("Loaded.")).toBeInTheDocument();
+    expect(doors()).toEqual(["#05-9", "#04-1", "#05-123"]);
+    expect(apiFetch).not.toHaveBeenCalled();
+  });
+
+  it("draws a pick that is out at the sort, in the new order, without asking again", async () => {
+    const user = userEvent.setup();
+    serve(three());
+    render(<AdminRecords />);
+    await screen.findByText("#05-9");
+    await later();
+
+    const held = holdRecords();
+    await user.selectOptions(screen.getByLabelText("Filter by interest level"), "high");
+    await held.waiting("high");
+    const before = reads().length;
+
+    await user.click(headButton(/Door/));
+    await later();
+    expect(reads()).toHaveLength(before);
+
+    // Only the pick's rows: the answer must be drawn, not the rows the sort re-ordered.
+    await held.answer("high", page([entry("#05-9"), entry("#04-1")]));
+    expect(doors()).toEqual(["#04-1", "#05-9"]);
+    expect(reads()).toHaveLength(before);
+  });
+
+  it("re-sorts with no read when the address changes only its order, and reads for a filter", async () => {
+    serve(three());
+    const { rerender } = render(<AdminRecords />);
+    await screen.findByText("#05-9");
+    await later();
+    apiFetch.mockClear();
+
+    searchParams.value = new URLSearchParams("sort=door");
+    rerender(<AdminRecords />);
+    await later();
+    expect(doors()).toEqual(["#04-1", "#05-9", "#05-123"]);
+    expect(apiFetch).not.toHaveBeenCalled();
+
+    searchParams.value = new URLSearchParams("sort=door&interestLevel=high");
+    rerender(<AdminRecords />);
+    await waitFor(() => {
+      expect(apiFetch).toHaveBeenCalledWith("/history?sessionId=s1&limit=100&interestLevel=high");
+    });
+    expect(reads()).toHaveLength(1);
+  });
+
+  describe("with a re-send pending (#317)", () => {
+    const NOT_AMONG = "Amended. It is not among these records.";
+    const GONE = "Amended. It no longer matches these filters.";
+
+    it("says nothing for the amendment after a sort", async () => {
+      const user = userEvent.setup();
+      const entries = [entry("#05-1"), entry("#05-2"), entry("#05-3")];
+      const held: Held[] = [];
+      apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
+        if (path.startsWith("/sessions/active")) return Promise.resolve(activeSession);
+        if (path === "/sessions/s1/teams") return Promise.resolve(teamList);
+        if (path.startsWith("/users")) return Promise.resolve(userPage);
+        if (init?.method === "PATCH") {
+          const found = entries.find((candidate) => candidate.visit.id === path.split("/")[2]);
+          return Promise.resolve({ ...found?.visit, interestLevel: "medium" });
+        }
+        if (path.includes("blockId=b1")) {
+          return new Promise((resolve, reject) => {
+            held.push({ resolve, reject });
+          });
+        }
+        return Promise.resolve(page(entries));
+      });
+      render(<AdminRecords />);
+      await screen.findByText("#05-2");
+      await user.selectOptions(screen.getByLabelText("Filter by block"), "b1");
+      await waitFor(() => {
+        expect(held).toHaveLength(1);
+      });
+
+      await pressByKey(user, screen.getByRole("button", amendRow("#05-2")));
+      await user.click(screen.getByRole("radio", { name: "Medium" }));
+      await user.click(screen.getByRole("button", { name: "Save changes" }));
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).toBeNull();
+      });
+      expect(held).toHaveLength(2);
+
+      const head = headButton(/Door/);
+      await pressByKey(user, head);
+      expect(held).toHaveLength(2);
+      await act(async () => {
+        held[1]?.resolve(page([entry("#05-1"), entry("#05-3"), entry("#05-4")]));
+        await Promise.resolve();
+      });
+      await later();
+
+      expect(screen.queryByText(NOT_AMONG)).toBeNull();
+      expect(screen.queryByText(GONE)).toBeNull();
+      expect(head).toHaveFocus();
+    });
+  });
+
+  describe("a poll after a sort (#331)", () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+      document.documentElement.style.removeProperty("overflow-anchor");
+    });
+
+    it("is still held, and the sort itself read nothing", async () => {
+      vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+      try {
+        const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+        const levels = (first: InterestLevel) => [
+          entry("#05-1", { interestLevel: first }),
+          entry("#05-2", { interestLevel: "high" }),
+          entry("#05-3", { interestLevel: "medium" }),
+          entry("#05-4", { interestLevel: "medium" }),
+        ];
+        serve(levels("low"));
+        render(<AdminRecords />);
+        await screen.findByText("#05-4");
+
+        const state = { scrolled: 0 };
+        vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+          this: Element,
+        ) {
+          const child = this.closest("tbody > *");
+          const tbody = this.closest("tbody");
+          if (tbody === null) return { top: 0, bottom: 0, height: 0 } as DOMRect;
+          const index = child === null ? 0 : Array.from(tbody.children).indexOf(child);
+          const top = -150 + index * 100 - state.scrolled;
+          return { top, bottom: top + 100, height: 100 } as DOMRect;
+        });
+        const scroll = vi.spyOn(window, "scrollBy").mockImplementation((options?: unknown) => {
+          if (typeof options === "object" && options !== null && "top" in options) {
+            if (typeof options.top === "number") state.scrolled += options.top;
+          }
+        });
+
+        apiFetch.mockClear();
+        await user.click(headButton(/Interest/));
+        expect(apiFetch).not.toHaveBeenCalled();
+        expect(doors()).toEqual(["#05-2", "#05-3", "#05-4", "#05-1"]);
+        scroll.mockClear();
+        state.scrolled = 0;
+
+        serve(levels("high"));
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(30_000);
+        });
+
+        expect(doors()).toEqual(["#05-1", "#05-2", "#05-3", "#05-4"]);
+        expect(scroll).toHaveBeenCalledExactlyOnceWith({ top: 100, behavior: "instant" });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 });

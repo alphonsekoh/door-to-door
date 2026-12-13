@@ -137,11 +137,16 @@ export function hasServerFilter(filters: RecordFilters): boolean {
   );
 }
 
+/* What a read asks, as the address writes it: the four server filters, not
+   the order or the term. The order is applied on the device, so a change of
+   it is not a new question (D-283-22). */
+export function serverSearch(filters: RecordFilters): string {
+  return toSearchParams({ ...filters, sort: DEFAULT_RECORD_SORT });
+}
+
 /* The order is not a filter: it hides nothing, so it is not cleared with them. */
 export function hasAnyFilter(filters: RecordFilters): boolean {
-  return (
-    toSearchParams({ ...filters, sort: DEFAULT_RECORD_SORT }) !== "" || filters.q.trim() !== ""
-  );
+  return serverSearch(filters) !== "" || filters.q.trim() !== "";
 }
 
 /* From the one best-first list, so a new outcome cannot be left unranked. */

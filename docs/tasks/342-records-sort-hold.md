@@ -118,7 +118,8 @@ Choices 1 to 3 below were taken as defaults by the orchestrator and are **open t
 
 - Back/Forward never scrolls: sorts use `replaceState` and a mount takes no snapshot.
 - A failed sort read: the alert replaces the table (D-301-2, D-301-23) and the hold has already
-  been released; offline, the head's focus drops. Pre-existing, not a regression.
+  been released; offline, the head's focus drops. Pre-existing, not a regression. _Answered by D-352-1 for
+  Records: a sort sends no read._
 - If a commit ever changed a `HoldStill` line and the order together, `HoldReorder` would undo
   that line's compensation and the final place would follow the first-row rule.
 - The sheet body's clearance is 0 and its ceiling ignores docked actions. Unreachable today
@@ -143,7 +144,7 @@ D-331-4, D-331-5, D-331-12, D-233-6, D-283-21, D-283-22, D-246-8, D-208-3.
   4. Offered, not filed: Needs a return visit and the planner's picker (`household-picker.tsx`)
      also sort on demand and were not measured or changed (D-283-17, D-283-21).
   5. Offered, not filed: a sort-only change still sends a read, which fails offline; it could
-     skip the read.
+     skip the read. _Done by D-352-1._
 
 ## Open questions
 
