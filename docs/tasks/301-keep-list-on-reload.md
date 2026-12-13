@@ -42,7 +42,7 @@ reviews and two device checks added (D-301-13 on).
   date.", "Loaded.", "Could not load more.", and each screen's lead sentence.
 - **D-301-5 · Try again gives focus back on failure (D-214-2); on success "Loaded." takes
   its place and its focus (D-233-6, D-300-7).** "Loaded." stays until the next pick, change
-  or failure; only a poll or a page keeps it. _Refined by D-304-7:_ an amend clears it too.
+  or failure; only a poll or a page keeps it. _Refined by D-304-7:_ an amend clears it too. _Refined by D-352-4:_ a Records sort leaves it.
 - **D-301-6 · A failed page keeps the rows and Show more, with "Could not load more."
   under it (D-160-10 applied).** Show more or Show earlier is the retry and gets focus
   back. The line is scrolled into view with `nearest` only while the member is still at
