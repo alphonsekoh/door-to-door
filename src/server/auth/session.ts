@@ -1,6 +1,6 @@
 import { cache } from "react";
 import { auth } from "@/auth";
-import { getDatabase, type Database } from "@/db/client";
+import { getDatabase, type DbOrTx } from "@/db/client";
 import type { Role } from "@/db/schema";
 import {
   requireAdmin,
@@ -37,7 +37,7 @@ export type ResolvedSession =
   | { user: ResolvedUser & { deactivated: true } };
 
 export async function resolveSession(
-  db: Database,
+  db: DbOrTx,
   session: SessionLike,
 ): Promise<ResolvedSession | null> {
   const id = session?.user?.id;

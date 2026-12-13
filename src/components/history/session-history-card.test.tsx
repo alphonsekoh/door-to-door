@@ -28,7 +28,7 @@ function summaryFor(overrides: Partial<SessionHistorySummary> = {}): SessionHist
     blocks: [block("b1", "123")],
     visitCount: 3,
     householdCount: 3,
-    interest: { low: 1, medium: 1, high: 1, noResponse: 0 },
+    interest: { low: 1, medium: 1, high: 1, noResponse: 0, declined: 0 },
     firstRecordedAt: first,
     lastRecordedAt: first,
     ...overrides,

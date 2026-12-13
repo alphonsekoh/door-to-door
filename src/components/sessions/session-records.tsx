@@ -1,13 +1,19 @@
 "use client";
 
+import { INTEREST_OUTCOMES } from "@/lib/visits/outcome-only";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { OwnRecords, TEAM_VIEW_NOTE } from "@/components/history/own-records";
+import { EmptyUnderLine, LeftLine } from "@/components/ui/left-line";
+import { ListNote } from "@/components/ui/list-note";
 import { ScopeToggle } from "@/components/ui/scope-toggle";
 import type { Block, HistoryEntry, HistoryList, InterestLevel } from "@/generated/types.gen";
 import { apiFetch } from "@/lib/api-client";
 import { failureLine } from "@/lib/failure-line";
 import { useAddressFilters } from "@/lib/hooks/use-address-filters";
+import { afterAmend, leftAfterRead, resentWords, type ResentAmend } from "@/lib/history/amended";
+import { useLeftRow } from "@/lib/hooks/use-left-row";
+import { answered, failed, type Held, patched, pickFailed, type Read } from "@/lib/lists/held";
 import {
   ownHistoryRequest,
   parseScope,
@@ -17,17 +23,7 @@ import {
 
 const PAGE_SIZE = 50;
 
-const LEVELS: { value: InterestLevel; label: string }[] = [
-  { value: "high", label: "High" },
-  { value: "medium", label: "Medium" },
-  { value: "low", label: "Low" },
-  { value: "no_response", label: "No answer" },
-];
-
-type State =
-  | { status: "loading" }
-  | { status: "ready"; entries: HistoryEntry[]; total: number }
-  | { status: "error"; message: string };
+type Records = { entries: HistoryEntry[]; total: number };
 
 /* Derived from the records themselves rather than fetched: the only blocks
    worth offering are the ones this member actually worked that evening. */
@@ -46,17 +42,36 @@ export function SessionRecords({ sessionId }: { sessionId: string }) {
     scopeSearch(parseScope(new URLSearchParams(params.toString()))),
   );
   const scope = parseScope(new URLSearchParams(search));
-  const [state, setState] = useState<State>({ status: "loading" });
+  const [state, setState] = useState<Held<Records>>({ status: "loading" });
   const [blocks, setBlocks] = useState<Block[]>([]);
   const [blockId, setBlockId] = useState("");
   const [interestLevel, setInterestLevel] = useState<InterestLevel | "">("");
   /* Filters and the toggle each refetch; on a slow line only the newest
      answer may land. */
   const generation = useRef(0);
+  /* A record an amendment takes off the list is replaced by a sentence (D-304-2). */
+  const rows = useLeftRow();
+  const { clear: clearLeft, leave: leaveRow, giveBack: giveBackRow, failed: failedRead } = rows;
+  /* The amendment that sent the read again, for its answer to say where the
+     record went (D-317-5). */
+  const resent = useRef<ResentAmend | null>(null);
+  const pickAlert = useRef<HTMLParagraphElement>(null);
+  /* The read still out: an amendment cannot patch rows that are for other
+     filters, so it sends that read again (D-304-3). */
+  const listRead = useRef<{
+    view: RecordScope;
+    filters: { blockId: string; interestLevel: InterestLevel | "" };
+    read: Read;
+  } | null>(null);
 
   const load = useCallback(
-    async (view: RecordScope, filters: { blockId: string; interestLevel: InterestLevel | "" }) => {
+    async (
+      view: RecordScope,
+      filters: { blockId: string; interestLevel: InterestLevel | "" },
+      read: Read,
+    ) => {
       const mine = ++generation.current;
+      listRead.current = { view, filters, read };
       const query = ownHistoryRequest(
         view,
         { sessionId, ...filters },
@@ -66,7 +81,17 @@ export function SessionRecords({ sessionId }: { sessionId: string }) {
       try {
         const page = await apiFetch<HistoryList>(`/history/mine?${query}`);
         if (mine !== generation.current) return;
-        setState({ status: "ready", entries: page.data, total: page.pagination.total });
+        listRead.current = null;
+        const sent = resent.current;
+        resent.current = null;
+        if (sent !== null) {
+          const row = leftAfterRead(page.data, sent);
+          if (row === null) giveBackRow();
+          else leaveRow({ ...row, replaced: true }, sent.words);
+        }
+        setState((previous) =>
+          answered(previous, { entries: page.data, total: page.pagination.total }, read),
+        );
         /* Only an unfiltered load can see every block; a filtered one would
            narrow the picker to whatever is already selected. */
         if (filters.blockId === "" && filters.interestLevel === "") {
@@ -74,22 +99,32 @@ export function SessionRecords({ sessionId }: { sessionId: string }) {
         }
       } catch (error) {
         if (mine !== generation.current) return;
-        setState({
-          status: "error",
-          message: failureLine(error, "Could not load these records."),
-        });
+        listRead.current = null;
+        const sent = resent.current;
+        resent.current = null;
+        if (sent !== null && read === "pick") {
+          failedRead();
+          giveBackRow(pickAlert, { scroll: false });
+        }
+        setState((previous) =>
+          failed(previous, read, failureLine(error, "Could not load these records.")),
+        );
       }
     },
-    [sessionId],
+    [sessionId, leaveRow, giveBackRow, failedRead],
   );
 
   useEffect(() => {
-    const timer = setTimeout(() => void load(scope, { blockId, interestLevel }), 0);
+    const timer = setTimeout(() => {
+      clearLeft();
+      resent.current = null;
+      void load(scope, { blockId, interestLevel }, "pick");
+    }, 0);
     return () => {
       clearTimeout(timer);
       generation.current += 1;
     };
-  }, [load, scope, blockId, interestLevel]);
+  }, [load, scope, blockId, interestLevel, clearLeft]);
 
   /* In the URL, so the choice survives opening a unit and coming back.
      Not router.replace: this page is dynamic, so that waited on the server,
@@ -116,17 +151,23 @@ export function SessionRecords({ sessionId }: { sessionId: string }) {
     return (
       <div className="space-y-4">
         {toggle}
-        <p
-          role="alert"
-          className="rounded-lg border border-border bg-surface-muted px-3 py-2 text-body"
-        >
-          {state.message}
-        </p>
+        <div role="alert" className="rounded-xl border border-border bg-surface-muted p-4">
+          <p className="text-body">{state.message}</p>
+          <button
+            type="button"
+            onClick={() => void load(scope, { blockId, interestLevel }, "first")}
+            className="mt-3 min-h-11 btn-primary rounded-lg px-4 text-body font-medium"
+          >
+            Try again
+          </button>
+        </div>
       </div>
     );
   }
 
-  const { entries, total } = state;
+  const { entries, total } = state.data;
+  const { note } = state;
+  const gone = rows.placed("records", []);
 
   return (
     <div className="space-y-4">
@@ -170,7 +211,7 @@ export function SessionRecords({ sessionId }: { sessionId: string }) {
             className="h-12 min-h-12 field"
           >
             <option value="">Any interest</option>
-            {LEVELS.map((level) => (
+            {INTEREST_OUTCOMES.map((level) => (
               <option key={level.value} value={level.value}>
                 {level.label}
               </option>
@@ -179,26 +220,77 @@ export function SessionRecords({ sessionId }: { sessionId: string }) {
         </div>
       </div>
 
-      {entries.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-border bg-surface-muted p-5 text-body text-foreground-muted">
-          {blockId !== "" || interestLevel !== ""
-            ? "Nothing here matches those filters."
-            : scope === "team"
-              ? "Neither you nor your team recorded anything in this session."
-              : "You recorded nothing in this session."}
-        </p>
-      ) : (
-        <OwnRecords
-          entries={entries}
-          onAmended={() => void load(scope, { blockId, interestLevel })}
-        />
-      )}
+      <ListNote
+        note={note}
+        onRetry={() => load(scope, { blockId, interestLevel }, "retry")}
+        alertRef={pickAlert}
+      />
+      {pickFailed(note) ? null : (
+        <>
+          {entries.length === 0 ? (
+            /* A list left empty says what happened above its empty line. */
+            <EmptyUnderLine>
+              {gone === null ? null : <LeftLine rows={rows} left={gone.left} as="div" />}
+              <p className="rounded-xl border border-dashed border-border bg-surface-muted p-5 text-body text-foreground-muted">
+                {blockId !== "" || interestLevel !== ""
+                  ? "Nothing here matches those filters."
+                  : scope === "team"
+                    ? "Neither you nor your team recorded anything in this session."
+                    : "You recorded nothing in this session."}
+              </p>
+            </EmptyUnderLine>
+          ) : (
+            <OwnRecords
+              entries={entries}
+              rows={rows}
+              onPress={(entry) => {
+                /* A re-sent read for another record must not hand its sentence
+                   to this sheet as where focus goes on close (D-300-6). */
+                if (resent.current?.visitId !== entry.visit.id) resent.current = null;
+              }}
+              onAmended={(amended, at) => {
+                /* The server's answer replaces the record; one the interest
+                   filter no longer takes is removed and the total drops. Nothing
+                   is read again, and no read sent before may draw it back (D-304-1, D-304-3). */
+                const reading = listRead.current;
+                if (reading !== null) {
+                  generation.current += 1;
+                  resent.current = {
+                    visitId: amended.visit.id,
+                    householdId: amended.visit.householdId,
+                    at,
+                    words: resentWords(reading.read),
+                    shown: () => true,
+                  };
+                  void load(reading.view, reading.filters, reading.read);
+                  return false;
+                }
+                const left =
+                  interestLevel !== "" &&
+                  amended.visit.interestLevel !== interestLevel &&
+                  entries.some((entry) => entry.visit.id === amended.visit.id);
+                generation.current += 1;
+                setState((previous) =>
+                  patched(previous, (data) => {
+                    const { entries: kept, total: remaining } = afterAmend(data, amended, {
+                      taken: (entry) => !left || entry.visit.id !== amended.visit.id,
+                      shown: () => true,
+                    });
+                    return { entries: kept, total: remaining };
+                  }),
+                );
+                return left;
+              }}
+            />
+          )}
 
-      {total > entries.length ? (
-        <p className="text-caption text-foreground-muted">
-          Showing the first {entries.length} of {total} records.
-        </p>
-      ) : null}
+          {total > entries.length ? (
+            <p className="text-caption text-foreground-muted">
+              Showing the first {entries.length} of {total} records.
+            </p>
+          ) : null}
+        </>
+      )}
     </div>
   );
 }

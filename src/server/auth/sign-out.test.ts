@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { Database } from "@/db/client";
+import { unconnectedDatabase } from "@/db/testing";
 import type * as SignIns from "@/server/auth/sign-ins";
 import { SIGN_OUT_FAILED_URL, endThisSignIn, failUnendedSignOut } from "@/server/auth/sign-out";
 
@@ -9,7 +9,7 @@ vi.mock("@/server/auth/sign-ins", async (importOriginal) => ({
   endSignIn,
 }));
 
-const db = {} as Database;
+const db = unconnectedDatabase();
 const USER = "11111111-0000-4000-8000-000000000001";
 const SIGN_IN = "22222222-0000-4000-8000-000000000002";
 type Message = Parameters<ReturnType<typeof endThisSignIn>>[0];

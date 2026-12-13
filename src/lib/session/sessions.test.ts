@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sessionAction, statusLabel } from "@/lib/session/sessions";
+import { sessionAction, sessionDates, statusLabel } from "@/lib/session/sessions";
 
 describe("sessionAction", () => {
   it("marks only ending as destructive", () => {
@@ -48,5 +48,44 @@ describe("statusLabel", () => {
     ["ended", "Ended"],
   ] as const)("reads %s as %s", (status, label) => {
     expect(statusLabel(status)).toBe(label);
+  });
+});
+
+describe("sessionDates", () => {
+  const session = {
+    createdAt: "2026-10-01T12:00:00Z",
+    startedAt: "2026-10-03T12:00:00Z",
+    endedAt: "2026-10-05T12:00:00Z",
+  };
+
+  it("dates a draft from when it was created", () => {
+    expect(sessionDates({ ...session, status: "draft", startedAt: null, endedAt: null })).toBe(
+      "Created 1 Oct 2026",
+    );
+  });
+
+  it("dates a running session from its start", () => {
+    expect(sessionDates({ ...session, status: "active", endedAt: null })).toBe(
+      "Started 3 Oct 2026",
+    );
+  });
+
+  it("gives the days an ended session ran", () => {
+    expect(sessionDates({ ...session, status: "ended" })).toBe("3 Oct 2026 to 5 Oct 2026");
+  });
+
+  it("says one day once", () => {
+    expect(sessionDates({ ...session, status: "ended", endedAt: "2026-10-03T13:00:00Z" })).toBe(
+      "3 Oct 2026",
+    );
+  });
+
+  it("falls back to when it was created if it never recorded a start or an end", () => {
+    expect(sessionDates({ ...session, status: "active", startedAt: null, endedAt: null })).toBe(
+      "Started 1 Oct 2026",
+    );
+    expect(sessionDates({ ...session, status: "ended", startedAt: null, endedAt: null })).toBe(
+      "1 Oct 2026",
+    );
   });
 });

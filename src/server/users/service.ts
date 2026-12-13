@@ -1,5 +1,5 @@
 import { and, asc, eq, isNull, or, sql } from "drizzle-orm";
-import type { Database } from "@/db/client";
+import type { DbOrTx } from "@/db/client";
 import type { Approval, Role } from "@/db/schema";
 import { signIns, users, visits } from "@/db/schema";
 import { firstOrThrow, isConstraintViolation } from "@/server/db-utils";
@@ -16,11 +16,12 @@ import { hashPassword } from "@/server/password";
 /*
  * The team.
  *
- * Deactivated users are excluded from listings by default but never deleted:
- * their records stay attributed to them, because history has to survive
- * someone leaving. So is everyone not approved (#249): the team, its pickers
- * and its counts are the approved accounts, and the queue is asked for by
- * name.
+ * Deactivated users are excluded from listings by default and not deleted
+ * when they leave: their records stay attributed to them, because history has
+ * to survive someone leaving. So is everyone not approved (#249): the team,
+ * its pickers and its counts are the approved accounts, and the queue is
+ * asked for by name. Only erasure (#279) anonymises one, and the records
+ * stay then too.
  */
 
 export type UserRow = {
@@ -44,7 +45,7 @@ export type UserRow = {
  * Left joined, so somebody who has never recorded keeps a null rather than
  * dropping out of the list. An account nobody uses is the thing worth seeing.
  */
-function activity(db: Database) {
+function activity(db: DbOrTx) {
   return db
     .select({
       memberId: visits.memberId,
@@ -57,7 +58,7 @@ function activity(db: Database) {
     .as("activity");
 }
 
-function selectUsers(db: Database) {
+function selectUsers(db: DbOrTx) {
   const recent = activity(db);
   return db
     .select({
@@ -76,7 +77,7 @@ function selectUsers(db: Database) {
 }
 
 export async function listUsers(
-  db: Database,
+  db: DbOrTx,
   options: {
     role?: Role | undefined;
     approval: Approval;
@@ -86,6 +87,8 @@ export async function listUsers(
   },
 ): Promise<{ rows: UserRow[]; total: number }> {
   const filter = and(
+    // An erased account is anonymised in place and never listed again (D-279).
+    isNull(users.erasedAt),
     eq(users.approval, options.approval),
     ...(options.role === undefined ? [] : [eq(users.role, options.role)]),
     ...(options.includeDeactivated ? [] : [isNull(users.deactivatedAt)]),
@@ -119,11 +122,13 @@ export async function listUsers(
  * else, when what happened is that their account is gone.
  */
 export async function getUser(
-  db: Database,
+  db: DbOrTx,
   id: string,
   notFound = "No such user.",
 ): Promise<UserRow> {
-  const rows = await selectUsers(db).where(eq(users.id, id)).limit(1);
+  const rows = await selectUsers(db)
+    .where(and(eq(users.id, id), isNull(users.erasedAt)))
+    .limit(1);
   const found = rows[0];
   if (!found) {
     throw new NotFoundError(notFound);
@@ -138,7 +143,7 @@ export async function getUser(
  * in as it.
  */
 export async function createUser(
-  db: Database,
+  db: DbOrTx,
   input: {
     email: string;
     name?: string | null | undefined;
@@ -185,7 +190,7 @@ export async function createUser(
  * makes a member, and an add could otherwise give them a role or a password
  * (#249). The admin is pointed at the action that applies instead.
  */
-async function takenMessage(db: Database, email: string): Promise<string> {
+async function takenMessage(db: DbOrTx, email: string): Promise<string> {
   const found = await db
     .select({ approval: users.approval })
     .from(users)
@@ -199,6 +204,47 @@ async function takenMessage(db: Database, email: string): Promise<string> {
     default:
       return "That email address already belongs to someone.";
   }
+}
+
+/*
+ * What an admin's change to an account is judged on: the target and every
+ * active admin in one statement, FOR NO KEY UPDATE in id order. Shared with
+ * erasing an account, which is a deactivation and holds the same rules. An
+ * erased account is gone: it answers as no such user.
+ */
+export type LockedAccount = {
+  id: string;
+  role: Role;
+  approval: Approval;
+  deactivatedAt: Date | null;
+  erasedAt: Date | null;
+};
+
+export async function lockAccountChange(
+  tx: DbOrTx,
+  id: string,
+): Promise<{ locked: LockedAccount[]; current: LockedAccount }> {
+  const locked = await tx
+    .select({
+      id: users.id,
+      role: users.role,
+      approval: users.approval,
+      deactivatedAt: users.deactivatedAt,
+      erasedAt: users.erasedAt,
+    })
+    .from(users)
+    .where(or(eq(users.id, id), and(eq(users.role, "admin"), isNull(users.deactivatedAt))))
+    .orderBy(asc(users.id))
+    .for("no key update");
+
+  /* The path's id may be in capitals (R-161). Each comparison below takes
+     either case, or a capitalised id would skip the self rules, and count
+     the target itself as another admin. */
+  const current = locked.find((row) => sameUuid(row.id, id));
+  if (current?.erasedAt !== null) {
+    throw new NotFoundError("No such user.");
+  }
+  return { locked, current };
 }
 
 /*
@@ -219,31 +265,13 @@ async function takenMessage(db: Database, email: string): Promise<string> {
  * the account deactivated; reactivating then brings none back.
  */
 export async function updateUser(
-  db: Database,
+  db: DbOrTx,
   id: string,
   changes: { role?: Role | undefined; deactivated?: boolean | undefined },
   actorId: string,
 ): Promise<UserRow> {
   await db.transaction(async (tx) => {
-    const locked = await tx
-      .select({
-        id: users.id,
-        role: users.role,
-        approval: users.approval,
-        deactivatedAt: users.deactivatedAt,
-      })
-      .from(users)
-      .where(or(eq(users.id, id), and(eq(users.role, "admin"), isNull(users.deactivatedAt))))
-      .orderBy(asc(users.id))
-      .for("no key update");
-
-    /* The path's id may be in capitals (R-161). Each comparison below takes
-       either case, or a capitalised id would skip the self rules, and count
-       the target itself as another admin. */
-    const current = locked.find((row) => sameUuid(row.id, id));
-    if (!current) {
-      throw new NotFoundError("No such user.");
-    }
+    const { locked, current } = await lockAccountChange(tx, id);
     /* A role or deactivation would skip the queue; the check constraint
        would refuse either, but with a constraint name for a message. */
     if (current.approval !== "approved") {
@@ -292,16 +320,22 @@ export async function updateUser(
  * there is no way to name somebody else here. A name is a label: visits point
  * at the user by id, so renaming rewrites no record and no author.
  */
-export async function updateOwnName(db: Database, userId: string, raw: string): Promise<UserRow> {
+export async function updateOwnName(db: DbOrTx, userId: string, raw: string): Promise<UserRow> {
   const checked = checkOwnName(raw);
   if (!checked.ok) {
     throw new ValidationError(checked.message);
   }
-  await getUser(db, userId, "Your account no longer exists.");
-  await db
+  /* Guarded in the UPDATE itself: an erasure that commits while it waits on
+     the row lock must not get the name back (Postgres re-checks only the
+     filter, so the check has to be in it). */
+  const renamed = await db
     .update(users)
     .set({ name: checked.name, updatedAt: new Date() })
-    .where(eq(users.id, userId));
+    .where(and(eq(users.id, userId), isNull(users.erasedAt)))
+    .returning({ id: users.id });
+  if (renamed.length === 0) {
+    throw new NotFoundError("Your account no longer exists.");
+  }
   return getUser(db, userId);
 }
 
@@ -315,22 +349,23 @@ export async function updateOwnName(db: Database, userId: string, raw: string): 
  * unblock reaches a phone still signed in.
  */
 async function moveApproval(
-  db: Database,
+  db: DbOrTx,
   id: string,
   from: Approval,
   to: Approval,
   refusal: (current: Approval) => string,
+  extra: { reopenedAt?: Date } = {},
 ): Promise<UserRow> {
   const moved = await db
     .update(users)
-    .set({ approval: to, updatedAt: new Date() })
-    .where(and(eq(users.id, id), eq(users.approval, from)))
+    .set({ approval: to, updatedAt: new Date(), ...extra })
+    .where(and(eq(users.id, id), eq(users.approval, from), isNull(users.erasedAt)))
     .returning({ id: users.id });
   if (moved.length === 0) {
     const found = await db
       .select({ approval: users.approval })
       .from(users)
-      .where(eq(users.id, id))
+      .where(and(eq(users.id, id), isNull(users.erasedAt)))
       .limit(1);
     const current = found[0];
     if (!current) {
@@ -342,7 +377,7 @@ async function moveApproval(
 }
 
 /* Always as a member: the check constraint holds everyone waiting to that. */
-export function approveUser(db: Database, id: string): Promise<UserRow> {
+export function approveUser(db: DbOrTx, id: string): Promise<UserRow> {
   return moveApproval(db, id, "pending", "approved", (current) =>
     current === "blocked"
       ? "Their request was rejected. Unblock them first."
@@ -350,7 +385,7 @@ export function approveUser(db: Database, id: string): Promise<UserRow> {
   );
 }
 
-export function rejectUser(db: Database, id: string): Promise<UserRow> {
+export function rejectUser(db: DbOrTx, id: string): Promise<UserRow> {
   return moveApproval(db, id, "pending", "blocked", (current) =>
     current === "blocked"
       ? "Their request was already rejected."
@@ -358,8 +393,10 @@ export function rejectUser(db: Database, id: string): Promise<UserRow> {
   );
 }
 
-export function unblockUser(db: Database, id: string): Promise<UserRow> {
-  return moveApproval(db, id, "blocked", "pending", () => "They aren't blocked.");
+export function unblockUser(db: DbOrTx, id: string): Promise<UserRow> {
+  return moveApproval(db, id, "blocked", "pending", () => "They aren't blocked.", {
+    reopenedAt: new Date(),
+  });
 }
 
 /*
@@ -379,7 +416,7 @@ export type AccessRequest = {
 };
 
 export async function createAccessRequest(
-  db: Database,
+  db: DbOrTx,
   input: { email: string; name: string | null },
 ): Promise<AccessRequest | null> {
   try {

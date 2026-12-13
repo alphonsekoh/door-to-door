@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthFailureScreen } from "@/components/shell/auth-failure-screen";
 import { ConfirmDialog } from "@/components/ui/sheet";
+import { focusDropped, pressByKey } from "../../../test/focus-dropped";
 
 const { signOut, signOutAndForget, hasUnsynced, role } = vi.hoisted(() => ({
   signOut: vi.fn(),
@@ -153,14 +154,10 @@ describe("AuthFailureScreen", () => {
       }),
     );
     render(<AuthFailureScreen kind="deactivated" />);
-    await user.click(screen.getByRole("button", { name: "Sign out" }));
-    // jsdom keeps focus on a disabled control; a browser does not. Stand in
-    // for wherever the browser left it.
-    const elsewhere = document.createElement("input");
-    document.body.append(elsewhere);
-    act(() => {
-      elsewhere.focus();
-    });
+    await pressByKey(user, screen.getByRole("button", { name: "Sign out" }));
+    // Held past a frame, the disabled button has lost focus to the page, as
+    // in a browser (R-199, D-208-6).
+    await focusDropped();
 
     await act(async () => {
       refuse(new Error("Sign-out was refused: MissingCSRF"));
@@ -168,7 +165,6 @@ describe("AuthFailureScreen", () => {
     });
     expect(await screen.findByRole("alert")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Sign out" })).toHaveFocus();
-    elsewhere.remove();
   });
 
   describe("over a confirm dialog", () => {

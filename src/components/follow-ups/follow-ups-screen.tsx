@@ -1,15 +1,22 @@
 "use client";
 
+import { BusyLabel } from "@/components/ui/busy-label";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DeclinedNotice } from "@/components/follow-ups/declined-notice";
 import { FollowUpItem } from "@/components/follow-ups/follow-up-item";
 import { FollowUpSheet } from "@/components/follow-ups/follow-up-sheet";
 import { HintCard } from "@/components/ui/hint-card";
+import { LeftLine, withLeftLine } from "@/components/ui/left-line";
+import { ListNote, PageFailure } from "@/components/ui/list-note";
 import type { FollowUp, FollowUpList } from "@/generated/types.gen";
 import { apiFetch } from "@/lib/api-client";
 import { useActiveSession } from "@/lib/hooks/use-active-session";
 import { useAddressFilters } from "@/lib/hooks/use-address-filters";
+import { useLeftRow } from "@/lib/hooks/use-left-row";
+import { answered, failed as failedRead, type Held, pickFailed, type Read } from "@/lib/lists/held";
+import { leftRowAttr } from "@/lib/lists/left-row";
+import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import { useRole } from "@/lib/hooks/use-role";
 import { SheetPresence } from "@/components/ui/sheet";
 
@@ -64,10 +71,9 @@ function queryFor(view: FollowUpView, userId: string | undefined): string | null
   }
 }
 
-type State =
-  | { status: "loading" }
-  | { status: "ready"; notes: FollowUp[]; total: number }
-  | { status: "error" };
+type Notes = { notes: FollowUp[]; total: number };
+
+const FAILED = "You seem to be offline, or the list could not be read.";
 
 /*
  * Households worth a return visit, in the server's order: soonest due first,
@@ -89,14 +95,23 @@ export function FollowUpsScreen() {
   const query = queryFor(view, userId);
   const active = useActiveSession();
   const [now] = useState(() => new Date());
-  const [state, setState] = useState<State>({ status: "loading" });
+  const [state, setState] = useState<Held<Notes>>({ status: "loading" });
   const [loadingMore, setLoadingMore] = useState(false);
+  /* Show more is disabled while it reads, and gets focus back as it is enabled;
+     on the last page it is replaced by an end line, which takes focus but
+     does not scroll, as the rows just read sit above it (D-300-8). */
+  const { notePress, forget, giveBack } = usePressFocus();
+  const endLine = useRef<HTMLParagraphElement>(null);
+  const moreButton = useRef<HTMLButtonElement>(null);
+  /* A note that leaves after a change made from it is replaced by a sentence. */
+  const rows = useLeftRow();
   const [editing, setEditing] = useState<FollowUp | null>(null);
   /* Switching views quickly must not let an older answer land last. */
   const generation = useRef(0);
 
+  const { landed, failed, fresh, giveBack: giveBackRow } = rows;
   const load = useCallback(
-    async (offset: number) => {
+    async (offset: number, read: Read) => {
       /* Before the wait for the viewer, or the view left behind answers into
          Mine while Mine's own request is still out. */
       const mine = ++generation.current;
@@ -107,34 +122,65 @@ export function FollowUpsScreen() {
       try {
         const page = await apiFetch<FollowUpList>(`/follow-ups?${params.toString()}`);
         if (mine !== generation.current) return;
-        setState((current) => ({
-          status: "ready",
-          notes:
-            offset === 0 || current.status !== "ready"
-              ? page.data
-              : [...current.notes, ...page.data],
-          total: page.pagination.total,
-        }));
+        setState((current) =>
+          answered(
+            current,
+            {
+              notes:
+                offset === 0 || current.status !== "ready"
+                  ? page.data
+                  : [...current.data.notes, ...page.data],
+              total: page.pagination.total,
+            },
+            read,
+          ),
+        );
+        if (read !== "more") fresh();
+        landed(
+          `follow-ups:${view}`,
+          page.data.map((note) => note.id),
+        );
       } catch {
-        if (mine === generation.current) setState({ status: "error" });
+        if (mine === generation.current) {
+          failed(read);
+          setState((current) => failedRead(current, read, FAILED));
+          // A change's own button, dropped to the page while it read.
+          if (read === "reload") giveBackRow();
+        }
       }
     },
-    [query],
+    [query, view, landed, failed, fresh, giveBackRow],
   );
 
+  /* A view reached through the address, Back or Forward as well as a tap,
+     leaves no sentence behind to show again when it is returned to. */
+  const { clear } = rows;
   useEffect(() => {
-    const timer = setTimeout(() => void load(0), 0);
+    const timer = setTimeout(() => {
+      clear();
+      /* A view reached by Back or Forward keeps the rows of the one left: a pick. */
+      void load(0, "pick");
+    }, 0);
     return () => {
       clearTimeout(timer);
     };
-  }, [load]);
+  }, [load, clear]);
 
   /* Re-read from the top after a change: a resolved note leaves this list. */
   const reload = () => {
-    void load(0);
+    void load(0, "reload");
   };
 
   const empty = EMPTY[view];
+  const list = `follow-ups:${view}`;
+  const notes = state.status === "ready" ? state.data.notes : [];
+  const gone = rows.placed(
+    list,
+    notes.map((note) => note.id),
+  );
+  const leaves = (note: FollowUp, at: number) => (words: string, tone?: "info") => {
+    rows.leave({ list, id: note.id, at }, words, tone);
+  };
 
   return (
     <div className="space-y-4">
@@ -154,6 +200,7 @@ export function FollowUpsScreen() {
                 /* The address changes after the tap; an answer landing
                    between them is for the view being left. */
                 generation.current += 1;
+                rows.clear();
                 setState({ status: "loading" });
                 chooseView(viewSearch(option.value));
               }}
@@ -176,53 +223,92 @@ export function FollowUpsScreen() {
         <p className="text-body text-foreground-muted">Loading…</p>
       ) : state.status === "error" ? (
         <div role="alert" className="rounded-xl border border-border bg-surface-muted p-4">
-          <p className="text-body">You seem to be offline, or the list could not be read.</p>
+          <p className="text-body">{state.message}</p>
           <button
             type="button"
-            onClick={reload}
+            onClick={() => void load(0, "first")}
             className="mt-3 min-h-11 btn-primary rounded-lg px-4 text-body font-medium"
           >
             Try again
           </button>
         </div>
-      ) : state.notes.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-border bg-surface-muted p-5">
-          <p className="text-body font-medium">{empty.title}</p>
-          {empty.detail === null ? null : (
-            <p className="mt-1 text-body text-foreground-muted">{empty.detail}</p>
-          )}
-        </div>
       ) : (
         <>
-          <ul className="space-y-2">
-            {state.notes.map((note) => (
-              <li key={note.id}>
-                <FollowUpItem
-                  note={note}
-                  now={now}
-                  active={active}
-                  showUnit
-                  onChanged={reload}
-                  onEdit={setEditing}
-                />
-              </li>
-            ))}
-          </ul>
-          {state.notes.length < state.total ? (
-            <button
-              type="button"
-              disabled={loadingMore}
-              onClick={() => {
-                setLoadingMore(true);
-                void load(state.notes.length).finally(() => {
-                  setLoadingMore(false);
-                });
-              }}
-              className="min-h-11 w-full btn-secondary rounded-xl text-body font-medium"
-            >
-              {loadingMore ? "Loading…" : "Show more"}
-            </button>
-          ) : null}
+          <ListNote note={state.note} onRetry={() => load(0, "retry")} />
+          {pickFailed(state.note) ? null : state.data.notes.length === 0 ? (
+            <>
+              {gone === null ? null : <LeftLine rows={rows} left={gone.left} as="div" />}
+              <div className="rounded-xl border border-dashed border-border bg-surface-muted p-5">
+                <p className="text-body font-medium">{empty.title}</p>
+                {empty.detail === null ? null : (
+                  <p className="mt-1 text-body text-foreground-muted">{empty.detail}</p>
+                )}
+              </div>
+            </>
+          ) : (
+            <>
+              <ul className="space-y-2">
+                {withLeftLine(
+                  state.data.notes,
+                  gone,
+                  (note) => note.id,
+                  (note, index) => (
+                    <li {...leftRowAttr(list, note.id)}>
+                      <FollowUpItem
+                        note={note}
+                        now={now}
+                        active={active}
+                        showUnit
+                        onChanged={reload}
+                        said={rows.said(list, note.id)}
+                        onDone={leaves(note, index)}
+                        onPress={() => {
+                          /* A Show more still out would give focus back as it lands, over the sentence. */
+                          forget();
+                          rows.notePress();
+                          rows.clear();
+                        }}
+                        onPromoted={leaves(note, index)}
+                        onEdit={setEditing}
+                      />
+                    </li>
+                  ),
+                  (sentence) => (
+                    <LeftLine rows={rows} left={sentence} />
+                  ),
+                )}
+              </ul>
+              {state.data.notes.length >= state.data.total &&
+              state.data.notes.length > PAGE_SIZE ? (
+                <p
+                  ref={endLine}
+                  tabIndex={-1}
+                  className="scroll-clear-nav text-body text-foreground-muted"
+                >
+                  All {state.data.total} are shown.
+                </p>
+              ) : null}
+              {state.data.notes.length < state.data.total ? (
+                <button
+                  ref={moreButton}
+                  type="button"
+                  disabled={loadingMore}
+                  onClick={() => {
+                    notePress();
+                    setLoadingMore(true);
+                    void load(state.data.notes.length, "more").finally(() => {
+                      setLoadingMore(false);
+                      giveBack(endLine, { scroll: false });
+                    });
+                  }}
+                  className="min-h-11 w-full btn-secondary rounded-xl text-body font-medium"
+                >
+                  <BusyLabel busy={loadingMore} label="Show more" busyLabel="Loading…" />
+                </button>
+              ) : null}
+              <PageFailure note={state.note} control={moreButton} />
+            </>
+          )}
         </>
       )}
 

@@ -51,7 +51,7 @@ change; no app code.
   stays Dependabot's own PR and lands after a rebase. _Why:_ the fix passes on both
   version sets (the whole suite passed on #175's), so it needs nothing from #175.
 - **D-166-9 · Dependabot ignores TypeScript majors** until typescript-eslint supports 7.
-  _Why:_ #174 cannot install. typescript-eslint 8.72.1 takes TypeScript `>=4.8.4 <6.1.0`,
+  _Why:_ #174 cannot install. typescript-eslint 8.72.1 (the exact pin there ended by D-285-3) takes TypeScript `>=4.8.4 <6.1.0`,
   so `npm ci` refuses 7.0.2 with `ERESOLVE`. _Trade-off:_ it also holds back 6.0, which
   typescript-eslint accepts. Extends D-118-7. _Research:_ R-167, R-168.
 - **D-166-10 · Dependabot holds `@types/node` at 24 and below** (`versions: [">=25"]`).

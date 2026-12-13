@@ -331,24 +331,39 @@ describe("householdAction", () => {
 describe("offerLabel", () => {
   const suggestion = note({ id: "s9", status: "suggested" });
 
-  it("offers an admin the list, in a session of either kind", () => {
-    for (const inFollowUpSession of [false, true]) {
-      expect(offerLabel({ kind: "add_to_list" }, inFollowUpSession)).toBe("Add to follow-up list");
+  it("offers an admin the list, on or off a follow-up session's list", () => {
+    for (const onSessionList of [false, true]) {
+      expect(offerLabel({ kind: "add_to_list" }, onSessionList, "low")).toBe(
+        "Add to follow-up list",
+      );
       // Adding the waiting suggestion is the same words: one door, one note.
-      expect(offerLabel({ kind: "promote", suggestion }, inFollowUpSession)).toBe(
+      expect(offerLabel({ kind: "promote", suggestion }, onSessionList, "low")).toBe(
         "Add to follow-up list",
       );
     }
   });
 
-  it("offers a member a suggestion only in a door-to-door session", () => {
-    expect(offerLabel({ kind: "suggest" }, false)).toBe("Suggest a return visit");
-    expect(offerLabel({ kind: "suggest" }, true)).toBeNull();
+  it("offers a member a suggestion, except at a door on the session's list", () => {
+    expect(offerLabel({ kind: "suggest" }, false, "low")).toBe("Suggest a return visit");
+    expect(offerLabel({ kind: "suggest" }, true, "low")).toBeNull();
+  });
+
+  it("keeps a member's suggestion after No response, and drops it after Declined", () => {
+    expect(offerLabel({ kind: "suggest" }, false, "no_response")).toBe("Suggest a return visit");
+    expect(offerLabel({ kind: "suggest" }, false, "declined")).toBeNull();
+  });
+
+  it("keeps an admin's list offer after Declined", () => {
+    expect(offerLabel({ kind: "add_to_list" }, false, "declined")).toBe("Add to follow-up list");
+    const suggestion = note({ id: "s8", status: "suggested" });
+    expect(offerLabel({ kind: "promote", suggestion }, false, "declined")).toBe(
+      "Add to follow-up list",
+    );
   });
 
   it("offers nothing a second note would be refused for", () => {
-    expect(offerLabel({ kind: "listed" }, false)).toBeNull();
-    expect(offerLabel({ kind: "waiting", by: "you" }, false)).toBeNull();
+    expect(offerLabel({ kind: "listed" }, false, "low")).toBeNull();
+    expect(offerLabel({ kind: "waiting", by: "you" }, false, "low")).toBeNull();
   });
 });
 

@@ -1,10 +1,13 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useEffect, useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ActiveSessionScreen } from "@/components/sessions/active-session";
 import { ApiRequestError } from "@/lib/api-client";
 import type * as ApiClientModule from "@/lib/api-client";
 import { knownSessionKind } from "@/lib/session/known-kind";
+import { focusDropped, pressByKey } from "../../../test/focus-dropped";
+import { nextFrame } from "../../../test/next-frame";
 
 const { apiFetch } = vi.hoisted(() => ({ apiFetch: vi.fn() }));
 vi.mock("@/lib/api-client", async () => {
@@ -22,6 +25,7 @@ const { useRole } = vi.hoisted(() => ({ useRole: vi.fn() }));
 vi.mock("@/lib/hooks/use-role", () => ({ useRole }));
 
 /* Tested on its own; here only that it is given the session and the beat. */
+const { listMounted } = vi.hoisted(() => ({ listMounted: vi.fn<(id: string) => void>() }));
 vi.mock("@/components/follow-ups/revisit-list", () => ({
   RevisitList: ({
     active,
@@ -31,7 +35,13 @@ vi.mock("@/components/follow-ups/revisit-list", () => ({
     active: { session: { id: string } };
     tick: number;
     isAdmin: boolean;
-  }) => <p>{`revisits ${active.session.id} tick ${String(tick)} admin ${String(isAdmin)}`}</p>,
+  }) => {
+    const first = useRef(active.session.id);
+    useEffect(() => {
+      listMounted(first.current);
+    }, []);
+    return <p>{`revisits ${active.session.id} tick ${String(tick)} admin ${String(isAdmin)}`}</p>;
+  },
 }));
 
 vi.mock("@/components/teams/outing-team", () => ({
@@ -64,12 +74,14 @@ const session = (blocks: unknown[], kind = "regular") => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
+  apiFetch.mockReset();
   useRole.mockReturnValue({ userId: "u1", isAdmin: false });
   localStorage.clear();
 });
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 describe("no active session", () => {
@@ -189,8 +201,187 @@ describe("refreshing", () => {
     expect(await screen.findByText("Blk 127")).toBeInTheDocument();
   });
 
+  /* jsdom's frames run on setInterval, so only the poll's is caught, not faked. */
+  const catchPoll = () => {
+    const caught = { poll: (): undefined => undefined };
+    const realSetInterval = globalThis.setInterval;
+    vi.spyOn(globalThis, "setInterval").mockImplementation((handler, delay) => {
+      if (delay === 30_000) {
+        caught.poll = () => {
+          handler();
+        };
+      }
+      return realSetInterval(handler, delay);
+    });
+    return caught;
+  };
+  const held = () => {
+    const out = { finish: (_value: unknown): void => undefined };
+    apiFetch.mockReturnValueOnce(
+      new Promise((resolve) => {
+        out.finish = resolve;
+      }),
+    );
+    return out;
+  };
+
+  /* Disabled while it reads, Refresh loses focus to the page (#233, D-208-6). */
+  it("gives focus back to Refresh once the read is drawn", async () => {
+    apiFetch.mockResolvedValueOnce(session([block("123")]));
+    render(<ActiveSessionScreen />);
+    await screen.findByText("Blk 123");
+    let finish: (value: unknown) => void = () => undefined;
+    apiFetch.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const user = userEvent.setup();
+    const button = screen.getByRole("button", { name: "Refresh" });
+    await pressByKey(user, button);
+    expect(screen.getByRole("button", { name: "Refreshing…" })).toBeDisabled();
+    await focusDropped();
+
+    finish(session([block("123"), block("127")]));
+    await screen.findByText("Blk 127");
+    expect(button).toBeEnabled();
+    expect(button).toHaveFocus();
+  });
+
+  it("skips a poll that comes due while Refresh is out, and gives focus back when Refresh lands", async () => {
+    const caught = catchPoll();
+    apiFetch.mockResolvedValueOnce(session([block("123")]));
+    render(<ActiveSessionScreen />);
+    await screen.findByText("Blk 123");
+    let finish: (value: unknown) => void = () => undefined;
+    apiFetch.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const user = userEvent.setup();
+    const button = screen.getByRole("button", { name: "Refresh" });
+    await pressByKey(user, button);
+    expect(screen.getByRole("button", { name: "Refreshing…" })).toBeDisabled();
+    await focusDropped();
+
+    await act(() => {
+      caught.poll();
+      return Promise.resolve();
+    });
+    expect(apiFetch).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("button", { name: "Refreshing…" })).toBeDisabled();
+
+    await act(() => {
+      finish(session([block("123"), block("127")]));
+      return Promise.resolve();
+    });
+    await screen.findByText("Blk 127");
+    expect(button).toBeEnabled();
+    expect(button).toHaveFocus();
+  });
+
+  describe("a poll reads quietly (#316)", () => {
+    it("leaves Refresh enabled, named Refresh and focused while a poll is out and when it lands", async () => {
+      const caught = catchPoll();
+      apiFetch.mockResolvedValueOnce(session([block("123")]));
+      render(<ActiveSessionScreen />);
+      await screen.findByText("Blk 123");
+      const button = screen.getByRole("button", { name: "Refresh" });
+      button.focus();
+      const poll = held();
+
+      await act(() => {
+        caught.poll();
+        return Promise.resolve();
+      });
+      expect(apiFetch).toHaveBeenCalledTimes(2);
+      expect(screen.getByRole("button", { name: "Refresh" })).toBe(button);
+      expect(button).toBeEnabled();
+      expect(button).toHaveFocus();
+      await act(() => nextFrame());
+      expect(button).toHaveFocus();
+
+      await act(() => {
+        poll.finish(session([block("123"), block("127")]));
+        return Promise.resolve();
+      });
+      await screen.findByText("Blk 127");
+      expect(button).toBeEnabled();
+      expect(button).toHaveFocus();
+    });
+
+    it("still reads when Refresh is pressed while a poll is out, and draws Refresh's answer", async () => {
+      const caught = catchPoll();
+      apiFetch.mockResolvedValueOnce(session([block("123")]));
+      render(<ActiveSessionScreen />);
+      await screen.findByText("Blk 123");
+      const poll = held();
+      await act(() => {
+        caught.poll();
+        return Promise.resolve();
+      });
+      const press = held();
+      const user = userEvent.setup();
+      const button = screen.getByRole("button", { name: "Refresh" });
+      await pressByKey(user, button);
+      expect(apiFetch).toHaveBeenCalledTimes(3);
+      expect(screen.getByRole("button", { name: "Refreshing…" })).toBeDisabled();
+      await focusDropped();
+
+      await act(() => {
+        poll.finish(session([block("999")]));
+        return Promise.resolve();
+      });
+      expect(screen.queryByText("Blk 999")).toBeNull();
+      expect(screen.getByRole("button", { name: "Refreshing…" })).toBeDisabled();
+
+      await act(() => {
+        press.finish(session([block("127")]));
+        return Promise.resolve();
+      });
+      await screen.findByText("Blk 127");
+      expect(button).toBeEnabled();
+      expect(button).toHaveFocus();
+    });
+
+    it("says nothing and keeps Refresh as it was when a poll fails", async () => {
+      const caught = catchPoll();
+      apiFetch.mockResolvedValueOnce(session([block("123")]));
+      render(<ActiveSessionScreen />);
+      await screen.findByText("Blk 123");
+      const button = screen.getByRole("button", { name: "Refresh" });
+      button.focus();
+      let fail: (reason: unknown) => void = () => undefined;
+      apiFetch.mockReturnValueOnce(
+        new Promise((_resolve, reject) => {
+          fail = reject;
+        }),
+      );
+
+      await act(() => {
+        caught.poll();
+        return Promise.resolve();
+      });
+      await act(() => nextFrame());
+      expect(button).toBeEnabled();
+      expect(button).toHaveFocus();
+
+      await act(() => {
+        fail(new TypeError("Failed to fetch"));
+        return Promise.resolve();
+      });
+      await act(() => nextFrame());
+      expect(apiFetch).toHaveBeenCalledTimes(2);
+      expect(screen.queryByRole("status")).toBeNull();
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(button).toBeEnabled();
+      expect(button).toHaveFocus();
+    });
+  });
+
   it("polls without the member touching anything", async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
     apiFetch.mockResolvedValue(session([block("123")]));
     render(<ActiveSessionScreen />);
     await vi.advanceTimersByTimeAsync(0);
@@ -201,7 +392,7 @@ describe("refreshing", () => {
   });
 
   it("stops polling once the screen is gone", async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
     apiFetch.mockResolvedValue(session([block("123")]));
     const { unmount } = render(<ActiveSessionScreen />);
     await vi.advanceTimersByTimeAsync(0);
@@ -222,7 +413,7 @@ describe("refreshing", () => {
     });
 
     it("asks nothing while hidden, and reads at once when seen again", async () => {
-      vi.useFakeTimers();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
       apiFetch.mockResolvedValue(session([block("123")]));
       render(<ActiveSessionScreen />);
       await vi.advanceTimersByTimeAsync(0);
@@ -240,7 +431,7 @@ describe("refreshing", () => {
     });
 
     it("does not read again on being seen when no poll fell while hidden", async () => {
-      vi.useFakeTimers();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
       apiFetch.mockResolvedValue(session([block("123")]));
       render(<ActiveSessionScreen />);
       await vi.advanceTimersByTimeAsync(0);
@@ -253,7 +444,7 @@ describe("refreshing", () => {
     });
 
     it("stops listening once the screen is gone", async () => {
-      vi.useFakeTimers();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
       apiFetch.mockResolvedValue(session([block("123")]));
       const { unmount } = render(<ActiveSessionScreen />);
       await vi.advanceTimersByTimeAsync(0);
@@ -353,11 +544,11 @@ describe("a follow-up session", () => {
     render(<ActiveSessionScreen />);
     // The badge beside its title, and the notice under it.
     expect(await screen.findAllByText("Follow-up")).toHaveLength(2);
-    const notice = screen.getByText(/Visits can be recorded only at the households below\.$/);
+    const notice = screen.getByText(/other units in their blocks can be recorded too\.$/);
     // "Follow-" over "up" read as two words at large text (#196).
     expect(within(notice).getByText("Follow-up")).toHaveClass("whole-word");
     expect(notice).toHaveTextContent(
-      /^Follow-up session\. Visits can be recorded only at the households below\.$/,
+      /^Follow-up session\. Visit the households below; other units in their blocks can be recorded too\.$/,
     );
     // Said at any hour: a session is not always in the evening.
     expect(screen.queryByText(/Tonight/)).toBeNull();
@@ -385,36 +576,36 @@ describe("a follow-up session", () => {
     expect(await screen.findByText("Pick a block to start recording.")).toBeVisible();
   });
 
-  it("tells an admin they can still record any unit, and where", async () => {
-    useRole.mockReturnValue({ userId: "a1", isAdmin: true });
-    apiFetch.mockResolvedValue(session([block("123"), block("125")], "follow_up"));
-    render(<ActiveSessionScreen />);
-    expect(
-      await screen.findByText(/As an admin you can record any unit in this session's blocks\./),
-    ).toBeVisible();
-    expect(screen.getByText(/admin true/)).toBeInTheDocument();
-    // A block with nobody on the list is still reachable from here.
-    const blocks = screen.getByRole("region", { name: "Blocks in this session" });
-    expect(within(blocks).getByRole("link", { name: /Blk 125/ })).toHaveAttribute(
-      "href",
-      "/blocks/b-125",
-    );
+  it("shows every member the session's blocks, so any unit in them can be recorded", async () => {
+    for (const isAdmin of [false, true]) {
+      useRole.mockReturnValue({ userId: "u1", isAdmin });
+      apiFetch.mockResolvedValue(session([block("123"), block("125")], "follow_up"));
+      const view = render(<ActiveSessionScreen />);
+      await screen.findByText(new RegExp(`admin ${String(isAdmin)}`));
+      // A block with nobody on the list is still reachable from here.
+      const blocks = screen.getByRole("region", { name: "Blocks in this session" });
+      expect(within(blocks).getByRole("link", { name: /Blk 125/ })).toHaveAttribute(
+        "href",
+        "/blocks/b-125",
+      );
+      view.unmount();
+    }
   });
 
-  it("leaves the admin's block list out when the session has no blocks", async () => {
-    useRole.mockReturnValue({ userId: "a1", isAdmin: true });
+  it("leaves the block list out when the session has no blocks", async () => {
     apiFetch.mockResolvedValue(session([], "follow_up"));
     render(<ActiveSessionScreen />);
-    await screen.findByText(/admin true/);
+    await screen.findByText(/admin false/);
     expect(screen.queryByRole("region", { name: "Blocks in this session" })).toBeNull();
   });
 
-  it("drives the screen from the list of households, not the block cards", async () => {
+  it("drives the screen from the list of households, with the blocks below it", async () => {
     apiFetch.mockResolvedValue(session([block("123")], "follow_up"));
     render(<ActiveSessionScreen />);
     expect(await screen.findByText("revisits s1 tick 1 admin false")).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: /Blk 123/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Blocks in this session" })).toBeNull();
+    // The list stands in for the cards; the blocks are below it.
+    const blocks = screen.getByRole("region", { name: "Blocks in this session" });
+    expect(within(blocks).getByRole("link", { name: /Blk 123/ })).toBeVisible();
     // The team card still works as in any session.
     expect(screen.getByText(/team card s1/)).toBeInTheDocument();
   });
@@ -425,6 +616,17 @@ describe("a follow-up session", () => {
     await screen.findByText(/revisits s1 tick 1/);
     await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
     expect(await screen.findByText(/revisits s1 tick 2/)).toBeInTheDocument();
+  });
+
+  it("starts the list over when another session runs, rather than carrying the old one", async () => {
+    apiFetch.mockResolvedValueOnce(session([], "follow_up"));
+    render(<ActiveSessionScreen />);
+    await screen.findByText(/revisits s1 tick 1/);
+    const next = session([], "follow_up");
+    apiFetch.mockResolvedValue({ ...next, session: { ...next.session, id: "s2" } });
+    await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await screen.findByText(/revisits s2/);
+    expect(listMounted.mock.calls).toEqual([["s1"], ["s2"]]);
   });
 
   it("explains how it works once, until dismissed on this phone", async () => {
@@ -438,8 +640,9 @@ describe("a follow-up session", () => {
       "Tap a household to record your visit. Saving your visit marks the household's follow-up done. If it still needs another visit, tap Undo, or Reopen on this list.",
     );
     expect(hint).toHaveTextContent("Use Mark done for one finished without a visit.");
-    // The same way to ask for a household as everywhere else.
-    expect(hint).toHaveTextContent("Type its unit in the block and tap Suggest a return visit");
+    expect(hint).toHaveTextContent(
+      "Knocked on a door that isn't on the list? Record it in its block as usual, then tap Suggest a return visit if it needs one; an admin reviews it.",
+    );
     expect(hint).not.toHaveTextContent(/ask an admin/i);
     fireEvent.click(within(hint).getByRole("button", { name: "Got it" }));
     expect(screen.queryByRole("region", { name: "How a follow-up session works" })).toBeNull();
@@ -451,5 +654,128 @@ describe("a follow-up session", () => {
     await screen.findByText("Blk 123");
     expect(screen.queryByText("Follow-up")).toBeNull();
     expect(screen.queryByText(/revisits/)).toBeNull();
+  });
+});
+
+describe("a read that fails after the session was shown (#301)", () => {
+  it("says nothing when a poll fails, keeps the blocks and does not rewrite the offline copy", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+    apiFetch.mockResolvedValueOnce(session([block("123")]));
+    render(<ActiveSessionScreen />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(noteOuting).toHaveBeenCalledTimes(1);
+    const card = screen.getByText("Blk 123");
+
+    apiFetch.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+
+    expect(apiFetch).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("Blk 123")).toBe(card);
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(noteOuting).toHaveBeenCalledTimes(1);
+  });
+
+  it("says a failed Refresh under it, with no Try again, and gives focus back to Refresh", async () => {
+    const user = userEvent.setup();
+    apiFetch.mockResolvedValueOnce(session([block("123")]));
+    render(<ActiveSessionScreen />);
+    await screen.findByText("Blk 123");
+    let fail: (reason: unknown) => void = () => undefined;
+    apiFetch.mockReturnValueOnce(
+      new Promise((_, reject) => {
+        fail = reject;
+      }),
+    );
+    const button = screen.getByRole("button", { name: "Refresh" });
+    await pressByKey(user, button);
+    await focusDropped();
+
+    await act(async () => {
+      fail(new TypeError("Failed to fetch"));
+      await Promise.resolve();
+    });
+
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Could not load the session. What is shown may be out of date.",
+    );
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(screen.getByText("Blk 123")).toBeInTheDocument();
+    expect(button).toBeEnabled();
+    expect(button).toHaveFocus();
+    // A failure says nothing about the session, so the copy keeps what it had.
+    expect(noteOuting).toHaveBeenCalledTimes(1);
+
+    // Refresh is the retry.
+    apiFetch.mockResolvedValueOnce(session([block("123"), block("127")]));
+    await user.click(button);
+    expect(await screen.findByText("Blk 127")).toBeInTheDocument();
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  /* A Refresh out, then the poll's tick; the test answers by hand. */
+  async function refreshOutAcrossATick() {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+    apiFetch.mockResolvedValueOnce(session([block("123")]));
+    render(<ActiveSessionScreen />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    const answers: {
+      ok: (value: unknown) => void;
+      fail: (reason: unknown) => void;
+    }[] = [];
+    apiFetch.mockImplementation(
+      () =>
+        new Promise((ok, fail) => {
+          answers.push({ ok, fail });
+        }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+    return answers;
+  }
+
+  it("skips a poll that comes due while Refresh is out, and draws Refresh's answer", async () => {
+    const answers = await refreshOutAcrossATick();
+    expect(answers).toHaveLength(1);
+    await act(async () => {
+      answers[0]?.ok(session([block("123"), block("127")]));
+      await Promise.resolve();
+    });
+    expect(screen.getByText("Blk 127")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled();
+  });
+
+  it("says a failed Refresh's line although a poll came due meanwhile", async () => {
+    const answers = await refreshOutAcrossATick();
+    expect(answers).toHaveLength(1);
+    await act(async () => {
+      answers[0]?.fail(new TypeError("Failed to fetch"));
+      await Promise.resolve();
+    });
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Could not load the session. What is shown may be out of date.",
+    );
+    expect(screen.getByText("Blk 123")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled();
+  });
+
+  it("polls again once the read that held it back has ended", async () => {
+    const answers = await refreshOutAcrossATick();
+    await act(async () => {
+      answers[0]?.ok(session([block("123")]));
+      await Promise.resolve();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+    expect(answers).toHaveLength(2);
   });
 });

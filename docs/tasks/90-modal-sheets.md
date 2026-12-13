@@ -59,14 +59,15 @@ shared primitive fixes every one of them.
   top. _Refined by D-111-14:_ focus returns as the exit starts. _Partly superseded by
   D-119-15 (owner, 2026-11-03):_ a modal given `returnFocus` (only Not saved is) sends
   focus to that field instead, and brings it into view under its label (D-119-22). Every
-  other modal keeps this.
+  other modal keeps this. _Extended by D-300-6:_ so does a modal whose opener leaves the
+  list, which names the sentence that replaced it. _Refined by D-304-13:_ the return scrolls when the opener is under its bottom scroll margin (the nav), not only off screen. _Extended by D-350-6:_ a modal with nothing to give back blurs what it holds as its exit starts.
 - **D-90-10 · `RecordOnBehalfForm` gains `role="dialog" aria-modal="true"`.** _Why:_ it was
   the one sheet without them, so it was not announced as a dialog. _Refined by D-111-13:_
   the roles now come from `Sheet`, and the `<form>` sits inside the panel.
 - **D-90-11 · One keyboard E2E, on the amend sheet, in `record-visit.spec.ts`.** Every other
   sheet gets one modal component test. _Why:_ keeps E2E thin (D-37-6); jsdom does not
   enforce `inert`, so the E2E is what proves it in a real browser. _Refined by
-  D-111-32:_ sheets live on `<body>`, so it checks that the nav has an `inert` ancestor.
+  D-111-32:_ sheets live on `<body>`, so it checks that the nav has an `inert` ancestor. _Refined by D-318-2:_ component tests now enforce `inert` for `focus()`; the E2E still owns clicks, Tab order and focus leaving an element that becomes inert.
 
 Unchanged by design: backdrop behaviour (since refined by D-111-42), explicit buttons on
 destructive confirms, `role="alert"` errors, and `z-50` sheet / `z-60` confirm layering.

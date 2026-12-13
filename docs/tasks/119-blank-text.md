@@ -117,7 +117,8 @@ and a pop-up that tells a member or admin why a Save was refused.
   is not moved" and "chosen over scroll-and-focus", D-111-26's "there is no scroll to
   the field", and D-90-9's return to the element focused at open. A refusal the pop-up
   does not show keeps D-33-29. _Why:_ that field is what the member must fix, and it may
-  be off screen. _Refined by D-119-22:_ the field comes back under its label.
+  be off screen. _Refined by D-119-22:_ the field comes back under its label. _Extended by
+  D-300-6:_ Not saved is no longer the only modal given `returnFocus`.
 - **D-119-16 · A `400 validation_failed` from the server opens the same pop-up.**
   - `ApiRequestError` keeps the error's `details`.
   - An issue is matched to a field by the last segment of its path, and worded "blank

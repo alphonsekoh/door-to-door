@@ -11,6 +11,7 @@ import {
   withContract,
 } from "@/server/http/contract";
 import {
+  type ApiError,
   ConflictError,
   ForbiddenError,
   InternalError,
@@ -512,7 +513,7 @@ describe("errors thrown by handlers", () => {
       throw error;
     });
 
-  it.each([
+  it.each<[ApiError, number, string]>([
     [new UnauthenticatedError(), 401, "unauthenticated"],
     [new ForbiddenError(), 403, "forbidden"],
     [new NotFoundError(), 404, "not_found"],

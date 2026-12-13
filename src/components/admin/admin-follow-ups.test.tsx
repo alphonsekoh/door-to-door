@@ -1,8 +1,21 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { LINE_HEIGHT, linesPushDown } from "../../../test/lines-push-down";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  type MockInstance,
+  onTestFinished,
+  vi,
+} from "vitest";
 import { AdminFollowUps, parseFollowUpTab } from "@/components/admin/admin-follow-ups";
 import type { FollowUp, FollowUpList } from "@/generated/types.gen";
 import type * as ApiClientModule from "@/lib/api-client";
+import userEvent from "@testing-library/user-event";
+import { focusDropped, pressByKey } from "../../../test/focus-dropped";
+import { at, methodOf } from "../../../test/at";
 
 const { apiFetch } = vi.hoisted(() => ({ apiFetch: vi.fn() }));
 vi.mock("@/lib/api-client", async () => {
@@ -58,22 +71,28 @@ const page = (data: FollowUp[], total = data.length): FollowUpList => ({
 
 /* Counts are asked with limit=1; each tab's own page with limit=20, and the
    list whole, 100 at a time. No follow-up session is found for "Also add to". */
-function serve(pages: Partial<Record<"review" | "list" | "dismissed", FollowUp[]>>) {
+type Pages = Partial<Record<"review" | "list" | "dismissed", FollowUp[]>>;
+
+function serve(pages: Pages) {
   apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
     if (init?.method !== undefined) return Promise.resolve({});
-    if (path.startsWith("/sessions?")) return Promise.resolve({ data: [] });
-    const which = path.includes("deleted=true")
-      ? "dismissed"
-      : path.includes("status=suggested")
-        ? "review"
-        : "list";
-    const rows = pages[which] ?? [];
-    return Promise.resolve(
-      path.includes("limit=1&") || path.endsWith("limit=1")
-        ? page(rows.slice(0, 1), rows.length)
-        : page(rows),
-    );
+    return read(path, pages);
   });
+}
+
+function read(path: string, pages: Pages) {
+  if (path.startsWith("/sessions?")) return Promise.resolve({ data: [] });
+  const which = path.includes("deleted=true")
+    ? "dismissed"
+    : path.includes("status=suggested")
+      ? "review"
+      : "list";
+  const rows = pages[which] ?? [];
+  return Promise.resolve(
+    path.includes("limit=1&") || path.endsWith("limit=1")
+      ? page(rows.slice(0, 1), rows.length)
+      : page(rows),
+  );
 }
 
 let replaceState: MockInstance<History["replaceState"]>;
@@ -125,7 +144,7 @@ describe("AdminFollowUps", () => {
     expect(screen.getByRole("button", { name: "On the list" })).toBeInTheDocument();
   });
 
-  it("adds a suggestion to the list from a sheet, says so, and both tabs re-read", async () => {
+  it("adds a suggestion to the list from a sheet, and both tabs re-read", async () => {
     serve({ review: [note("1")] });
     render(<AdminFollowUps />);
     fireEvent.click(await screen.findByRole("button", { name: "Add to list" }));
@@ -135,7 +154,6 @@ describe("AdminFollowUps", () => {
       expect(add).toBeEnabled();
     });
     fireEvent.click(add);
-    expect(await screen.findByRole("status")).toHaveTextContent("Added to the follow-up list.");
     await waitFor(() => {
       expect(apiFetch).toHaveBeenCalledWith("/follow-ups/1", {
         method: "PATCH",
@@ -428,6 +446,36 @@ describe("AdminFollowUps", () => {
     expect(pressed[0]).toHaveAccessibleName(tab);
   });
 
+  it("gives focus back to Show more after a page that leaves more", async () => {
+    let finish: (value: unknown) => void = () => undefined;
+    apiFetch.mockImplementation((path: string) => {
+      if (path.endsWith("limit=1")) return Promise.resolve(page([note("1")], 3));
+      if (path.endsWith("offset=0")) {
+        return Promise.resolve({
+          data: [note("1")],
+          pagination: { limit: 20, offset: 0, total: 3, hasMore: true },
+        });
+      }
+      return new Promise((resolve) => {
+        finish = resolve;
+      });
+    });
+    const user = userEvent.setup();
+    render(<AdminFollowUps />);
+    const button = await screen.findByRole("button", { name: "Show more" });
+    await pressByKey(user, button);
+    expect(button).toBeDisabled();
+    await focusDropped();
+
+    finish({
+      data: [note("2")],
+      pagination: { limit: 20, offset: 1, total: 3, hasMore: true },
+    });
+    await screen.findByText("Note 2");
+    expect(button).toBeEnabled();
+    expect(button).toHaveFocus();
+  });
+
   it("pages with Show more", async () => {
     apiFetch.mockImplementation((path: string) => {
       if (path.endsWith("limit=1")) return Promise.resolve(page([note("1")], 2));
@@ -481,7 +529,7 @@ describe("AdminFollowUps", () => {
     render(<AdminFollowUps />);
     const hint = await screen.findByRole("region", { name: "How the follow-up list works" });
     expect(hint).toHaveTextContent(
-      "Then create a Follow-up session and pick which of them to visit; members can record visits only at the households you pick.",
+      "Then create a Follow-up session and pick which of them to visit; members can record any unit in its blocks, and a visit at a household you pick marks its follow-up done.",
     );
     const first = await screen.findByRole("button", { name: "Add to list" });
     expect(first.compareDocumentPosition(hint) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -493,5 +541,741 @@ describe("AdminFollowUps", () => {
     const hint = await screen.findByRole("region", { name: "How the follow-up list works" });
     fireEvent.click(within(hint).getByRole("button", { name: "Got it" }));
     expect(screen.queryByRole("region", { name: "How the follow-up list works" })).toBeNull();
+  });
+});
+
+/* A note that leaves its tab after a change made from it is replaced, where it
+   was, by a sentence that takes focus (#300). */
+describe("a note that leaves its tab (#300)", () => {
+  /* The change is answered by hand; the reads after it see `after`. */
+  function serveChange(before: Pages, after: Pages, holdReread = false) {
+    const change = { release: (): void => undefined, reread: (): void => undefined };
+    let changed = false;
+    apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
+      if (init?.method === undefined && changed && holdReread && !/limit=1(&|$)/.test(path)) {
+        return new Promise((resolve) => {
+          change.reread = () => {
+            resolve(read(path, after));
+          };
+        });
+      }
+      if (init?.method === undefined) return read(path, changed ? after : before);
+      return new Promise((resolve) => {
+        change.release = () => {
+          changed = true;
+          resolve({});
+        };
+      });
+    });
+    return change;
+  }
+
+  const requests = () => apiFetch.mock.calls.filter((call) => methodOf(call) !== undefined).length;
+
+  const suggestions = [note("1"), note("2"), note("3")];
+  const without = (notes: FollowUp[], id: string) => notes.filter((one) => one.id !== id);
+
+  function between(line: HTMLElement, before: string, after: string | null) {
+    const item = line.closest("li");
+    expect(item?.previousElementSibling).toHaveTextContent(before);
+    if (after === null) expect(item?.nextElementSibling).toBeNull();
+    else expect(item?.nextElementSibling).toHaveTextContent(after);
+  }
+
+  it("Add to list says what the sheet said in the note's place, not above the list", async () => {
+    const change = serveChange(
+      { review: suggestions },
+      { review: without(suggestions, "2"), list: [note("2", { status: "listed" })] },
+    );
+    const user = userEvent.setup();
+    render(<AdminFollowUps />);
+    const adds = await screen.findAllByRole("button", { name: "Add to list" });
+    await pressByKey(user, at(adds, 1));
+    const add = within(await screen.findByRole("dialog")).getByRole("button", {
+      name: "Add to list",
+    });
+    await waitFor(() => {
+      expect(add).toBeEnabled();
+    });
+    await user.click(add);
+    change.release();
+
+    const line = await screen.findByText("Added to the follow-up list.");
+    await waitFor(() => {
+      expect(line).toHaveFocus();
+    });
+    between(line, "Note 1", "Note 3");
+    // In the list, not a notice standing above it, out of sight.
+    expect(line.closest("ul")).not.toBeNull();
+    await user.keyboard("{Enter}");
+    expect(requests()).toBe(1);
+  });
+
+  it("Dismiss ends on Dismissed. in the note's place", async () => {
+    const change = serveChange({ review: suggestions }, { review: without(suggestions, "3") });
+    const user = userEvent.setup();
+    render(<AdminFollowUps />);
+    const dismisses = await screen.findAllByRole("button", { name: "Dismiss" });
+    await pressByKey(user, at(dismisses, 2));
+    await user.type(await screen.findByLabelText("Why not add it?"), "Moved");
+    await user.click(screen.getByRole("button", { name: "Dismiss suggestion" }));
+    change.release();
+
+    const line = await screen.findByText("Dismissed.");
+    await waitFor(() => {
+      expect(line).toHaveFocus();
+    });
+    between(line, "Note 2", null);
+  });
+
+  describe("on the list", () => {
+    const listed = (id: string, household: string) =>
+      note(id, { status: "listed", householdId: household, unitNumber: `#05-${household}` });
+    const notes = [listed("1", "ha"), listed("2", "hb"), listed("3", "hc")];
+
+    beforeEach(() => {
+      search.value = "tab=list";
+    });
+
+    it("Mark done on a door's only note puts the sentence among the doors", async () => {
+      const change = serveChange({ list: notes }, { list: without(notes, "2") });
+      const user = userEvent.setup();
+      render(<AdminFollowUps />);
+      const marks = await screen.findAllByRole("button", { name: "Mark done" });
+      await pressByKey(user, at(marks, 1));
+      await focusDropped();
+      change.release();
+
+      const line = await screen.findByText("Marked done.");
+      expect(line).toHaveFocus();
+      between(line, "Note 1", "Note 3");
+      await user.keyboard("{Enter}");
+      expect(requests()).toBe(1);
+      await user.tab();
+      expect(screen.getByRole("link", { name: /#05-hc/ })).toHaveFocus();
+    });
+
+    it("Mark done on one of a door's notes puts the sentence among that door's notes", async () => {
+      const two = [listed("1", "ha"), listed("2", "ha"), listed("3", "hc")];
+      const change = serveChange({ list: two }, { list: without(two, "1") });
+      const user = userEvent.setup();
+      render(<AdminFollowUps />);
+      const marks = await screen.findAllByRole("button", { name: "Mark done" });
+      await pressByKey(user, at(marks, 0));
+      await focusDropped();
+      change.release();
+
+      const line = await screen.findByText("Marked done.");
+      expect(line).toHaveFocus();
+      // Inside the door's own notes, before the one that was after it.
+      expect(line.parentElement?.nextElementSibling).toHaveTextContent("Note 2");
+      expect(line.closest("li")?.querySelector("a")).toHaveTextContent("#05-ha");
+    });
+
+    it("Mark done on a door's second note, after the first's re-read failed, puts the sentence among the doors when the door goes (#328)", async () => {
+      const grouped = [listed("0", "h0"), listed("1", "ha"), listed("2", "ha"), listed("3", "hc")];
+      let changes = 0;
+      let failed = false;
+      apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
+        if (init?.method !== undefined) {
+          changes += 1;
+          return Promise.resolve({});
+        }
+        if (changes === 1 && !failed && !/limit=1(&|$)/.test(path)) {
+          failed = true;
+          return Promise.reject(new TypeError("offline"));
+        }
+        return read(path, {
+          list: changes === 2 ? grouped.filter((one) => one.id === "0" || one.id === "3") : grouped,
+        });
+      });
+      const user = userEvent.setup();
+      render(<AdminFollowUps />);
+      await pressByKey(user, at(await screen.findAllByRole("button", { name: "Mark done" }), 1));
+      await waitFor(() => {
+        expect(failed).toBe(true);
+      });
+      await pressByKey(user, at(screen.getAllByRole("button", { name: "Mark done" }), 2));
+
+      const line = await screen.findByText("Marked done.");
+      await waitFor(() => {
+        expect(line).toHaveFocus();
+      });
+      between(line, "Note 0", "Note 3");
+    });
+
+    it("Remove from list ends on its sentence after the last door", async () => {
+      const change = serveChange({ list: notes }, { list: without(notes, "3") });
+      const user = userEvent.setup();
+      render(<AdminFollowUps />);
+      const removes = await screen.findAllByRole("button", { name: "Remove from list" });
+      await pressByKey(user, at(removes, 2));
+      await user.type(await screen.findByLabelText("Why take it off the list?"), "Moved away");
+      await user.click(
+        within(screen.getByRole("dialog")).getByRole("button", { name: "Remove from list" }),
+      );
+      change.release();
+
+      const line = await screen.findByText("Removed from the list.");
+      await waitFor(() => {
+        expect(line).toHaveFocus();
+      });
+      between(line, "Note 2", null);
+    });
+
+    it("Remove from list ends on its sentence once the sheet has given focus back to its opener", async () => {
+      const change = serveChange({ list: notes }, { list: without(notes, "2") }, true);
+      const user = userEvent.setup();
+      render(<AdminFollowUps />);
+      const removes = await screen.findAllByRole("button", { name: "Remove from list" });
+      const opener = at(removes, 1);
+      await pressByKey(user, opener);
+      await user.type(await screen.findByLabelText("Why take it off the list?"), "Moved away");
+      await user.click(
+        within(screen.getByRole("dialog")).getByRole("button", { name: "Remove from list" }),
+      );
+      change.release();
+
+      // The sheet closed with the row still there: its close gave focus to the opener.
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      });
+      await waitFor(() => {
+        expect(opener).toHaveFocus();
+      });
+      change.reread();
+      const line = await screen.findByText("Removed from the list.");
+      expect(line).toHaveFocus();
+      between(line, "Note 1", "Note 3");
+    });
+
+    it("Remove from list by a tap, which focused nothing, takes focus on its sentence (D-350-1)", async () => {
+      const change = serveChange({ list: notes }, { list: without(notes, "2") }, true);
+      const user = userEvent.setup();
+      render(<AdminFollowUps />);
+      const removes = await screen.findAllByRole("button", { name: "Remove from list" });
+      fireEvent.click(at(removes, 1));
+      await user.type(await screen.findByLabelText("Why take it off the list?"), "Moved away");
+      await user.click(
+        within(screen.getByRole("dialog")).getByRole("button", { name: "Remove from list" }),
+      );
+      change.release();
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      });
+      await waitFor(() => {
+        expect(document.body).toHaveFocus();
+      });
+
+      change.reread();
+      const line = await screen.findByText("Removed from the list.");
+      expect(line).toHaveFocus();
+      between(line, "Note 1", "Note 3");
+    });
+
+    describe("after a tap, which focuses no button", () => {
+      afterEach(() => {
+        vi.restoreAllMocks();
+      });
+
+      /* The household's box is far taller than the note's: a row guessed from
+         the markup would be it. */
+      function boxes() {
+        const scrollBy = vi.spyOn(window, "scrollBy").mockImplementation(() => undefined);
+        vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+          this: Element,
+        ) {
+          const row = this.getAttribute("data-left-row");
+          const [top, bottom] =
+            row === "list:ha:2"
+              ? [-300, -100]
+              : row?.startsWith("list:") === true
+                ? [-900, 700]
+                : this.textContent.startsWith("Marked done.")
+                  ? [-300, -250]
+                  : [100, 200];
+          return { top, bottom, height: bottom - top } as DOMRect;
+        });
+        return scrollBy;
+      }
+
+      it("holds the page by the note's own height, not its household's", async () => {
+        const two = [listed("1", "ha"), listed("2", "ha"), listed("3", "hc")];
+        const change = serveChange({ list: two }, { list: without(two, "2") });
+        const scrollBy = boxes();
+        render(<AdminFollowUps />);
+        const marks = await screen.findAllByRole("button", { name: "Mark done" });
+        fireEvent.click(at(marks, 1), { detail: 1 });
+        change.release();
+
+        await screen.findByText("Marked done.");
+        expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: -150, behavior: "instant" });
+      });
+
+      it("puts the sentence's middle on the tap when the note began above the view and its button is far from the foot (#332)", async () => {
+        const two = [listed("1", "ha"), listed("2", "ha"), listed("3", "hc")];
+        const change = serveChange({ list: two }, { list: without(two, "2") });
+        // The page at 1000; a note 788 tall begun above the view, its Mark done tapped at 330.
+        Object.defineProperty(window, "scrollY", {
+          value: 1000,
+          configurable: true,
+          writable: true,
+        });
+        onTestFinished(() => {
+          Object.defineProperty(window, "scrollY", {
+            value: 0,
+            configurable: true,
+            writable: true,
+          });
+        });
+        const scrollBy = vi.spyOn(window, "scrollBy").mockImplementation(() => undefined);
+        const real = window.getComputedStyle.bind(window);
+        vi.spyOn(window, "getComputedStyle").mockImplementation((element, pseudo) =>
+          element.getAttribute("role") === "status"
+            ? ({ scrollMarginTop: "56px" } as CSSStyleDeclaration)
+            : real(element, pseudo),
+        );
+        render(<AdminFollowUps />);
+        const mark = at(await screen.findAllByRole("button", { name: "Mark done" }), 1);
+        vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+          this: Element,
+        ) {
+          const [top, bottom] =
+            this === mark
+              ? [281, 379]
+              : this.getAttribute("data-left-row") === "list:ha:2"
+                ? [-168, 620]
+                : this.textContent.startsWith("Marked done.")
+                  ? [-168, -86]
+                  : [100, 200];
+          return { top, bottom, height: bottom - top } as DOMRect;
+        });
+        fireEvent.click(mark, { detail: 1, clientY: 330 });
+        change.release();
+
+        await screen.findByText("Marked done.");
+        expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: -457, behavior: "instant" });
+      });
+
+      it("does the same after a tap that focused its button, as Chromium's does, and the sentence has focus (#339)", async () => {
+        const two = [listed("1", "ha"), listed("2", "ha"), listed("3", "hc")];
+        const change = serveChange({ list: two }, { list: without(two, "2") });
+        Object.defineProperty(window, "scrollY", {
+          value: 1000,
+          configurable: true,
+          writable: true,
+        });
+        onTestFinished(() => {
+          Object.defineProperty(window, "scrollY", {
+            value: 0,
+            configurable: true,
+            writable: true,
+          });
+        });
+        const scrollBy = vi.spyOn(window, "scrollBy").mockImplementation(() => undefined);
+        const real = window.getComputedStyle.bind(window);
+        vi.spyOn(window, "getComputedStyle").mockImplementation((element, pseudo) =>
+          element.getAttribute("role") === "status"
+            ? ({ scrollMarginTop: "56px" } as CSSStyleDeclaration)
+            : real(element, pseudo),
+        );
+        render(<AdminFollowUps />);
+        const mark = at(await screen.findAllByRole("button", { name: "Mark done" }), 1);
+        vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+          this: Element,
+        ) {
+          const [top, bottom] =
+            this === mark
+              ? [281, 379]
+              : this.getAttribute("data-left-row") === "list:ha:2"
+                ? [-168, 620]
+                : this.textContent.startsWith("Marked done.")
+                  ? [-168, -86]
+                  : [100, 200];
+          return { top, bottom, height: bottom - top } as DOMRect;
+        });
+        mark.focus();
+        fireEvent.click(mark, { detail: 1, clientY: 330 });
+        await focusDropped();
+        change.release();
+
+        const line = await screen.findByText("Marked done.");
+        expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: -457, behavior: "instant" });
+        expect(line).toHaveFocus();
+      });
+    });
+
+    it("puts the sentence above the empty line when the last door goes", async () => {
+      const change = serveChange({ list: [at(notes, 0)] }, { list: [] });
+      const user = userEvent.setup();
+      render(<AdminFollowUps />);
+      await pressByKey(user, await screen.findByRole("button", { name: "Mark done" }));
+      await focusDropped();
+      change.release();
+
+      const line = await screen.findByText("Marked done.");
+      expect(line).toHaveFocus();
+      expect(line.parentElement?.nextElementSibling).toHaveTextContent(
+        "The follow-up list is empty.",
+      );
+    });
+
+    it("goes when the tab changes", async () => {
+      const change = serveChange({ list: notes }, { list: without(notes, "2") });
+      const user = userEvent.setup();
+      render(<AdminFollowUps />);
+      const marks = await screen.findAllByRole("button", { name: "Mark done" });
+      await pressByKey(user, at(marks, 1));
+      await focusDropped();
+      change.release();
+      await screen.findByText("Marked done.");
+
+      fireEvent.click(screen.getByRole("button", { name: /^To review/ }));
+      expect(screen.queryByText("Marked done.")).not.toBeInTheDocument();
+    });
+  });
+
+  describe("Show more on its last page", () => {
+    it("is replaced by an end line, which takes focus and does not scroll", async () => {
+      const first = Array.from({ length: 20 }, (_, index) => note(String(index + 1)));
+      let finish: (value: unknown) => void = () => undefined;
+      apiFetch.mockImplementation((path: string) => {
+        if (path.endsWith("limit=1")) return Promise.resolve(page([note("1")], 21));
+        if (path.endsWith("offset=0")) {
+          return Promise.resolve({
+            data: first,
+            pagination: { limit: 20, offset: 0, total: 21, hasMore: true },
+          });
+        }
+        return new Promise((resolve) => {
+          finish = resolve;
+        });
+      });
+      const scrolled = vi
+        .spyOn(Element.prototype, "scrollIntoView")
+        .mockImplementation(() => undefined);
+      const user = userEvent.setup();
+      render(<AdminFollowUps />);
+      await pressByKey(user, await screen.findByRole("button", { name: "Show more" }));
+      await focusDropped();
+
+      finish({
+        data: [note("21")],
+        pagination: { limit: 20, offset: 20, total: 21, hasMore: false },
+      });
+      const end = await screen.findByText("All 21 are shown.");
+      await waitFor(() => {
+        expect(end).toHaveFocus();
+      });
+      expect(screen.queryByRole("button", { name: "Show more" })).not.toBeInTheDocument();
+      expect(scrolled).not.toHaveBeenCalled();
+      scrolled.mockRestore();
+    });
+  });
+});
+
+describe("a read that fails after the list was shown (#301)", () => {
+  const listed = (id: string) =>
+    note(id, { status: "listed", householdId: `h${id}`, unitNumber: `#05-${id}` });
+
+  it("keeps the rows and Show more when a page fails, says so under it and Show more asks again", async () => {
+    const user = userEvent.setup();
+    let next: { resolve: (value: unknown) => void; reject: (reason: unknown) => void } = {
+      resolve: () => undefined,
+      reject: () => undefined,
+    };
+    apiFetch.mockImplementation((path: string) => {
+      if (path.endsWith("limit=1")) return Promise.resolve(page([note("1")], 3));
+      if (path.endsWith("offset=0")) {
+        return Promise.resolve({
+          data: [note("1")],
+          pagination: { limit: 20, offset: 0, total: 3, hasMore: true },
+        });
+      }
+      return new Promise((resolve, reject) => {
+        next = { resolve, reject };
+      });
+    });
+    render(<AdminFollowUps />);
+    const button = await screen.findByRole("button", { name: "Show more" });
+    await pressByKey(user, button);
+    await focusDropped();
+    await act(async () => {
+      next.reject(new TypeError("offline"));
+      await Promise.resolve();
+    });
+
+    expect(await screen.findByText("Could not load more.")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText("Note 1")).toBeInTheDocument();
+    expect(button).toBeEnabled();
+    expect(button).toHaveFocus();
+
+    await pressByKey(user, button);
+    await focusDropped();
+    await act(async () => {
+      next.resolve({
+        data: [note("2")],
+        pagination: { limit: 20, offset: 1, total: 3, hasMore: true },
+      });
+      await Promise.resolve();
+    });
+    expect(await screen.findByText("Note 2")).toBeInTheDocument();
+    expect(screen.queryByText("Could not load more.")).toBeNull();
+  });
+
+  it("keeps the row after a Mark done whose re-read fails, with the line, and focus back on Mark done", async () => {
+    search.value = "tab=list";
+    const user = userEvent.setup();
+    let release: (value: unknown) => void = () => undefined;
+    let changed = false;
+    apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
+      if (init?.method !== undefined) {
+        return new Promise((resolve) => {
+          release = (value) => {
+            changed = true;
+            resolve(value);
+          };
+        });
+      }
+      if (path.startsWith("/sessions?")) return Promise.resolve({ data: [] });
+      return changed
+        ? Promise.reject(new TypeError("offline"))
+        : Promise.resolve(page([listed("1")]));
+    });
+    render(<AdminFollowUps />);
+    const button = await screen.findByRole("button", { name: "Mark done" });
+    await pressByKey(user, button);
+    await focusDropped();
+    await act(async () => {
+      release({});
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Could not load the list. Check your connection. What is shown may be out of date.",
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText("Note 1")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Mark done" })).toHaveFocus();
+
+    // Try again reads from the top and says it did.
+    changed = false;
+    let answer: (value: unknown) => void = () => undefined;
+    apiFetch.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    await pressByKey(user, screen.getByRole("button", { name: "Try again" }));
+    await focusDropped();
+    await act(async () => {
+      answer(page([listed("1")]));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(screen.getByText("Loaded.")).toHaveFocus();
+  });
+
+  it("re-reads the tabs' counts as well as the list when Try again is pressed", async () => {
+    search.value = "tab=list";
+    const user = userEvent.setup();
+    let release: (value: unknown) => void = () => undefined;
+    let changed = false;
+    apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
+      if (init?.method !== undefined) {
+        return new Promise((resolve) => {
+          release = (value) => {
+            changed = true;
+            resolve(value);
+          };
+        });
+      }
+      if (path.startsWith("/sessions?")) return Promise.resolve({ data: [] });
+      if (changed && !path.endsWith("limit=1")) return Promise.reject(new TypeError("offline"));
+      return Promise.resolve(path.endsWith("limit=1") ? page([], 4) : page([listed("1")]));
+    });
+    render(<AdminFollowUps />);
+    await user.click(await screen.findByRole("button", { name: "Mark done" }));
+    await act(async () => {
+      release({});
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    // The list says it, and so does the row whose change saved (D-315-5).
+    expect(await screen.findAllByText(/What is shown may be out of date/)).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "To review, 4" })).toBeInTheDocument();
+
+    const counted = () =>
+      apiFetch.mock.calls.filter(([path]) => String(path).endsWith("limit=1")).length;
+    const before = counted();
+    changed = false;
+    apiFetch.mockImplementation((path: string) =>
+      Promise.resolve(path.endsWith("limit=1") ? page([], 9) : page([listed("1")])),
+    );
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("button", { name: "To review, 9" })).toBeInTheDocument();
+    expect(counted()).toBeGreaterThan(before);
+  });
+
+  it("keeps the tabs and says the failure in the list's place when a tab reached by Back fails", async () => {
+    serve({ review: [note("1")] });
+    const { rerender } = render(<AdminFollowUps />);
+    await screen.findByText("Note 1");
+
+    apiFetch.mockRejectedValue(new TypeError("offline"));
+    search.value = "tab=dismissed";
+    rerender(<AdminFollowUps />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load the list.");
+    expect(screen.getByRole("button", { name: "Dismissed" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.queryByText("Note 1")).toBeNull();
+  });
+});
+
+/* A change that saved, then a re-read that failed: the row says so (D-315-5). */
+describe("a saved change whose re-read fails (#315)", () => {
+  let scrollBy: MockInstance<Window["scrollBy"]>;
+
+  const OUT = /^Marked done\. What is shown may be out of date\.$/;
+  const listed = (id: string, household = `h${id}`) =>
+    note(id, { status: "listed", householdId: household, unitNumber: `#05-${household}` });
+
+  beforeEach(() => {
+    scrollBy = linesPushDown();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  /* The change saves when the test says; every read of a list after it fails, until `heal`. */
+  function server(notes: FollowUp[]) {
+    const control = { saved: false, heal: false, keep: false, release: (): void => undefined };
+    apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
+      if (init?.method !== undefined) {
+        return new Promise((resolve) => {
+          control.release = () => {
+            control.saved = true;
+            resolve({});
+          };
+        });
+      }
+      if (path.startsWith("/sessions?")) return Promise.resolve({ data: [] });
+      if (path.endsWith("limit=1")) return Promise.resolve(page([], notes.length));
+      return control.saved && !control.heal
+        ? Promise.reject(new TypeError("offline"))
+        : Promise.resolve(page(control.heal && !control.keep ? [] : notes));
+    });
+    return control;
+  }
+
+  async function land(control: { release: () => void }) {
+    await act(async () => {
+      control.release();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  }
+
+  it("says it above the controls on To review, with focus back on the pressed one, and not in the list's place", async () => {
+    const user = userEvent.setup();
+    const control = server([listed("1"), listed("2")]);
+    render(<AdminFollowUps />);
+    const marks = await screen.findAllByRole("button", { name: "Mark done" });
+    await pressByKey(user, at(marks, 0));
+    await focusDropped();
+    await land(control);
+
+    const line = await screen.findByText(OUT);
+    expect(line).not.toHaveAttribute("role");
+    expect(line).not.toHaveAttribute("tabindex");
+    expect(
+      line.compareDocumentPosition(at(marks, 0)) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(line.closest("li")).toHaveTextContent("Note 1");
+    expect(screen.getAllByText(/What is shown may be out of date/)).toHaveLength(2);
+    expect(at(screen.getAllByRole("button", { name: "Mark done" }), 0)).toHaveFocus();
+  });
+
+  it("keeps the pressed control where it was while the member is at it", async () => {
+    const control = server([listed("1")]);
+    render(<AdminFollowUps />);
+    fireEvent.click(await screen.findByRole("button", { name: "Mark done" }), { detail: 1 });
+    await land(control);
+    await screen.findByText(OUT);
+    expect(scrollBy).toHaveBeenCalledWith({ top: LINE_HEIGHT, behavior: "instant" });
+  });
+
+  it("moves nothing once focus is elsewhere", async () => {
+    const control = server([listed("1")]);
+    render(<AdminFollowUps />);
+    fireEvent.click(await screen.findByRole("button", { name: "Mark done" }));
+    screen.getByRole("button", { name: "Dismissed" }).focus();
+    await land(control);
+    await screen.findByText(OUT);
+    expect(scrollBy).not.toHaveBeenCalled();
+  });
+
+  it("goes with the next whole read, whose row leaves with its sentence", async () => {
+    const control = server([listed("1")]);
+    render(<AdminFollowUps />);
+    fireEvent.click(await screen.findByRole("button", { name: "Mark done" }));
+    await land(control);
+    await screen.findByText(OUT);
+
+    control.heal = true;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Loaded.")).toBeInTheDocument();
+    expect(screen.queryByText(OUT)).toBeNull();
+    expect(screen.getByText("Marked done.")).toBeInTheDocument();
+  });
+
+  it("goes with a whole read that keeps the row", async () => {
+    const control = server([listed("1")]);
+    render(<AdminFollowUps />);
+    fireEvent.click(await screen.findByRole("button", { name: "Mark done" }));
+    await land(control);
+    await screen.findByText(OUT);
+
+    control.heal = true;
+    control.keep = true;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Loaded.")).toBeInTheDocument();
+    expect(screen.queryByText(OUT)).toBeNull();
+    expect(screen.getByText("Note 1")).toBeInTheDocument();
+  });
+
+  describe("on the grouped list", () => {
+    beforeEach(() => {
+      search.value = "tab=list";
+    });
+
+    it("says it for a door's only note, which the sentence would have named by the door", async () => {
+      const control = server([listed("1", "ha"), listed("2", "hb")]);
+      render(<AdminFollowUps />);
+      const marks = await screen.findAllByRole("button", { name: "Mark done" });
+      fireEvent.click(at(marks, 1), { detail: 1 });
+      await land(control);
+
+      const line = await screen.findByText(OUT);
+      expect(line.closest("li")).toHaveTextContent("Note 2");
+      expect(line.closest("li")).not.toHaveTextContent("Note 1");
+    });
+
+    it("says it for one of a door's notes, in that note's own place", async () => {
+      const control = server([listed("1", "ha"), listed("2", "ha"), listed("3", "hb")]);
+      render(<AdminFollowUps />);
+      const marks = await screen.findAllByRole("button", { name: "Mark done" });
+      fireEvent.click(at(marks, 1), { detail: 1 });
+      await land(control);
+
+      const line = await screen.findByText(OUT);
+      expect(screen.getAllByText(OUT)).toHaveLength(1);
+      const own = line.parentElement?.parentElement;
+      expect(own).toHaveTextContent("Note 2");
+      expect(own).not.toHaveTextContent("Note 1");
+    });
   });
 });

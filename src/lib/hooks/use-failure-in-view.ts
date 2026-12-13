@@ -13,7 +13,7 @@ import { type RefObject, useLayoutEffect, useRef } from "react";
  * or when a second try clears it, and a value that has not changed scrolls
  * nothing again. `redrawn` changes when a read the failure set off redraws
  * the screen around it, which brings a kept failure into view again
- * (D-226-4). Call it below `useRefusalFocus`, so the pressed button has
+ * (D-226-4). Call it below `usePressFocus`, so the pressed button has
  * focus back, without a scroll, first (D-208-4). The alert takes no focus.
  */
 export function useFailureInView<T extends HTMLElement>(

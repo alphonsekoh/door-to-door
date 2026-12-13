@@ -1,6 +1,6 @@
 import { drizzle } from "drizzle-orm/node-postgres";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { resetDatabase, type Database } from "@/db/client";
+import { resetDatabase } from "@/db/client";
 import * as schema from "@/db/schema";
 import { createTestPool, signedInAs, truncateAll } from "@/db/testing";
 import {
@@ -28,7 +28,7 @@ let queryCount = 0;
 const db = drizzle(pool, {
   schema,
   logger: { logQuery: () => void (queryCount += 1) },
-}) as unknown as Database;
+});
 
 const ADMIN = "12612612-0000-4000-8000-000000000001";
 const ALICE = "12612612-0000-4000-8000-000000000002";
@@ -205,9 +205,10 @@ describe("the count and the latest visit", () => {
     expect(history.visits.map((v) => v.id)).toEqual([visitId(2), visitId(1)]);
   });
 
-  it("are none for a household no visit is left at", async () => {
+  it("are not listed for a household no visit is left at (#279)", async () => {
     const page = await list(`blockId=${BLOCK}`);
-    expect(page.data[0]).toMatchObject({ visitCount: 0, latestVisit: null });
+    expect(page.data).toEqual([]);
+    expect(page.pagination.total).toBe(0);
   });
 });
 
@@ -242,7 +243,7 @@ describe("a block of more units than one page (#127)", () => {
   it("takes an offset of up to 10,000, and refuses one past it", async () => {
     const deepest = await list(`blockId=${BLOCK}&offset=10000`);
     expect(deepest.data).toEqual([]);
-    expect(deepest.pagination).toMatchObject({ offset: 10_000, total: 1, hasMore: false });
+    expect(deepest.pagination).toMatchObject({ offset: 10_000, total: 0, hasMore: false });
 
     const response = await GET(
       new Request(`https://test.local/api/households?blockId=${BLOCK}&offset=10001`),

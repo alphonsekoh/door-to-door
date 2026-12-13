@@ -17,7 +17,7 @@ import {
 } from "@/server/http/errors";
 
 describe("status and code mapping", () => {
-  it.each([
+  it.each<[ApiError, number, string]>([
     [new ValidationError(), 400, "validation_failed"],
     [new UnauthenticatedError(), 401, "unauthenticated"],
     [new ForbiddenError(), 403, "forbidden"],
@@ -48,7 +48,7 @@ describe("status and code mapping", () => {
 });
 
 describe("default messages", () => {
-  it.each([
+  it.each<[ApiError, RegExp]>([
     [new ValidationError(), /validation/i],
     [new UnauthenticatedError(), /sign in/i],
     [new ForbiddenError(), /do not have access/i],

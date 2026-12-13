@@ -1,8 +1,10 @@
 "use client";
 
+import { BusyLabel } from "@/components/ui/busy-label";
 import { useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { OutstandingFollowUps } from "@/components/follow-ups/outstanding-follow-ups";
+import { PageFailure } from "@/components/ui/list-note";
 import { PageHeader } from "@/components/ui/page-header";
 import { ScopeToggle } from "@/components/ui/scope-toggle";
 import { SessionHistoryCard } from "@/components/history/session-history-card";
@@ -15,6 +17,8 @@ import type {
 import { apiFetch } from "@/lib/api-client";
 import { failureLine } from "@/lib/failure-line";
 import { useAddressFilters } from "@/lib/hooks/use-address-filters";
+import { usePressFocus } from "@/lib/hooks/use-press-focus";
+import { answered, failed, type Held, type Read } from "@/lib/lists/held";
 import { useRole } from "@/lib/hooks/use-role";
 import { parseScope, scopeSearch } from "@/lib/teams/team-view";
 
@@ -22,10 +26,7 @@ import { parseScope, scopeSearch } from "@/lib/teams/team-view";
    reach for "Show more". */
 const PAGE_SIZE = 20;
 
-type State =
-  | { status: "loading" }
-  | { status: "ready"; sessions: SessionHistorySummary[]; total: number }
-  | { status: "error"; message: string };
+type Outings = { sessions: SessionHistorySummary[]; total: number };
 
 /*
  * "Me" is the list of sessions, counted from the member's own records only
@@ -93,32 +94,42 @@ export function OwnHistoryScreen() {
 }
 
 function OwnOutings() {
-  const [state, setState] = useState<State>({ status: "loading" });
+  const [state, setState] = useState<Held<Outings>>({ status: "loading" });
   const [loadingMore, setLoadingMore] = useState(false);
+  /* Show more is disabled while it reads, and gets focus back as it is enabled. */
+  const { notePress, giveBack } = usePressFocus();
+  /* Replaces Show earlier sessions on the last page, and takes its focus with
+     no scroll: the sessions just read sit above it (D-300-8). */
+  const endLine = useRef<HTMLParagraphElement>(null);
+  const moreButton = useRef<HTMLButtonElement>(null);
 
-  const load = useCallback(async (offset: number) => {
+  const load = useCallback(async (offset: number, read: Read) => {
     try {
       const page = await apiFetch<SessionHistoryList>(
         `/history/mine/sessions?limit=${String(PAGE_SIZE)}&offset=${String(offset)}`,
       );
-      setState((current) => ({
-        status: "ready",
-        sessions:
-          offset === 0 || current.status !== "ready"
-            ? page.data
-            : [...current.sessions, ...page.data],
-        total: page.pagination.total,
-      }));
+      setState((current) =>
+        answered(
+          current,
+          {
+            sessions:
+              offset === 0 || current.status !== "ready"
+                ? page.data
+                : [...current.data.sessions, ...page.data],
+            total: page.pagination.total,
+          },
+          read,
+        ),
+      );
     } catch (error) {
-      setState({
-        status: "error",
-        message: failureLine(error, "Could not load your history."),
-      });
+      setState((current) =>
+        failed(current, read, failureLine(error, "Could not load your history.")),
+      );
     }
   }, []);
 
   useEffect(() => {
-    const timer = setTimeout(() => void load(0), 0);
+    const timer = setTimeout(() => void load(0, "first"), 0);
     return () => {
       clearTimeout(timer);
     };
@@ -134,7 +145,7 @@ function OwnOutings() {
         <p className="text-body">{state.message}</p>
         <button
           type="button"
-          onClick={() => void load(0)}
+          onClick={() => void load(0, "first")}
           className="mt-3 min-h-11 btn-primary rounded-lg px-4 text-body font-medium"
         >
           Try again
@@ -143,7 +154,7 @@ function OwnOutings() {
     );
   }
 
-  const { sessions, total } = state;
+  const { sessions, total } = state.data;
 
   return (
     <div className="space-y-4">
@@ -162,21 +173,34 @@ function OwnOutings() {
             ))}
           </ul>
 
+          {sessions.length >= total && sessions.length > PAGE_SIZE ? (
+            <p
+              ref={endLine}
+              tabIndex={-1}
+              className="scroll-clear-nav text-body text-foreground-muted"
+            >
+              No earlier sessions.
+            </p>
+          ) : null}
           {sessions.length < total ? (
             <button
+              ref={moreButton}
               type="button"
               disabled={loadingMore}
               onClick={() => {
+                notePress();
                 setLoadingMore(true);
-                void load(sessions.length).finally(() => {
+                void load(sessions.length, "more").finally(() => {
                   setLoadingMore(false);
+                  giveBack(endLine, { scroll: false });
                 });
               }}
               className="min-h-12 w-full btn-secondary rounded-xl text-body font-medium"
             >
-              {loadingMore ? "Loading…" : "Show earlier sessions"}
+              <BusyLabel busy={loadingMore} label="Show earlier sessions" busyLabel="Loading…" />
             </button>
           ) : null}
+          <PageFailure note={state.note} control={moreButton} />
         </>
       )}
     </div>

@@ -1,6 +1,7 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { BusyLabel } from "@/components/ui/busy-label";
+import { type RefObject, useRef, useState } from "react";
 import { AlsoAddRow, useAlsoAdd } from "@/components/follow-ups/also-add";
 import { Sheet, SheetActions } from "@/components/ui/sheet";
 import { FollowUpDoor, WholeWords } from "@/components/ui/unit-number";
@@ -22,7 +23,7 @@ import {
 import { formatDay } from "@/lib/history/dates";
 import { useFailureInView } from "@/lib/hooks/use-failure-in-view";
 import { useOnline } from "@/lib/hooks/use-online";
-import { useRefusalFocus } from "@/lib/hooks/use-refusal-focus";
+import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import { useRole } from "@/lib/hooks/use-role";
 
 /*
@@ -36,11 +37,14 @@ export function PromoteSheet({
   suggestion,
   onClose,
   onPromoted,
+  returnFocus,
 }: {
   suggestion: FollowUp;
   onClose: () => void;
   /* Told what to say: the parent shows it once the sheet has gone. */
   onPromoted: (message: string) => void;
+  /* Where focus goes on close once the suggestion's row has left (D-300-6). */
+  returnFocus?: RefObject<HTMLElement | null> | undefined;
 }) {
   const online = useOnline();
   const { userId } = useRole();
@@ -53,7 +57,7 @@ export function PromoteSheet({
   const sending = useRef(false);
   /* Back on the action pressed, inside the sheet, from the page it fell to.
      A half done add counts: the action is then the retry, or Done. */
-  const { notePress, refused } = useRefusalFocus();
+  const { notePress, giveBack } = usePressFocus();
   const failureSaid = useFailureInView<HTMLParagraphElement>(failure);
   const partialSaid = useFailureInView<HTMLParagraphElement>(partial);
 
@@ -65,11 +69,11 @@ export function PromoteSheet({
     setFailure(null);
     try {
       const message = await step();
-      if (message === null) refused();
+      if (message === null) giveBack();
       else onPromoted(message);
     } catch (error) {
       setFailure(describeFollowUpFailure(error));
-      refused();
+      giveBack();
     } finally {
       sending.current = false;
       setBusy(false);
@@ -108,6 +112,7 @@ export function PromoteSheet({
   return (
     <Sheet
       label={`${title}, ${suggestion.unitNumber}`}
+      returnFocus={returnFocus}
       title={
         <>
           <WholeWords text={title} />
@@ -146,7 +151,7 @@ export function PromoteSheet({
         </p>
       )}
       {partial === null ? null : (
-        <p ref={partialSaid} role="alert" className="mt-3 notice-danger">
+        <p ref={partialSaid} role="alert" className="mt-3 notice-danger wrap-anywhere">
           {partialMessage(partial)}
         </p>
       )}
@@ -159,7 +164,7 @@ export function PromoteSheet({
             onClick={promote}
             className="min-h-14 w-full btn-primary rounded-xl text-title font-semibold"
           >
-            {busy ? "Saving…" : "Add to list"}
+            <BusyLabel busy={busy} label="Add to list" busyLabel="Saving…" />
           </button>
         ) : partial.refused === null ? (
           <button
@@ -168,9 +173,9 @@ export function PromoteSheet({
             onClick={() => {
               retry(partial);
             }}
-            className="min-h-14 w-full btn-primary rounded-xl text-title font-semibold break-words"
+            className="min-h-14 w-full btn-primary rounded-xl text-title font-semibold wrap-anywhere"
           >
-            {busy ? "Saving…" : `Add to ${partial.target.title}`}
+            <BusyLabel busy={busy} label={`Add to ${partial.target.title}`} busyLabel="Saving…" />
           </button>
         ) : (
           <button

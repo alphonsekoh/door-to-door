@@ -1,5 +1,6 @@
 import type { HistoryEntry, InterestLevel, Religion } from "@/generated/types.gen";
 import { asUuid } from "@/lib/history/record-filters";
+import { INTEREST_OUTCOMES } from "@/lib/visits/outcome-only";
 import { matchesHouseholdSearch } from "@/lib/households/search";
 
 /*
@@ -35,7 +36,7 @@ export const EMPTY_HISTORY_FILTERS: HistoryFilters = {
   q: "",
 };
 
-const LEVELS: InterestLevel[] = ["low", "medium", "high", "no_response"];
+const LEVELS = INTEREST_OUTCOMES.map((outcome) => outcome.value);
 const RELIGIONS: Religion[] = ["buddhist", "christian", "hindu", "freethinker", "others"];
 
 /* A date input gives YYYY-MM-DD; anything else in the URL is discarded. */

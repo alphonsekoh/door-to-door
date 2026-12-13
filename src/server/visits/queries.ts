@@ -1,9 +1,10 @@
-import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { type AnyColumn, and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import type { Database } from "@/db/client";
+import type { DbOrTx } from "@/db/client";
 import { blocks, followUps, households, users, visits, type FollowUpStatus } from "@/db/schema";
 import { firstOrThrow, getOrThrow } from "@/server/db-utils";
 import { liveFollowUp } from "@/server/follow-ups/list-rule";
+import type { AttentionSort } from "@/generated/types.gen";
 import { NotFoundError } from "@/server/http/errors";
 import { attachTeams } from "@/server/teams/access";
 import type { HouseholdRow, VisitRow } from "@/server/visits/service";
@@ -48,7 +49,8 @@ export type HouseholdSummaryRow = {
   household: HouseholdRow;
   visitCount: number;
   outstandingFollowUps: number;
-  latestVisit: VisitRow | null;
+  /* Always one: a unit with no visit is not listed, as an erased one is not (D-279). */
+  latestVisit: VisitRow;
 };
 
 /*
@@ -64,16 +66,20 @@ export type HouseholdSummaryRow = {
  * however many visits a household has (D-126-1).
  */
 export async function listHouseholds(
-  db: Database,
+  db: DbOrTx,
   options: { blockId: string; sessionId?: string | undefined; limit: number; offset: number },
 ): Promise<{ rows: HouseholdSummaryRow[]; total: number }> {
   /*
    * Scoped to a session, only units recorded during it are listed: the block
    * unit list shows tonight's work, not every household ever known there.
    */
+  /* Unscoped, only units that hold a visit: an erased unit stays as a bare row, and listing it would tell members someone there asked to be erased (D-279). */
   const filter =
     options.sessionId === undefined
-      ? eq(households.blockId, options.blockId)
+      ? and(
+          eq(households.blockId, options.blockId),
+          sql`exists (select 1 from ${visits} v where v.household_id = ${households.id})`,
+        )
       : and(
           eq(households.blockId, options.blockId),
           sql`exists (select 1 from ${visits} v where v.household_id = ${households.id} and v.session_id = ${options.sessionId})`,
@@ -135,11 +141,12 @@ export async function listHouseholds(
       .select({ household: households, visitCount: tally.visitCount, latestId: latest.id })
       .from(households)
       .crossJoinLateral(tally)
-      .leftJoinLateral(latest, sql`true`)
+      /* Inner: every unit listed holds a visit (in the session, when scoped), so there is always a latest one (D-279). */
+      .innerJoinLateral(latest, sql`true`)
       .where(inArray(households.id, ids))
       .orderBy(asc(households.unitNumber));
 
-    const latestIds = summaries.flatMap((row) => (row.latestId === null ? [] : [row.latestId]));
+    const latestIds = summaries.map((row) => row.latestId);
     const latestVisits = await attachTeams(
       db,
       await db
@@ -175,8 +182,7 @@ export async function listHouseholds(
     rows: summaries.map((row) => ({
       household: row.household,
       visitCount: row.visitCount,
-      latestVisit:
-        row.latestId === null ? null : getOrThrow(visitsById, row.latestId, "the latest visit"),
+      latestVisit: getOrThrow(visitsById, row.latestId, "the latest visit"),
       outstandingFollowUps: outstandingByHousehold.get(row.household.id) ?? 0,
     })),
     total,
@@ -204,7 +210,7 @@ export type HouseholdHistoryRows = {
  * neither repeats nor skips one.
  */
 export async function getHouseholdHistory(
-  db: Database,
+  db: DbOrTx,
   householdId: string,
   page: { limit: number; offset: number },
 ): Promise<HouseholdHistoryRows> {
@@ -270,7 +276,7 @@ const suggester = alias(users, "suggester");
  * The partial unique index allows at most one, so the join never doubles a
  * row; a suggestion or a removed note joins none.
  */
-export function selectFollowUps(db: Database) {
+export function selectFollowUps(db: DbOrTx) {
   return db
     .select({
       id: followUps.id,
@@ -329,7 +335,7 @@ export function selectFollowUps(db: Database) {
  * The id settles a tie, which the plan would otherwise order afresh on each
  * read (#207).
  */
-export async function listFollowUpsFor(db: Database, householdId: string): Promise<FollowUpRow[]> {
+export async function listFollowUpsFor(db: DbOrTx, householdId: string): Promise<FollowUpRow[]> {
   return selectFollowUps(db)
     .where(and(eq(followUps.householdId, householdId), liveFollowUp))
     .orderBy(asc(followUps.createdAt), asc(followUps.id));
@@ -355,6 +361,44 @@ const AT_LEAST: Record<"medium" | "high", ("medium" | "high")[]> = {
   high: ["high"],
 };
 
+/* A door's text in natural order, so block 9 comes before block 10, #05-2
+   before #05-12 and A10 before B2: split into its runs of digits and of
+   anything else, the digits padded to one width. The text itself breaks a tie. */
+function naturalKey(text: AnyColumn) {
+  return sql`array(
+    select case when t.m[1] ~ '^\\d' then lpad(t.m[1], 24, '0') else t.m[1] end
+    from regexp_matches(${text}, '(\\d+|\\D+)', 'g') with ordinality as t(m, i)
+    order by t.i
+  )`;
+}
+
+/*
+ * Every order ends on the visit id, so doors that tie keep one place from
+ * page to page. `waiting` is oldest first: the longer a yes has been left,
+ * the more it has cost.
+ */
+function attentionOrder(sort: AttentionSort) {
+  const waiting = [asc(visits.createdAt), asc(visits.id)];
+  switch (sort) {
+    case "waiting":
+      return waiting;
+    case "recent":
+      return [desc(visits.createdAt), asc(visits.id)];
+    case "door":
+      return [
+        asc(naturalKey(blocks.name)),
+        asc(blocks.name),
+        asc(naturalKey(blocks.street)),
+        asc(blocks.street),
+        asc(naturalKey(households.unitNumber)),
+        asc(households.unitNumber),
+        asc(visits.id),
+      ];
+    case "interest":
+      return [asc(sql`case ${visits.interestLevel} when 'high' then 0 else 1 end`), ...waiting];
+  }
+}
+
 /*
  * Doors that said yes and were never gone back to.
  *
@@ -369,10 +413,11 @@ const AT_LEAST: Record<"medium" | "high", ("medium" | "high")[]> = {
  * rather than work through. Removed notes do not count.
  */
 export async function listHouseholdsNeedingAttention(
-  db: Database,
+  db: DbOrTx,
   options: {
     minimumInterest: "medium" | "high";
     blockId?: string | undefined;
+    sort?: AttentionSort | undefined;
     limit: number;
     offset: number;
   },
@@ -411,9 +456,7 @@ export async function listHouseholdsNeedingAttention(
       .innerJoin(households, eq(households.id, visits.householdId))
       .innerJoin(blocks, eq(blocks.id, households.blockId))
       .where(filter)
-      /* Oldest first: the longer a yes has been left, the more it has cost. The
-         id keeps doors whose last visits tie in one order from page to page. */
-      .orderBy(asc(visits.createdAt), asc(visits.id))
+      .orderBy(...attentionOrder(options.sort ?? "waiting"))
       .limit(options.limit)
       .offset(options.offset)
       .then((found) => attachTeams(db, found)),

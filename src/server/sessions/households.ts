@@ -1,5 +1,5 @@
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
-import type { Database } from "@/db/client";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import type { DbOrTx } from "@/db/client";
 import type { SessionKind, SessionStatus } from "@/db/schema";
 import {
   blocks,
@@ -18,6 +18,7 @@ import {
   byNoteOwedThenResolved,
   liveFollowUp,
   onRevisitList,
+  owedOnList,
   type RevisitSession,
 } from "@/server/follow-ups/list-rule";
 import { ConflictError, NotFoundError } from "@/server/http/errors";
@@ -43,7 +44,7 @@ import type { HouseholdRow } from "@/server/visits/service";
 
 export type LockedSession = RevisitSession & { status: SessionStatus };
 
-export async function lockSession(tx: Database, id: string): Promise<LockedSession> {
+export async function lockSession(tx: DbOrTx, id: string): Promise<LockedSession> {
   const found = await tx
     .select({
       id: outingSessions.id,
@@ -66,7 +67,7 @@ export async function lockSession(tx: Database, id: string): Promise<LockedSessi
  * with detaching a block by hand, so neither path can orphan a member's work.
  */
 export async function blockHasSessionVisits(
-  db: Database,
+  db: DbOrTx,
   sessionId: string,
   blockId: string,
 ): Promise<boolean> {
@@ -105,7 +106,7 @@ function assertPicksOpen(session: { kind: SessionKind; status: SessionStatus }):
  * cases is one household.
  */
 export async function pickHouseholds(
-  tx: Database,
+  tx: DbOrTx,
   sessionId: string,
   householdIds: readonly string[],
 ): Promise<void> {
@@ -121,14 +122,7 @@ export async function pickHouseholds(
   const owed = await tx
     .selectDistinct({ householdId: followUps.householdId })
     .from(followUps)
-    .where(
-      and(
-        inArray(followUps.householdId, unique),
-        eq(followUps.status, "listed"),
-        liveFollowUp,
-        isNull(followUps.doneAt),
-      ),
-    );
+    .where(and(inArray(followUps.householdId, unique), owedOnList));
   if (owed.length !== unique.length) {
     throw new ConflictError(
       "not_on_follow_up_list",
@@ -149,7 +143,7 @@ export async function pickHouseholds(
 }
 
 export async function addSessionHouseholds(
-  db: Database,
+  db: DbOrTx,
   sessionId: string,
   householdIds: readonly string[],
 ): Promise<void> {
@@ -162,7 +156,7 @@ export async function addSessionHouseholds(
 export type PickRow = { householdId: string; addedAt: Date };
 
 /* Which households a session picked and when, for a client to tell its list without reading it. */
-export function listPicks(db: Database, sessionId: string): Promise<PickRow[]> {
+export function listPicks(db: DbOrTx, sessionId: string): Promise<PickRow[]> {
   return db
     .select({ householdId: sessionHouseholds.householdId, addedAt: sessionHouseholds.addedAt })
     .from(sessionHouseholds)
@@ -186,7 +180,7 @@ export type SessionHouseholdRow = {
  * were visited in this session (D-20-3).
  */
 export async function listSessionHouseholds(
-  db: Database,
+  db: DbOrTx,
   session: RevisitSession,
 ): Promise<SessionHouseholdRow[]> {
   const picked = db
@@ -241,7 +235,7 @@ export async function listSessionHouseholds(
  * off-list ones say: history is never orphaned by a UI action (D-18-3).
  */
 export async function removeSessionHousehold(
-  db: Database,
+  db: DbOrTx,
   sessionId: string,
   householdId: string,
 ): Promise<void> {

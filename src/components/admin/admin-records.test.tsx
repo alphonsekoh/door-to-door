@@ -1,9 +1,20 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
+import { type ReactNode, useRef } from "react";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  type MockInstance,
+  onTestFinished,
+  vi,
+} from "vitest";
 import { AdminRecords } from "@/components/admin/admin-records";
 import type { HistoryEntry, InterestLevel } from "@/generated/types.gen";
 import { focusDropped, pressByKey } from "../../../test/focus-dropped";
+import { methodOf } from "../../../test/at";
 import { nextFrame } from "../../../test/next-frame";
 
 const { apiFetch, ApiRequestError } = vi.hoisted(() => ({
@@ -30,6 +41,49 @@ const { searchParams } = vi.hoisted(() => ({
 }));
 vi.mock("next/navigation", () => ({
   useSearchParams: () => searchParams.value,
+}));
+
+/* The panel is tested on its own (household-history-sheet.test.tsx); here it is
+   what the table's door opens, and what it tells the list. */
+vi.mock("@/components/households/household-history-sheet", () => ({
+  HouseholdHistorySheet: ({
+    householdId,
+    door,
+    returnFocus,
+    onClose,
+    onChanged,
+    above,
+  }: {
+    householdId: string;
+    door: string;
+    returnFocus?: { current: HTMLElement | null };
+    onClose: () => void;
+    onChanged: () => void;
+    above?: ReactNode;
+  }) => {
+    /* As the real panel gives focus back: to what opened it, or to the element
+       named when that has gone. */
+    const opener = useRef(document.activeElement);
+    return (
+      <div role="dialog" aria-label={`History of ${door}`} data-household={householdId}>
+        {above}
+        <button type="button" onClick={onChanged}>
+          Change something
+        </button>
+        <input aria-label="Typed in the panel" />
+        <button
+          type="button"
+          onClick={() => {
+            const target = opener.current?.isConnected ? opener.current : returnFocus?.current;
+            if (target instanceof HTMLElement) target.focus();
+            onClose();
+          }}
+        >
+          Close the panel
+        </button>
+      </div>
+    );
+  },
 }));
 
 vi.mock("@/lib/hooks/use-role", () => ({
@@ -228,6 +282,10 @@ function openAt(url: string) {
   searchParams.value = new URL(url, window.location.href).searchParams;
 }
 
+/* The row's button that amends it: the whole card on a phone, the Amend column
+   in a table. The door's own button opens its history. */
+const amendRow = (unit = "#05-123") => ({ name: `Amend the record at Blk 123 · ${unit}` });
+
 const address = () => `${window.location.pathname}${window.location.search}`;
 
 describe("AdminRecords", () => {
@@ -373,7 +431,7 @@ describe("AdminRecords", () => {
 
   it("never draws a read for the filters just left that lands before the next pick's load starts", async () => {
     // The pick's load waits a tick; the screen already shows the new filter.
-    vi.useFakeTimers();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
       const held = new Map<string, Held>();
       apiFetch.mockImplementation((path: string) => {
@@ -530,7 +588,7 @@ describe("AdminRecords", () => {
     serve([entry("#05-123", { member: "Ben" })]);
     render(<AdminRecords />);
 
-    await user.click(await screen.findByRole("button", { name: /#05-123/ }));
+    await user.click(await screen.findByRole("button", amendRow()));
     expect(screen.getByRole("dialog", { name: "Amend #05-123" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Save changes" })).toBeInTheDocument();
   });
@@ -583,32 +641,6 @@ describe("AdminRecords", () => {
     apiFetch.mockRejectedValue("boom");
     render(<AdminRecords />);
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not load the records.");
-  });
-
-  it("reloads after an amendment, so the list is not stale", async () => {
-    const user = userEvent.setup();
-    serve([entry("#05-123", { interestLevel: "low" })]);
-    render(<AdminRecords />);
-
-    await user.click(await screen.findByRole("button", { name: /#05-123/ }));
-    await user.click(screen.getByRole("radio", { name: "High" }));
-
-    apiFetch.mockImplementation((path: string) => {
-      if (path.startsWith("/sessions/active")) return Promise.resolve(activeSession);
-      if (path.startsWith("/users")) return Promise.resolve(userPage);
-      if (path.startsWith("/visits/")) return Promise.resolve({});
-      return Promise.resolve({
-        data: [entry("#05-123", { interestLevel: "high" })],
-        pagination: { limit: 100, offset: 0, total: 1, hasMore: false },
-      });
-    });
-    await user.click(screen.getByRole("button", { name: "Save changes" }));
-
-    // Scoped to the row: "High" is also an option in the interest filter.
-    await waitFor(() => {
-      expect(screen.getByRole("button", { name: /#05-123/ })).toHaveTextContent("High");
-    });
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("reloads after recording on someone's behalf", async () => {
@@ -809,6 +841,43 @@ describe("AdminRecords", () => {
       expect(undo).toHaveFocus();
     });
 
+    /* Undo goes with the answer that settles it, so the words that say what
+       happened take focus: that span, never the line around it (#233). */
+    it.each([
+      ["worked", {}, "Undone. Follow-up reopened."],
+      ["was refused", new ApiRequestError(409), "Not undone. not found"],
+    ])("gives focus to what Undo says once it %s", async (_how, outcome, words) => {
+      const user = userEvent.setup();
+      const settle: (() => void)[] = [];
+      serveRecords(
+        [recorded("v1", ["n1"])],
+        () =>
+          new Promise((resolve, reject) => {
+            settle.push(() => {
+              if (outcome instanceof Error) reject(outcome);
+              else resolve(outcome);
+            });
+          }),
+      );
+      render(<AdminRecords />);
+      await screen.findByText(/Nothing has been recorded/);
+      await recordFor(user, "#05-123");
+      const status = await screen.findByRole("status");
+      await pressByKey(user, within(status).getByRole("button", { name: UNDO }));
+      await within(status).findByRole("button", { name: "Undoing…" });
+      await focusDropped();
+
+      settle[0]?.();
+      await waitFor(() => {
+        expect(status).toHaveTextContent(words);
+      });
+      const focused = document.activeElement;
+      expect(focused?.tagName).toBe("SPAN");
+      expect(focused).toHaveTextContent(`Saved #05-123 for Alice. ${words}`);
+      expect(status).toContainElement(focused as HTMLElement);
+      expect(focused).not.toBe(status);
+    });
+
     it("gives focus back to the newest Undo, which an older one's late failure does not spend", async () => {
       const user = userEvent.setup();
       const fails: ((reason: unknown) => void)[] = [];
@@ -915,7 +984,7 @@ describe("AdminRecords", () => {
     serve([entry("#05-123")]);
     render(<AdminRecords />);
 
-    await user.click(await screen.findByRole("button", { name: /#05-123/ }));
+    await user.click(await screen.findByRole("button", amendRow()));
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
@@ -950,7 +1019,7 @@ describe("AdminRecords", () => {
     ]);
     render(<AdminRecords />);
 
-    const row = await screen.findByRole("button", { name: /#05-123/ });
+    const row = await screen.findByRole("row", { name: /#05-123/ });
     expect(row).toHaveTextContent("By Alice Tan with Ben Lim");
     expect(row).toHaveTextContent("Team: Alice & Ben");
   });
@@ -1078,7 +1147,8 @@ describe("AdminRecords", () => {
     render(<AdminRecords />);
 
     expect(await screen.findByText("Blk 123 · Tan")).toBeInTheDocument();
-    expect(screen.getByText("Asked for Mandarin material")).toBeInTheDocument();
+    // On the card, and in the table's Description column.
+    expect(screen.getAllByText("Asked for Mandarin material")).toHaveLength(2);
   });
 
   it("offers a member with no name in the picker by their email", async () => {
@@ -1102,7 +1172,7 @@ describe("AdminRecords", () => {
   });
 
   it("re-reads the records every 30 seconds, so a member's new record turns up", async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
     try {
       serve([entry("#05-123")]);
       render(<AdminRecords />);
@@ -1123,5 +1193,1759 @@ describe("AdminRecords", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+/* An amendment patches the list where it stands: no re-read, so the order and
+   the place stay, and a record the filters no longer take is replaced by a
+   sentence (#304). */
+describe("an amendment (#304)", () => {
+  const GONE = "Amended. It no longer matches these filters.";
+  const calls = () => apiFetch.mock.calls.map((call) => String(call[0]));
+  const fromPatch = () => {
+    const patch = calls().findIndex((path) => path.startsWith("/visits/"));
+    return patch === -1 ? [] : calls().slice(patch + 1);
+  };
+  const doors = () =>
+    screen
+      .getAllByRole("button", { name: /^Amend the record at/ })
+      .map((button) => button.getAttribute("aria-label")?.split(" · ")[1]);
+
+  /* The amend is answered with the visit as the server stores it. */
+  function serveAmend(entries: HistoryEntry[], total = entries.length, answer = {}) {
+    apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
+      if (path.startsWith("/sessions/active")) return Promise.resolve(activeSession);
+      if (path === "/sessions/s1/teams") return Promise.resolve(teamList);
+      if (path.startsWith("/users")) return Promise.resolve(userPage);
+      if (init?.method === "PATCH") {
+        const id = path.split("/")[2];
+        const found = entries.find((candidate) => candidate.visit.id === id);
+        return Promise.resolve({ ...found?.visit, ...answer });
+      }
+      return Promise.resolve(page(entries, total));
+    });
+  }
+
+  async function amendTo(
+    user: ReturnType<typeof userEvent.setup>,
+    unit: string,
+    level: string,
+    byKey = true,
+  ) {
+    const opener = screen.getByRole("button", amendRow(unit));
+    if (byKey) await pressByKey(user, opener);
+    else fireEvent.click(opener);
+    await user.click(screen.getByRole("radio", { name: level }));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    return opener;
+  }
+
+  it("shows the server's answer in the row, in its place, and reads nothing again", async () => {
+    const user = userEvent.setup();
+    serveAmend([entry("#05-1"), entry("#05-2"), entry("#05-3")], 3, {
+      interestLevel: "high",
+      description: "Corrected",
+    });
+    render(<AdminRecords />);
+    await screen.findByText("#05-2");
+
+    const opener = await amendTo(user, "#05-2", "High");
+
+    expect(screen.getByRole("row", { name: /#05-2/ })).toHaveTextContent("High");
+    expect(screen.getByRole("row", { name: /#05-2/ })).toHaveTextContent("Corrected");
+    expect(doors()).toEqual(["#05-1", "#05-2", "#05-3"]);
+    expect(fromPatch()).toEqual([]);
+    // Still there, so focus is back on its Amend and no sentence is said (D-90-9).
+    await waitFor(() => {
+      expect(opener).toHaveFocus();
+    });
+    expect(screen.queryByText(GONE)).toBeNull();
+  });
+
+  it("sends a pick's read again after the amend, so the new filter's rows come from after it", async () => {
+    const user = userEvent.setup();
+    const picks: Held[] = [];
+    serveAmend([entry("#05-1"), entry("#05-2")], 2, { description: "new notes" });
+    const served: Served | undefined = apiFetch.getMockImplementation();
+    apiFetch.mockImplementation((path: string, init?: { method?: string }) =>
+      path.startsWith("/history") && path.includes("blockId=b1")
+        ? new Promise((resolve, reject) => {
+            picks.push({ resolve, reject });
+          })
+        : (served?.(path, init) ?? Promise.resolve({})),
+    );
+    render(<AdminRecords />);
+    await screen.findByText("#05-2");
+
+    await user.selectOptions(screen.getByLabelText("Filter by block"), "b1");
+    await waitFor(() => {
+      expect(picks).toHaveLength(1);
+    });
+    fireEvent.click(screen.getByRole("button", amendRow("#05-1")));
+    await user.type(screen.getByLabelText("Notes"), "x");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    expect(picks).toHaveLength(2);
+    const paths = apiFetch.mock.calls.map(([path]) => String(path));
+    const patched = paths.findIndex((path) => path.startsWith("/visits/"));
+    expect(paths.slice(patched + 1).filter((path) => path.includes("blockId=b1"))).toHaveLength(1);
+
+    await act(async () => {
+      picks[0]?.resolve(page([entry("#09-1")]));
+      await Promise.resolve();
+    });
+    expect(screen.queryByText("#09-1")).toBeNull();
+
+    await act(async () => {
+      picks[1]?.resolve(page([entry("#09-2")]));
+      await Promise.resolve();
+    });
+    expect(screen.getByText("#09-2")).toBeInTheDocument();
+    expect(screen.queryByText("#05-2")).toBeNull();
+  });
+
+  it("keeps a pick's failure when the read sent again fails: the alert, not the old rows under a reload line", async () => {
+    const user = userEvent.setup();
+    const picks: Held[] = [];
+    serveAmend([entry("#05-1"), entry("#05-2")], 2, { description: "new notes" });
+    const served: Served | undefined = apiFetch.getMockImplementation();
+    apiFetch.mockImplementation((path: string, init?: { method?: string }) =>
+      path.startsWith("/history") && path.includes("blockId=b1")
+        ? new Promise((resolve, reject) => {
+            picks.push({ resolve, reject });
+          })
+        : (served?.(path, init) ?? Promise.resolve({})),
+    );
+    render(<AdminRecords />);
+    await screen.findByText("#05-2");
+
+    await user.selectOptions(screen.getByLabelText("Filter by block"), "b1");
+    await waitFor(() => {
+      expect(picks).toHaveLength(1);
+    });
+    fireEvent.click(screen.getByRole("button", amendRow("#05-1")));
+    await user.type(screen.getByLabelText("Notes"), "x");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    expect(picks).toHaveLength(2);
+
+    await act(async () => {
+      picks[1]?.reject(new Error("offline"));
+      await Promise.resolve();
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load the records.");
+    expect(screen.queryByText("#05-2")).toBeNull();
+    expect(screen.queryByText(/may be out of date/)).toBeNull();
+  });
+
+  it("puts the identity that was sent on every record of the household", async () => {
+    const user = userEvent.setup();
+    const other = {
+      ...entry("#05-2"),
+      visit: { ...entry("#05-2").visit, householdId: entry("#05-1").household.id },
+      household: { ...entry("#05-1").household, unitNumber: "#05-2" },
+    };
+    serveAmend([entry("#05-1"), other]);
+    render(<AdminRecords />);
+    await screen.findByText("#05-2");
+
+    fireEvent.click(screen.getByRole("button", amendRow("#05-2")));
+    await user.click(screen.getByRole("button", { name: "Add details" }));
+    await user.type(screen.getByLabelText("Name"), "Mr Tan");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    expect(screen.getByRole("row", { name: /#05-1/ })).toHaveTextContent("Mr Tan");
+    expect(fromPatch()).toEqual([]);
+  });
+
+  describe("on a list filtered to High", () => {
+    beforeEach(() => {
+      openAt("/admin/records?interestLevel=high");
+    });
+    const three = () => [
+      entry("#05-1", { interestLevel: "high" }),
+      entry("#05-2", { interestLevel: "high" }),
+      entry("#05-3", { interestLevel: "high" }),
+    ];
+
+    it("replaces a record that is no longer High by the sentence, in its place, with focus, by key", async () => {
+      const user = userEvent.setup();
+      serveAmend(three(), 5, { interestLevel: "medium" });
+      render(<AdminRecords />);
+      await screen.findByText("#05-2");
+
+      await amendTo(user, "#05-2", "Medium");
+
+      const line = await screen.findByText(GONE);
+      await waitFor(() => {
+        expect(line).toHaveFocus();
+      });
+      expect(line).toHaveAttribute("role", "status");
+      expect(line.closest("td")).toHaveAttribute("colspan", "6");
+      const tr = line.closest("tr");
+      expect(tr?.previousElementSibling).toHaveTextContent("#05-1");
+      expect(tr?.nextElementSibling).toHaveTextContent("#05-3");
+      expect(doors()).toEqual(["#05-1", "#05-3"]);
+      expect(fromPatch()).toEqual([]);
+      // The total drops by the record that left.
+      expect(screen.getByText("Showing the first 2 of 4 records.")).toBeInTheDocument();
+
+      await user.keyboard("{Enter}");
+      expect(apiFetch.mock.calls.filter((call) => methodOf(call) === "PATCH")).toHaveLength(1);
+    });
+
+    it("gives the sentence focus after a tap too, through the sheet's returnFocus alone", async () => {
+      const user = userEvent.setup();
+      serveAmend(three(), 3, { interestLevel: "medium" });
+      render(<AdminRecords />);
+      await screen.findByText("#05-2");
+
+      await amendTo(user, "#05-2", "Medium", false);
+
+      const line = await screen.findByText(GONE);
+      await waitFor(() => {
+        expect(line).toHaveFocus();
+      });
+      expect(line.closest("tr")?.previousElementSibling).toHaveTextContent("#05-1");
+    });
+
+    it("puts the sentence under the old tap of the row-wide Amend, whose button is 1px at the row's top (#332)", async () => {
+      const user = userEvent.setup();
+      serveAmend(three(), 3, { interestLevel: "medium" });
+      // The page at 1000; the row 788 tall and begun above the view, tapped 498 down it, as
+      // 330 on the screen; the sentence drawn 82 tall where the row began.
+      Object.defineProperty(window, "scrollY", { value: 1000, configurable: true, writable: true });
+      onTestFinished(() => {
+        Object.defineProperty(window, "scrollY", { value: 0, configurable: true, writable: true });
+      });
+      Object.defineProperty(document.documentElement, "scrollHeight", {
+        value: 100000,
+        configurable: true,
+      });
+      onTestFinished(() => {
+        Reflect.deleteProperty(document.documentElement, "scrollHeight");
+      });
+      const scrollBy = vi.spyOn(window, "scrollBy").mockImplementation(() => undefined);
+      const real = window.getComputedStyle.bind(window);
+      vi.spyOn(window, "getComputedStyle").mockImplementation((element, pseudo) =>
+        element.getAttribute("role") === "status"
+          ? ({ scrollMarginTop: "56px" } as CSSStyleDeclaration)
+          : real(element, pseudo),
+      );
+      vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+        this: Element,
+      ) {
+        const [top, bottom] =
+          this.getAttribute("data-left-row") === "records:v-#05-2"
+            ? [-168, 620]
+            : this.getAttribute("aria-label") === amendRow("#05-2").name
+              ? [-168, -167]
+              : this.getAttribute("role") === "status" || this.querySelector("[role=status]")
+                ? [-168, -86]
+                : [0, 0];
+        return { top, bottom, height: bottom - top } as DOMRect;
+      });
+      render(<AdminRecords />);
+      await screen.findByText("#05-2");
+
+      fireEvent.click(screen.getByRole("button", amendRow("#05-2")), { detail: 1, clientY: 330 });
+      await user.click(screen.getByRole("radio", { name: "Medium" }));
+      await user.click(screen.getByRole("button", { name: "Save changes" }));
+      await screen.findByText(GONE);
+
+      expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: -457, behavior: "instant" });
+    });
+
+    it("is drawn above the empty line when the last record goes, and goes with the next filter", async () => {
+      const user = userEvent.setup();
+      serveAmend([entry("#05-1", { interestLevel: "high" })], 1, { interestLevel: "medium" });
+      render(<AdminRecords />);
+      await screen.findByText("#05-1");
+
+      await amendTo(user, "#05-1", "Medium");
+
+      const line = await screen.findByText(GONE);
+      expect(line.parentElement?.nextElementSibling).toHaveTextContent(
+        "Nothing here matches those filters.",
+      );
+      await user.selectOptions(screen.getByLabelText("Filter by interest level"), "low");
+      await waitFor(() => {
+        expect(screen.queryByText(GONE)).toBeNull();
+      });
+    });
+
+    it("keeps a record that is still High", async () => {
+      const user = userEvent.setup();
+      serveAmend(three(), 3, { interestLevel: "high", description: "Better notes" });
+      render(<AdminRecords />);
+      await screen.findByText("#05-2");
+
+      const opener = await amendTo(user, "#05-2", "Medium");
+      await waitFor(() => {
+        expect(opener).toHaveFocus();
+      });
+      expect(screen.queryByText(GONE)).toBeNull();
+      expect(doors()).toEqual(["#05-1", "#05-2", "#05-3"]);
+    });
+  });
+
+  it("replaces a record the search no longer matches, without lowering the total", async () => {
+    const user = userEvent.setup();
+    serveAmend([entry("#05-1", { name: "Tan" }), entry("#05-2", { name: "Lim" })], 5);
+    render(<AdminRecords />);
+    await screen.findByText("#05-2");
+    await user.type(screen.getByRole("searchbox"), "Lim");
+    expect(doors()).toEqual(["#05-2"]);
+
+    fireEvent.click(screen.getByRole("button", amendRow("#05-2")));
+    await user.click(screen.getByRole("button", { name: "Add details" }));
+    await user.clear(screen.getByLabelText("Name"));
+    await user.type(screen.getByLabelText("Name"), "Ong");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    expect(await screen.findByText(GONE)).toBeInTheDocument();
+    expect(screen.getByText("Showing the first 2 of 5 records.")).toBeInTheDocument();
+  });
+});
+
+describe("the table (#283)", () => {
+  const amended = () =>
+    screen
+      .getAllByRole("button", { name: /^Amend the record at/ })
+      .map((button) => /#\d\d-\d+/.exec(button.getAttribute("aria-label") ?? "")?.[0]);
+  const head = (name: string) => screen.getByRole("columnheader", { name: new RegExp(name) });
+  const three = () => [
+    entry("#05-123", { interestLevel: "low", member: "Cara" }),
+    entry("#05-9", { interestLevel: "high", member: "Alice" }),
+    entry("#04-1", { interestLevel: "medium", member: "Ben" }),
+  ];
+
+  it("keeps the server's order, newest first, with Recorded as the sorted column", async () => {
+    serve(three());
+    render(<AdminRecords />);
+    await screen.findByText("#05-9");
+
+    expect(amended()).toEqual(["#05-123", "#05-9", "#04-1"]);
+    expect(head("Recorded")).toHaveAttribute("aria-sort", "descending");
+    expect(head("Door")).toHaveAttribute("aria-sort", "none");
+    expect(screen.queryByText(/^Sorted by/)).not.toBeInTheDocument();
+  });
+
+  it("makes every head a real column head", async () => {
+    serve(three());
+    render(<AdminRecords />);
+    await screen.findByText("#05-9");
+
+    expect(
+      screen.getAllByRole("columnheader").map((header) => header.textContent.replace(/[▲▼]/, "")),
+    ).toEqual(["Recorded", "Door", "Interest", "Member", "Description", "Amend"]);
+    for (const name of ["Recorded", "Door", "Interest", "Member"]) {
+      expect(within(head(name)).getByRole("button")).toBeInTheDocument();
+    }
+  });
+
+  it.each([
+    ["door", ["#04-1", "#05-9", "#05-123"]],
+    ["interest", ["#05-9", "#04-1", "#05-123"]],
+    ["member", ["#05-9", "#04-1", "#05-123"]],
+  ])(
+    "sorts on the device by %s, from the address, asking the server nothing new",
+    async (key, order) => {
+      searchParams.value = new URLSearchParams(`sort=${key}`);
+      serve(three());
+      render(<AdminRecords />);
+      await screen.findByText("#05-9");
+
+      expect(amended()).toEqual(order);
+      const asked = apiFetch.mock.calls
+        .map(([path]) => String(path))
+        .filter((path) => path.startsWith("/history"));
+      expect(asked).toEqual(["/history?sessionId=s1&limit=100"]);
+    },
+  );
+
+  it("turns a pressed head, writes it to the address and keeps the filters in it", async () => {
+    const user = userEvent.setup();
+    searchParams.value = new URLSearchParams("blockId=b1");
+    serve(three());
+    render(<AdminRecords />);
+    await screen.findByText("#05-9");
+
+    await user.click(within(head("Door")).getByRole("button"));
+    expect(address()).toBe("/admin/records?blockId=b1&sort=door");
+    expect(amended()).toEqual(["#04-1", "#05-9", "#05-123"]);
+    expect(head("Door")).toHaveAttribute("aria-sort", "ascending");
+
+    await user.click(within(head("Door")).getByRole("button"));
+    expect(address()).toBe("/admin/records?blockId=b1&sort=door&dir=desc");
+    expect(amended()).toEqual(["#05-123", "#05-9", "#04-1"]);
+
+    // Back to the first column: its own first direction, the newest.
+    await user.click(within(head("Recorded")).getByRole("button"));
+    expect(address()).toBe("/admin/records?blockId=b1");
+  });
+
+  it("keeps the order through a filter change and a clear, which is not a filter", async () => {
+    const user = userEvent.setup();
+    searchParams.value = new URLSearchParams("sort=interest&blockId=b1");
+    serve(three());
+    render(<AdminRecords />);
+    await screen.findByText("#05-9");
+
+    await user.selectOptions(screen.getByLabelText("Filter by member"), "u1");
+    expect(address()).toBe("/admin/records?blockId=b1&memberId=u1&sort=interest");
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(address()).toBe("/admin/records?sort=interest");
+    expect(screen.queryByRole("button", { name: "Clear filters" })).not.toBeInTheDocument();
+  });
+
+  it("says, where there is no table, that the list is sorted, and goes back to newest first", async () => {
+    const user = userEvent.setup();
+    searchParams.value = new URLSearchParams("sort=member");
+    serve(three());
+    render(<AdminRecords />);
+    await screen.findByText("#05-9");
+
+    expect(screen.getByText(/^Sorted by member, A to Z\./)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Newest first" }));
+    expect(address()).toBe("/admin/records");
+  });
+
+  it.each([
+    ["sort=recorded&dir=asc", /^Sorted by oldest first\./],
+    ["sort=door&dir=desc", /^Sorted by door, Z to A\./],
+    ["sort=interest&dir=asc", /^Sorted by interest, lowest first\./],
+    ["sort=interest", /^Sorted by interest, highest first\./],
+  ])("names the direction in the sorted line (%s)", async (query, line) => {
+    searchParams.value = new URLSearchParams(query);
+    serve(three());
+    render(<AdminRecords />);
+    await screen.findByText("#05-9");
+
+    expect(screen.getByText(line)).toBeInTheDocument();
+  });
+
+  it("sorts what the search left, not the whole page", async () => {
+    searchParams.value = new URLSearchParams("sort=door");
+    serve(three());
+    render(<AdminRecords />);
+    await screen.findByText("#05-9");
+    await userEvent.setup().type(screen.getByLabelText("Search by unit, name or contact"), "05");
+
+    expect(amended()).toEqual(["#05-9", "#05-123"]);
+  });
+
+  it("opens the household's history from the door, and reads the list again after a change in it", async () => {
+    const user = userEvent.setup();
+    serve(three());
+    render(<AdminRecords />);
+    await screen.findByText("#05-9");
+
+    await user.click(screen.getByRole("button", { name: "History for Blk 123 · #05-9" }));
+    expect(screen.getByRole("dialog", { name: "History of Blk 123 · #05-9" })).toHaveAttribute(
+      "data-household",
+      "h-#05-9",
+    );
+    const before = apiFetch.mock.calls.filter(([path]) =>
+      String(path).startsWith("/history"),
+    ).length;
+    await user.click(screen.getByRole("button", { name: "Change something" }));
+    await waitFor(() => {
+      expect(
+        apiFetch.mock.calls.filter(([path]) => String(path).startsWith("/history")),
+      ).toHaveLength(before + 1);
+    });
+    await user.click(screen.getByRole("button", { name: "Close the panel" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("sends focus back to the door, or to the search once the household's rows have gone", async () => {
+    const user = userEvent.setup();
+    serve(three());
+    render(<AdminRecords />);
+    await screen.findByText("#05-9");
+
+    await user.click(screen.getByRole("button", { name: "History for Blk 123 · #05-9" }));
+    await user.click(screen.getByRole("button", { name: "Close the panel" }));
+    expect(screen.getByRole("button", { name: "History for Blk 123 · #05-9" })).toHaveFocus();
+
+    await user.click(screen.getByRole("button", { name: "History for Blk 123 · #05-9" }));
+    serve(three().filter((row) => row.household.unitNumber !== "#05-9"));
+    await user.click(screen.getByRole("button", { name: "Change something" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "History for Blk 123 · #05-9" })).toBeNull();
+    });
+    await user.click(screen.getByRole("button", { name: "Close the panel" }));
+    expect(screen.getByLabelText("Search by unit, name or contact")).toHaveFocus();
+  });
+
+  it("has an Amend button for each row, named for its door, that opens the amend sheet", async () => {
+    const user = userEvent.setup();
+    serve(three());
+    render(<AdminRecords />);
+    await screen.findByText("#05-9");
+
+    await user.click(screen.getByRole("button", { name: "Amend the record at Blk 123 · #04-1" }));
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeInTheDocument();
+  });
+});
+
+describe("a read that fails after the records were shown (#301)", () => {
+  const door = "History for Blk 123 · #05-123";
+
+  it("keeps the panel, what is typed in it and its focus when the re-read fails, with the line behind it", async () => {
+    const user = userEvent.setup();
+    serve([entry("#05-123")]);
+    render(<AdminRecords />);
+    await screen.findByText("#05-123");
+    await user.click(screen.getByRole("button", { name: door }));
+
+    const reads = holdRecords();
+    await user.click(screen.getByRole("button", { name: "Change something" }));
+    const field = screen.getByLabelText("Typed in the panel");
+    await user.type(field, "call back after six");
+    expect(field).toHaveFocus();
+
+    const request = await reads.waiting("any");
+    await act(async () => {
+      request.reject(new TypeError("Failed to fetch"));
+      await Promise.resolve();
+    });
+    await nextFrame();
+
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(field).toHaveValue("call back after six");
+    expect(field).toHaveFocus();
+    /* Behind the panel, and again at the top of its body, where it can be seen. */
+    const lines = screen.getAllByRole("status");
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toHaveTextContent(
+      "Could not load the records. What is shown may be out of date.",
+    );
+    expect(lines[1]).toHaveTextContent("The list behind this panel could not be read again.");
+    expect(within(screen.getByRole("dialog")).getByRole("status")).toBe(lines[1]);
+    expect(screen.getByText("#05-123")).toBeInTheDocument();
+  });
+
+  it("says nothing when a poll fails, and keeps the form being typed and its focus", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+    try {
+      serve([entry("#05-123")]);
+      render(<AdminRecords />);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Record for a member" }));
+      const unit = screen.getByLabelText("Unit number");
+      fireEvent.change(unit, { target: { value: "#09-01" } });
+      unit.focus();
+      const rows = screen.getAllByRole("row");
+
+      apiFetch.mockRejectedValue(new TypeError("Failed to fetch"));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+
+      expect(apiFetch).toHaveBeenLastCalledWith(expect.stringContaining("/sessions/active"));
+      expect(screen.queryByRole("status")).toBeNull();
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(screen.getByLabelText("Unit number")).toBe(unit);
+      expect(unit).toHaveValue("#09-01");
+      expect(unit).toHaveFocus();
+      expect(screen.getAllByRole("row")).toEqual(rows);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows the line in the panel and behind it, and both go when a poll then answers", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+    try {
+      serve([entry("#05-123")]);
+      render(<AdminRecords />);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      fireEvent.click(screen.getByRole("button", { name: door }));
+      const panel = screen.getByRole("dialog");
+      apiFetch.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Change something" }));
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(within(panel).getByRole("status")).toHaveTextContent(
+        "The list behind this panel could not be read again.",
+      );
+      expect(screen.getAllByRole("status")).toHaveLength(2);
+
+      serve([entry("#05-123"), entry("#05-124")]);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      expect(screen.getByText("#05-124")).toBeInTheDocument();
+      expect(screen.queryByRole("status")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("offers Try again after a failed re-read, gives focus back on a failure and to Loaded. on success", async () => {
+    const user = userEvent.setup();
+    serve([entry("#05-123")]);
+    render(<AdminRecords />);
+    await screen.findByText("#05-123");
+    await user.click(screen.getByRole("button", { name: door }));
+
+    let reads = holdRecords();
+    await user.click(screen.getByRole("button", { name: "Change something" }));
+    await act(async () => {
+      (await reads.waiting("any")).reject(new TypeError("Failed to fetch"));
+      await Promise.resolve();
+    });
+    await user.click(screen.getByRole("button", { name: "Close the panel" }));
+    await screen.findByText(/What is shown may be out of date/);
+
+    reads = holdRecords();
+    await pressByKey(user, screen.getByRole("button", { name: "Try again" }));
+    await focusDropped();
+    await act(async () => {
+      (await reads.waiting("any")).reject(new TypeError("Failed to fetch"));
+      await Promise.resolve();
+    });
+    expect(screen.getByRole("button", { name: "Try again" })).toHaveFocus();
+
+    reads = holdRecords();
+    await pressByKey(user, screen.getByRole("button", { name: "Try again" }));
+    await focusDropped();
+    await reads.answer("any", page([entry("#05-123"), entry("#05-124")]));
+    expect(screen.getByText("Loaded.")).toHaveFocus();
+    expect(screen.getByText("#05-124")).toBeInTheDocument();
+  });
+
+  it("keeps the filters and says the failure in the table's place when a pick fails", async () => {
+    const user = userEvent.setup();
+    serve([entry("#05-123")]);
+    render(<AdminRecords />);
+    await screen.findByText("#05-123");
+
+    const reads = holdRecords();
+    fireEvent.change(screen.getByLabelText("Filter by interest level"), {
+      target: { value: "high" },
+    });
+    await act(async () => {
+      (await reads.waiting("high")).reject(new TypeError("Failed to fetch"));
+      await Promise.resolve();
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load the records.");
+    expect(screen.getByLabelText("Filter by interest level")).toHaveValue("high");
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+
+    const again = holdRecords();
+    await pressByKey(user, screen.getByRole("button", { name: "Try again" }));
+    await focusDropped();
+    await again.answer("high", page([entry("#05-130", { interestLevel: "high" })]));
+    expect(screen.getByText("Loaded.")).toHaveFocus();
+    expect(screen.getByText("#05-130")).toBeInTheDocument();
+  });
+});
+
+/* An amendment saved while a first-page read is out sends that read again; if
+   its answer does not draw the record, a sentence takes its place and focus
+   (#317). */
+describe("a filter change caught by an amendment (#317)", () => {
+  const GONE = "Amended. It no longer matches these filters.";
+  const NOT_AMONG = "Amended. It is not among these records.";
+  const doors = () =>
+    screen
+      .getAllByRole("button", { name: /^Amend the record at/ })
+      .map((button) => button.getAttribute("aria-label")?.split(" · ")[1]);
+  const patches = () => apiFetch.mock.calls.filter((call) => methodOf(call) === "PATCH");
+
+  /* Everything answers at once, the amend with the visit as stored; the first-page
+     reads that `hold` picks out wait for the test. */
+  function serveHeld(
+    entries: HistoryEntry[],
+    answer: object,
+    hold: (path: string) => boolean,
+  ): Held[] {
+    const held: Held[] = [];
+    apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
+      if (path.startsWith("/sessions/active")) return Promise.resolve(activeSession);
+      if (path === "/sessions/s1/teams") return Promise.resolve(teamList);
+      if (path.startsWith("/users")) return Promise.resolve(userPage);
+      if (init?.method === "PATCH") {
+        const found = entries.find((candidate) => candidate.visit.id === path.split("/")[2]);
+        return Promise.resolve({ ...found?.visit, ...answer });
+      }
+      if (hold(path)) {
+        return new Promise((resolve, reject) => {
+          held.push({ resolve, reject });
+        });
+      }
+      return Promise.resolve(page(entries));
+    });
+    return held;
+  }
+  const blockPick = (path: string) => path.startsWith("/history") && path.includes("blockId=b1");
+
+  async function pickBlock(user: ReturnType<typeof userEvent.setup>, picks: Held[]) {
+    await user.selectOptions(screen.getByLabelText("Filter by block"), "b1");
+    await waitFor(() => {
+      expect(picks).toHaveLength(1);
+    });
+  }
+
+  /* The sheet saves and closes with the read sent again still out (D-90-9). */
+  async function amendWhileOut(
+    user: ReturnType<typeof userEvent.setup>,
+    unit: string,
+    level: string,
+    byKey = true,
+  ) {
+    const opener = screen.getByRole("button", amendRow(unit));
+    if (byKey) await pressByKey(user, opener);
+    else fireEvent.click(opener);
+    await user.click(screen.getByRole("radio", { name: level }));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    return opener;
+  }
+
+  async function land(held: Held | undefined, value: unknown) {
+    await act(async () => {
+      held?.resolve(value);
+      await Promise.resolve();
+    });
+  }
+
+  const three = () => [entry("#05-1"), entry("#05-2"), entry("#05-3")];
+
+  it("replaces a record the pick's answer lacks by the pick's sentence, in its place, with focus; a second Enter does nothing", async () => {
+    const user = userEvent.setup();
+    const picks = serveHeld(three(), { interestLevel: "medium" }, blockPick);
+    render(<AdminRecords />);
+    await screen.findByText("#05-2");
+    await pickBlock(user, picks);
+
+    const opener = await amendWhileOut(user, "#05-2", "Medium");
+    expect(picks).toHaveLength(2);
+    expect(opener).toHaveFocus();
+    expect(doors()).toEqual(["#05-1", "#05-2", "#05-3"]);
+
+    await land(picks[1], page([entry("#05-1"), entry("#05-3"), entry("#05-4")]));
+
+    const line = await screen.findByText(NOT_AMONG);
+    await waitFor(() => {
+      expect(line).toHaveFocus();
+    });
+    expect(line).toHaveAttribute("role", "status");
+    expect(line).toHaveAttribute("tabindex", "-1");
+    const tr = line.closest("tr");
+    expect(tr?.previousElementSibling).toHaveTextContent("#05-1");
+    expect(tr?.nextElementSibling).toHaveTextContent("#05-3");
+    expect(screen.queryByText(GONE)).toBeNull();
+
+    await user.keyboard("{Enter}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(patches()).toHaveLength(1);
+    expect(picks).toHaveLength(2);
+  });
+
+  it("keeps a record the answer draws: its Amend has focus and no sentence is said", async () => {
+    const user = userEvent.setup();
+    const picks = serveHeld(three(), { interestLevel: "medium" }, blockPick);
+    render(<AdminRecords />);
+    await screen.findByText("#05-2");
+    await pickBlock(user, picks);
+
+    await amendWhileOut(user, "#05-2", "Medium");
+    await land(picks[1], page(three()));
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", amendRow("#05-2"))).toHaveFocus();
+    });
+    expect(screen.queryByText(NOT_AMONG)).toBeNull();
+    expect(screen.queryByText(GONE)).toBeNull();
+
+    // Nothing was kept to be said later: a reload that no longer draws it says nothing.
+    await user.click(screen.getByRole("button", { name: "History for Blk 123 · #05-1" }));
+    await user.click(screen.getByRole("button", { name: "Change something" }));
+    await waitFor(() => {
+      expect(picks).toHaveLength(3);
+    });
+    await land(picks[2], page([entry("#05-1"), entry("#05-3")]));
+    expect(screen.queryByText(NOT_AMONG)).toBeNull();
+    expect(screen.queryByText(GONE)).toBeNull();
+  });
+
+  it("gives a kept record's Amend its focus back when the reorder drops it", async () => {
+    openAt("/admin/records?sort=interest");
+    const user = userEvent.setup();
+    const start = [
+      entry("#05-1", { interestLevel: "high" }),
+      entry("#05-2", { interestLevel: "medium" }),
+      entry("#05-3", { interestLevel: "medium" }),
+    ];
+    const picks = serveHeld(start, { interestLevel: "low" }, blockPick);
+    render(<AdminRecords />);
+    await screen.findByText("#05-2");
+    expect(doors()).toEqual(["#05-1", "#05-2", "#05-3"]);
+    await pickBlock(user, picks);
+
+    await amendWhileOut(user, "#05-1", "Low");
+    await land(
+      picks[1],
+      page([
+        entry("#05-1", { interestLevel: "low" }),
+        entry("#05-2", { interestLevel: "medium" }),
+        entry("#05-3", { interestLevel: "medium" }),
+      ]),
+    );
+
+    expect(doors()).toEqual(["#05-2", "#05-3", "#05-1"]);
+    await waitFor(() => {
+      expect(screen.getByRole("button", amendRow("#05-1"))).toHaveFocus();
+    });
+    expect(screen.queryByText(NOT_AMONG)).toBeNull();
+  });
+
+  it("says the amendment's own words when a reload sent again no longer draws the record", async () => {
+    openAt("/admin/records?interestLevel=high");
+    const user = userEvent.setup();
+    const high = [
+      entry("#05-1", { interestLevel: "high" }),
+      entry("#05-2", { interestLevel: "high" }),
+      entry("#05-3", { interestLevel: "high" }),
+    ];
+    let holding = false;
+    const reloads = serveHeld(high, { interestLevel: "medium" }, (path) => {
+      return holding && path.startsWith("/history");
+    });
+    render(<AdminRecords />);
+    await screen.findByText("#05-2");
+    fireEvent.click(screen.getByRole("button", { name: "History for Blk 123 · #05-1" }));
+    holding = true;
+    await user.click(screen.getByRole("button", { name: "Change something" }));
+    await waitFor(() => {
+      expect(reloads).toHaveLength(1);
+    });
+    await user.click(screen.getByRole("button", { name: "Close the panel" }));
+
+    await amendWhileOut(user, "#05-2", "Medium");
+    expect(reloads).toHaveLength(2);
+    await land(reloads[1], page([high[0], high[2]].filter((e) => e !== undefined)));
+
+    const line = await screen.findByText(GONE);
+    await waitFor(() => {
+      expect(line).toHaveFocus();
+    });
+    expect(screen.queryByText(NOT_AMONG)).toBeNull();
+    expect(line.closest("tr")?.previousElementSibling).toHaveTextContent("#05-1");
+  });
+
+  it("gives the alert's message focus when a pick sent again fails; a second Enter does nothing", async () => {
+    const user = userEvent.setup();
+    const picks = serveHeld(three(), { interestLevel: "medium" }, blockPick);
+    render(<AdminRecords />);
+    await screen.findByText("#05-2");
+    await pickBlock(user, picks);
+
+    const opener = await amendWhileOut(user, "#05-2", "Medium");
+    expect(opener).toHaveFocus();
+    await act(async () => {
+      picks[1]?.reject(new Error("offline"));
+      await Promise.resolve();
+    });
+
+    const message = await screen.findByText("Could not load the records.");
+    await waitFor(() => {
+      expect(message).toHaveFocus();
+    });
+    expect(message).toHaveAttribute("tabindex", "-1");
+    expect(screen.getByRole("alert")).toContainElement(message);
+
+    await user.keyboard("{Enter}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(patches()).toHaveLength(1);
+    expect(picks).toHaveLength(2);
+  });
+
+  it("leaves another record's sheet its Amend to return to when the first record's read lands under it", async () => {
+    const user = userEvent.setup();
+    const picks = serveHeld(three(), { interestLevel: "medium" }, blockPick);
+    render(<AdminRecords />);
+    await screen.findByText("#05-2");
+    await pickBlock(user, picks);
+
+    await amendWhileOut(user, "#05-1", "Medium");
+    await pressByKey(user, screen.getByRole("button", amendRow("#05-3")));
+    await screen.findByRole("dialog");
+
+    // The read the amendment superseded neither draws nor consumes the one sent again.
+    await land(picks[0], page([entry("#05-9")]));
+    expect(doors()).toEqual(["#05-1", "#05-2", "#05-3"]);
+    await land(picks[1], page([entry("#05-2"), entry("#05-3")]));
+    expect(screen.queryByText(NOT_AMONG)).toBeNull();
+
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(screen.getByRole("button", amendRow("#05-3"))).toHaveFocus();
+    });
+
+    await pressByKey(user, screen.getByRole("button", amendRow("#05-3")));
+    await user.click(screen.getByRole("radio", { name: "Medium" }));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    await waitFor(() => {
+      expect(screen.getByRole("button", amendRow("#05-3"))).toHaveFocus();
+    });
+    expect(screen.queryByText(NOT_AMONG)).toBeNull();
+  });
+
+  it("says nothing when the search is typed while the read is out", async () => {
+    const user = userEvent.setup();
+    const picks = serveHeld(three(), { interestLevel: "medium" }, blockPick);
+    render(<AdminRecords />);
+    await screen.findByText("#05-2");
+    await pickBlock(user, picks);
+
+    await amendWhileOut(user, "#05-2", "Medium");
+    await user.type(screen.getByRole("searchbox"), "Lim");
+    await land(picks[1], page([entry("#05-1", { name: "Tan" }), entry("#05-9", { name: "Lim" })]));
+
+    expect(await screen.findByText("#05-9")).toBeInTheDocument();
+    expect(screen.queryByText(NOT_AMONG)).toBeNull();
+    expect(screen.queryByText(GONE)).toBeNull();
+  });
+
+  it("says nothing when another filter is chosen while the read is out", async () => {
+    const user = userEvent.setup();
+    const picks = serveHeld(three(), { interestLevel: "medium" }, blockPick);
+    render(<AdminRecords />);
+    await screen.findByText("#05-2");
+    await pickBlock(user, picks);
+
+    await amendWhileOut(user, "#05-2", "Medium");
+    await user.selectOptions(screen.getByLabelText("Filter by interest level"), "low");
+    await waitFor(() => {
+      expect(picks).toHaveLength(3);
+    });
+    await land(picks[2], page([entry("#05-1"), entry("#05-3")]));
+
+    expect(await screen.findByText("#05-3")).toBeInTheDocument();
+    expect(screen.queryByText(NOT_AMONG)).toBeNull();
+  });
+
+  it("says nothing when Record for a member is opened while the read is out", async () => {
+    const user = userEvent.setup();
+    const picks = serveHeld(three(), { interestLevel: "medium" }, blockPick);
+    render(<AdminRecords />);
+    await screen.findByText("#05-2");
+    await pickBlock(user, picks);
+
+    await amendWhileOut(user, "#05-2", "Medium");
+    await user.click(screen.getByRole("button", { name: "Record for a member" }));
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    await land(picks[1], page([entry("#05-1"), entry("#05-3")]));
+
+    expect(await screen.findByText("#05-3")).toBeInTheDocument();
+    expect(screen.queryByText(NOT_AMONG)).toBeNull();
+  });
+
+  it("says nothing when Clear filters empties the search while a reload is out", async () => {
+    const user = userEvent.setup();
+    let holding = false;
+    const reloads = serveHeld(three(), { interestLevel: "medium" }, (path) => {
+      return holding && path.startsWith("/history");
+    });
+    render(<AdminRecords />);
+    await screen.findByText("#05-2");
+    await user.type(screen.getByRole("searchbox"), "05");
+    await user.click(screen.getByRole("button", { name: "History for Blk 123 · #05-1" }));
+    holding = true;
+    await user.click(screen.getByRole("button", { name: "Change something" }));
+    await waitFor(() => {
+      expect(reloads).toHaveLength(1);
+    });
+    await user.click(screen.getByRole("button", { name: "Close the panel" }));
+
+    await amendWhileOut(user, "#05-2", "Medium");
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    await land(reloads[1], page([entry("#05-1"), entry("#05-3")]));
+
+    expect(screen.getByText("#05-3")).toBeInTheDocument();
+    expect(screen.queryByText(GONE)).toBeNull();
+  });
+
+  it("draws the sentence, focuses it and brings it into view after a tap, which focused nothing", async () => {
+    const user = userEvent.setup();
+    const picks = serveHeld(three(), { interestLevel: "medium" }, blockPick);
+    render(<AdminRecords />);
+    await screen.findByText("#05-2");
+    await pickBlock(user, picks);
+    // An iPhone tap focuses nothing: the pick's select does not keep it.
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    await amendWhileOut(user, "#05-2", "Medium", false);
+    expect(document.body).toHaveFocus();
+
+    const scrolled: Element[] = [];
+    vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (this: Element) {
+      scrolled.push(this);
+    });
+    await land(picks[1], page([entry("#05-1"), entry("#05-3")]));
+
+    const line = await screen.findByText(NOT_AMONG);
+    // D-350-1: the amend sheet took focus from the page and owes it back to the sentence, tap or key.
+    expect(line).toHaveFocus();
+    expect(scrolled).toContain(line);
+    vi.restoreAllMocks();
+  });
+});
+
+type Served = (path: string, init?: { method?: string }) => Promise<unknown>;
+
+/* Last, with the other fake clocks: a sheet open as one ends leaks into the
+   tests that wait on real ones. */
+describe("an amendment among polls (#304)", () => {
+  function serveAmend(entries: HistoryEntry[], total = entries.length, answer = {}) {
+    apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
+      if (path.startsWith("/sessions/active")) return Promise.resolve(activeSession);
+      if (path === "/sessions/s1/teams") return Promise.resolve(teamList);
+      if (path.startsWith("/users")) return Promise.resolve(userPage);
+      if (init?.method === "PATCH") {
+        const found = entries.find((candidate) => candidate.visit.id === path.split("/")[2]);
+        return Promise.resolve({ ...found?.visit, ...answer });
+      }
+      return Promise.resolve(page(entries, total));
+    });
+  }
+
+  it("does not let a poll sent before the amend draw the old record back", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      serveAmend([entry("#05-1", { interestLevel: "low" })], 1, { interestLevel: "high" });
+      render(<AdminRecords />);
+      await screen.findByText("#05-1");
+      await user.click(screen.getByRole("button", amendRow("#05-1")));
+      await user.click(screen.getByRole("radio", { name: "High" }));
+
+      // The poll goes out while the sheet is open, and is held.
+      const served: Served | undefined = apiFetch.getMockImplementation();
+      let late: (value: unknown) => void = () => undefined;
+      apiFetch.mockImplementation((path: string, init?: { method?: string }) =>
+        path.startsWith("/history")
+          ? new Promise((resolve) => {
+              late = resolve;
+            })
+          : (served?.(path, init) ?? Promise.resolve({})),
+      );
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      apiFetch.mockImplementation(served ?? (() => Promise.resolve({})));
+
+      await user.click(screen.getByRole("button", { name: "Save changes" }));
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).toBeNull();
+      });
+      expect(screen.getByRole("row", { name: /#05-1/ })).toHaveTextContent("High");
+
+      await act(async () => {
+        late(page([entry("#05-1", { interestLevel: "low" })]));
+        await Promise.resolve();
+      });
+      expect(screen.getByRole("row", { name: /#05-1/ })).toHaveTextContent("High");
+      expect(screen.getByRole("row", { name: /#05-1/ })).not.toHaveTextContent("Low");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows the no-session state when a poll finds the session ended under the open sheet", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+    try {
+      serveAmend([entry("#05-1")]);
+      render(<AdminRecords />);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      fireEvent.click(screen.getByRole("button", amendRow("#05-1")));
+      fireEvent.click(screen.getByRole("radio", { name: "High" }));
+      const served: Served | undefined = apiFetch.getMockImplementation();
+      apiFetch.mockImplementation((path: string, init?: { method?: string }) =>
+        path.startsWith("/sessions/active")
+          ? Promise.reject(new ApiRequestError(404))
+          : (served?.(path, init) ?? Promise.resolve({})),
+      );
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      expect(screen.getByText("No session is running.")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+/* A poll that reorders the rows holds what the member is looking at (#331). The
+   rows are 100 tall from `listTop`, read from the DOM, so what a commit moves
+   shows in the next measure, and `scrollBy` takes the page with it. */
+describe("a poll that reorders the records (#331)", () => {
+  const GONE = "Amended. It no longer matches these filters.";
+  const units = (ids: string[]) => ids.map((unit) => entry(`#05-${unit}`));
+  const doors = () =>
+    screen
+      .getAllByRole("button", { name: /^Amend the record at/ })
+      .map((button) => /#\d\d-\d+/.exec(button.getAttribute("aria-label") ?? "")?.[0]);
+
+  function model(listTop: number) {
+    const state = { scrolled: 0 };
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: Element,
+    ) {
+      const child = this.closest("tbody > *");
+      const tbody = this.closest("tbody");
+      if (tbody === null) return { top: 0, bottom: 0, height: 0 } as DOMRect;
+      const index = child === null ? 0 : Array.from(tbody.children).indexOf(child);
+      const top = listTop + index * 100 - state.scrolled;
+      return { top, bottom: top + 100, height: 100 } as DOMRect;
+    });
+    const scroll = vi.spyOn(window, "scrollBy").mockImplementation((options?: unknown) => {
+      if (typeof options === "object" && options !== null && "top" in options) {
+        if (typeof options.top === "number") state.scrolled += options.top;
+      }
+    });
+    return { state, scroll };
+  }
+
+  async function poll() {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+  }
+
+  function serveOrder(ids: string[], answer: object = {}) {
+    const entries = units(ids);
+    apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
+      if (path.startsWith("/sessions/active")) return Promise.resolve(activeSession);
+      if (path === "/sessions/s1/teams") return Promise.resolve(teamList);
+      if (path.startsWith("/users")) return Promise.resolve(userPage);
+      if (init?.method === "PATCH") {
+        const found = entries.find((candidate) => candidate.visit.id === path.split("/")[2]);
+        return Promise.resolve({ ...found?.visit, ...answer });
+      }
+      return Promise.resolve(page(entries));
+    });
+  }
+
+  async function shown() {
+    render(<AdminRecords />);
+    await screen.findAllByRole("button", { name: /^Amend the record at/ });
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    document.documentElement.style.removeProperty("overflow-anchor");
+  });
+
+  it("keeps the sentence's focus and place when a record from below it comes to the top", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      openAt("/admin/records?interestLevel=low");
+      serveOrder(["1", "2", "3", "4"], { interestLevel: "high" });
+      await shown();
+      await pressByKey(user, screen.getByRole("button", amendRow("#05-2")));
+      await user.click(screen.getByRole("radio", { name: "High" }));
+      await user.click(screen.getByRole("button", { name: "Save changes" }));
+      const line = await screen.findByText(GONE);
+      await waitFor(() => {
+        expect(line).toHaveFocus();
+      });
+
+      const { state, scroll } = model(-150);
+      const top = line.getBoundingClientRect().top;
+      serveOrder(["4", "1", "3"]);
+      await poll();
+
+      expect(doors()).toEqual(["#05-4", "#05-1", "#05-3"]);
+      expect(line.closest("tr")?.previousElementSibling).toHaveTextContent("#05-1");
+      expect(line.closest("tr")?.nextElementSibling).toHaveTextContent("#05-3");
+      expect(scroll).toHaveBeenCalledExactlyOnceWith({ top: 100, behavior: "instant" });
+      expect(state.scrolled).toBe(100);
+      expect(line.getBoundingClientRect().top).toBe(top);
+      expect(line).toHaveFocus();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("holds the topmost record in view when no sentence is drawn", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      serveOrder(["1", "2", "3", "4"]);
+      await shown();
+      const { scroll } = model(-150);
+      serveOrder(["4", "1", "2", "3"]);
+      await poll();
+
+      expect(doors()).toEqual(["#05-4", "#05-1", "#05-2", "#05-3"]);
+      // The second record is the first in view; it moved down a row.
+      expect(scroll).toHaveBeenCalledExactlyOnceWith({ top: 100, behavior: "instant" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("leaves a poll that only adds a record to the browser", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      serveOrder(["1", "2", "3"]);
+      await shown();
+      const { scroll } = model(-150);
+      serveOrder(["4", "1", "2", "3"]);
+      await poll();
+      expect(doors()).toEqual(["#05-4", "#05-1", "#05-2", "#05-3"]);
+      expect(scroll).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  const headButton = (name: RegExp) =>
+    within(screen.getByRole("columnheader", { name })).getByRole("button");
+
+  it("brings the new first record to the clearance when the admin sorts, even after a poll's answer, with no read", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      serveOrder(["3", "1", "2"]);
+      await shown();
+      await poll();
+      const { state, scroll } = model(-150);
+      const head = headButton(/Door/);
+      const asked = () =>
+        apiFetch.mock.calls.filter(([path]) => String(path).startsWith("/history?")).length;
+      const before = asked();
+      await pressByKey(user, head);
+      // A sort reads nothing (#352). Past a frame, so a late commit would show: the fake
+      // clock holds jsdom's frame timer, so a real nextFrame() never comes.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(50);
+      });
+      expect(asked()).toBe(before);
+      expect(doors()).toEqual(["#05-1", "#05-2", "#05-3"]);
+      // jsdom has no scroll-margin, so the clearance is 0: the first row's top goes from -150 to it.
+      expect(scroll).toHaveBeenCalledExactlyOnceWith({ top: -150, behavior: "instant" });
+      expect(state.scrolled).toBe(-150);
+      expect(head).toHaveFocus();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("scrolls nothing for a sort when the list begins in view", async () => {
+    serveOrder(["3", "1", "2"]);
+    const user = userEvent.setup();
+    await shown();
+    const { scroll } = model(100);
+    await user.click(headButton(/Door/));
+    expect(doors()).toEqual(["#05-1", "#05-2", "#05-3"]);
+    expect(scroll).not.toHaveBeenCalled();
+  });
+
+  it("takes the sentence away in the sort's own commit, not a tick later", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      openAt("/admin/records?interestLevel=low");
+      serveOrder(["1", "2", "3", "4"], { interestLevel: "high" });
+      await shown();
+      await pressByKey(user, screen.getByRole("button", amendRow("#05-2")));
+      await user.click(screen.getByRole("radio", { name: "High" }));
+      await user.click(screen.getByRole("button", { name: "Save changes" }));
+      await screen.findByText(GONE);
+
+      fireEvent.click(headButton(/Door/));
+      expect(screen.queryByText(GONE)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("leaves a pick's answer alone, though a poll answered before it", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      serveOrder(["1", "2", "3", "4"]);
+      await shown();
+      await poll();
+      const { scroll } = model(-150);
+      serveOrder(["4", "1", "2", "3"]);
+      await user.selectOptions(screen.getByLabelText("Filter by block"), "b1");
+      await waitFor(() => {
+        expect(doors()).toEqual(["#05-4", "#05-1", "#05-2", "#05-3"]);
+      });
+      expect(scroll).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("scrolls nothing for a search that drops rows", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      serveOrder(["1", "2", "3", "4"]);
+      await shown();
+      await poll();
+      const { scroll } = model(-150);
+      await user.type(screen.getByLabelText("Search by unit, name or contact"), "05-3");
+      expect(doors()).toEqual(["#05-3"]);
+      expect(scroll).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("holds nothing for the admin's own amendment, though a poll answered before it", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      openAt("/admin/records?sort=interest");
+      const levels = (): HistoryEntry[] => [
+        entry("#05-1", { interestLevel: "high" }),
+        entry("#05-2", { interestLevel: "medium" }),
+        entry("#05-3", { interestLevel: "medium" }),
+        entry("#05-4", { interestLevel: "medium" }),
+      ];
+      const serve = () =>
+        apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
+          if (path.startsWith("/sessions/active")) return Promise.resolve(activeSession);
+          if (path === "/sessions/s1/teams") return Promise.resolve(teamList);
+          if (path.startsWith("/users")) return Promise.resolve(userPage);
+          if (init?.method === "PATCH") {
+            const found = levels().find((candidate) => candidate.visit.id === path.split("/")[2]);
+            return Promise.resolve({ ...found?.visit, interestLevel: "low" });
+          }
+          return Promise.resolve(page(levels()));
+        });
+      serve();
+      await shown();
+      // A poll answers with the same order: a new answer, nothing reordered.
+      await poll();
+      const { scroll } = model(-150);
+
+      await pressByKey(user, screen.getByRole("button", amendRow("#05-1")));
+      await user.click(screen.getByRole("radio", { name: "Low" }));
+      await user.click(screen.getByRole("button", { name: "Save changes" }));
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).toBeNull();
+      });
+
+      // The amended record went from the top of the sort to the bottom, under the same filters.
+      expect(doors()).toEqual(["#05-2", "#05-3", "#05-4", "#05-1"]);
+      expect(scroll).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("says nothing and moves nothing when a poll fails", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      serveOrder(["1", "2", "3", "4"]);
+      await shown();
+      const { scroll } = model(-150);
+      apiFetch.mockRejectedValue(new TypeError("Failed to fetch"));
+      await poll();
+      expect(doors()).toEqual(["#05-1", "#05-2", "#05-3", "#05-4"]);
+      expect(scroll).not.toHaveBeenCalled();
+      expect(screen.queryByRole("status")).toBeNull();
+      expect(screen.queryByRole("alert")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("Newest first on cards (#342)", () => {
+  const SAID = "Sorted by newest first.";
+  const search = () => screen.getByLabelText("Search by unit, name or contact");
+
+  async function opened() {
+    searchParams.value = new URLSearchParams("sort=member");
+    openAt("/admin/records?sort=member");
+    serve([entry("#05-1"), entry("#05-2")]);
+    render(<AdminRecords />);
+    await screen.findByText("#05-1");
+  }
+
+  it("says what the list is sorted by, in place of the button, and gives it the focus", async () => {
+    const user = userEvent.setup();
+    await opened();
+    await pressByKey(user, screen.getByRole("button", { name: "Newest first" }));
+    expect(address()).toBe("/admin/records");
+    const words = await screen.findByText(SAID);
+    expect(words).toHaveFocus();
+    expect(screen.queryByRole("button", { name: "Newest first" })).toBeNull();
+  });
+
+  it("draws the words after a tap that focused nothing, and takes no focus", async () => {
+    await opened();
+    expect(document.body).toHaveFocus();
+    fireEvent.click(screen.getByRole("button", { name: "Newest first" }));
+    const words = await screen.findByText(SAID);
+    expect(words).not.toHaveFocus();
+    expect(document.body).toHaveFocus();
+  });
+
+  it("takes the words away with the admin's next filter, search or sort", async () => {
+    const user = userEvent.setup();
+    await opened();
+    await user.click(screen.getByRole("button", { name: "Newest first" }));
+    await screen.findByText(SAID);
+    await user.selectOptions(screen.getByLabelText("Filter by block"), "b1");
+    expect(screen.queryByText(SAID)).toBeNull();
+
+    const door = () =>
+      within(screen.getByRole("columnheader", { name: /Door/ })).getByRole("button");
+    await user.click(door());
+    await user.click(screen.getByRole("button", { name: "Newest first" }));
+    await screen.findByText(SAID);
+    await user.click(door());
+    expect(screen.queryByText(SAID)).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Newest first" }));
+    await screen.findByText(SAID);
+    await user.type(search(), "1");
+    expect(screen.queryByText(SAID)).toBeNull();
+  });
+
+  it("keeps the words through a poll", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      await opened();
+      await user.click(screen.getByRole("button", { name: "Newest first" }));
+      await screen.findByText(SAID);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      expect(screen.getByText(SAID)).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("a sort reads nothing (#352)", () => {
+  // Newest first, as the server sends them, a minute apart so Recorded has an order to show.
+  const three = () =>
+    [
+      entry("#05-123", { interestLevel: "low", member: "Cara" }),
+      entry("#05-9", { interestLevel: "high", member: "Alice" }),
+      entry("#04-1", { interestLevel: "medium", member: "Ben" }),
+    ].map((row, index) => ({
+      ...row,
+      visit: { ...row.visit, createdAt: new Date(Date.parse(AT) - index * 60_000).toISOString() },
+    }));
+  const doors = () =>
+    screen
+      .getAllByRole("button", { name: /^Amend the record at/ })
+      .map((button) => /#\d\d-\d+/.exec(button.getAttribute("aria-label") ?? "")?.[0]);
+  const headButton = (name: RegExp) =>
+    within(screen.getByRole("columnheader", { name })).getByRole("button");
+  const reads = () => apiFetch.mock.calls.filter(([path]) => String(path).startsWith("/history?"));
+  const later = () =>
+    act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+
+  it.each([
+    { head: /Door/, presses: 1, order: ["#04-1", "#05-9", "#05-123"] },
+    { head: /Door/, presses: 2, order: ["#05-123", "#05-9", "#04-1"] },
+    { head: /Interest/, presses: 1, order: ["#05-9", "#04-1", "#05-123"] },
+    { head: /Member/, presses: 1, order: ["#05-9", "#04-1", "#05-123"] },
+    { head: /Recorded/, presses: 1, order: ["#04-1", "#05-9", "#05-123"] },
+  ])("sorts by $head, $presses press(es), with no request of any kind", async (c) => {
+    const user = userEvent.setup();
+    serve(three());
+    render(<AdminRecords />);
+    await screen.findByText("#05-9");
+    await later();
+    apiFetch.mockClear();
+
+    for (let i = 0; i < c.presses; i += 1) await user.click(headButton(c.head));
+    await later();
+
+    expect(apiFetch).not.toHaveBeenCalled();
+    expect(doors()).toEqual(c.order);
+    expect(address()).toContain("sort=");
+  });
+
+  it("goes back to newest first with no request", async () => {
+    const user = userEvent.setup();
+    openAt("/admin/records?sort=member");
+    serve(three());
+    render(<AdminRecords />);
+    await screen.findByText("#05-9");
+    await later();
+    apiFetch.mockClear();
+
+    await user.click(screen.getByRole("button", { name: "Newest first" }));
+    await later();
+
+    expect(apiFetch).not.toHaveBeenCalled();
+    expect(doors()).toEqual(["#05-123", "#05-9", "#04-1"]);
+    expect(address()).toBe("/admin/records");
+  });
+
+  it("sorts offline, keeping the table and the head's focus", async () => {
+    const user = userEvent.setup();
+    serve(three());
+    render(<AdminRecords />);
+    await screen.findByText("#05-9");
+    await later();
+    apiFetch.mockReset();
+    apiFetch.mockRejectedValue(new TypeError("Failed to fetch"));
+
+    const head = headButton(/Door/);
+    await pressByKey(user, head);
+    await later();
+
+    expect(doors()).toEqual(["#04-1", "#05-9", "#05-123"]);
+    expect(address()).toBe("/admin/records?sort=door");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("table")).toBeInTheDocument();
+    expect(head).toHaveFocus();
+    expect(apiFetch).not.toHaveBeenCalled();
+  });
+
+  it("goes back to newest first offline, the words taking focus and no alert", async () => {
+    const user = userEvent.setup();
+    openAt("/admin/records?sort=member");
+    serve(three());
+    render(<AdminRecords />);
+    await screen.findByText("#05-9");
+    await later();
+    apiFetch.mockRejectedValue(new TypeError("Failed to fetch"));
+
+    await pressByKey(user, screen.getByRole("button", { name: "Newest first" }));
+    await later();
+
+    expect(await screen.findByText("Sorted by newest first.")).toHaveFocus();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(doors()).toEqual(["#05-123", "#05-9", "#04-1"]);
+  });
+
+  it("keeps a failed reload's line and Loaded. through a sort", async () => {
+    const user = userEvent.setup();
+    const door = "History for Blk 123 · #05-123";
+    serve(three());
+    render(<AdminRecords />);
+    await screen.findByText("#05-9");
+    await user.click(screen.getByRole("button", { name: door }));
+
+    let held = holdRecords();
+    await user.click(screen.getByRole("button", { name: "Change something" }));
+    await act(async () => {
+      (await held.waiting("any")).reject(new TypeError("Failed to fetch"));
+      await Promise.resolve();
+    });
+    await user.click(screen.getByRole("button", { name: "Close the panel" }));
+    const line = /What is shown may be out of date/;
+    await screen.findByText(line);
+
+    apiFetch.mockClear();
+    await user.click(headButton(/Door/));
+    await later();
+    expect(screen.getByText(line)).toBeInTheDocument();
+    expect(doors()).toEqual(["#04-1", "#05-9", "#05-123"]);
+    expect(apiFetch).not.toHaveBeenCalled();
+
+    held = holdRecords();
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await held.answer("any", page(three()));
+    await screen.findByText("Loaded.");
+
+    apiFetch.mockClear();
+    await user.click(headButton(/Interest/));
+    await later();
+    expect(screen.getByText("Loaded.")).toBeInTheDocument();
+    expect(doors()).toEqual(["#05-9", "#04-1", "#05-123"]);
+    expect(apiFetch).not.toHaveBeenCalled();
+  });
+
+  it("draws a pick that is out at the sort, in the new order, without asking again", async () => {
+    const user = userEvent.setup();
+    serve(three());
+    render(<AdminRecords />);
+    await screen.findByText("#05-9");
+    await later();
+
+    const held = holdRecords();
+    await user.selectOptions(screen.getByLabelText("Filter by interest level"), "high");
+    await held.waiting("high");
+    const before = reads().length;
+
+    await user.click(headButton(/Door/));
+    await later();
+    expect(reads()).toHaveLength(before);
+
+    // Only the pick's rows: the answer must be drawn, not the rows the sort re-ordered.
+    await held.answer("high", page([entry("#05-9"), entry("#04-1")]));
+    expect(doors()).toEqual(["#04-1", "#05-9"]);
+    expect(reads()).toHaveLength(before);
+  });
+
+  it("re-sorts with no read when the address changes only its order, and reads for a filter", async () => {
+    serve(three());
+    const { rerender } = render(<AdminRecords />);
+    await screen.findByText("#05-9");
+    await later();
+    apiFetch.mockClear();
+
+    searchParams.value = new URLSearchParams("sort=door");
+    rerender(<AdminRecords />);
+    await later();
+    expect(doors()).toEqual(["#04-1", "#05-9", "#05-123"]);
+    expect(apiFetch).not.toHaveBeenCalled();
+
+    searchParams.value = new URLSearchParams("sort=door&interestLevel=high");
+    rerender(<AdminRecords />);
+    await waitFor(() => {
+      expect(apiFetch).toHaveBeenCalledWith("/history?sessionId=s1&limit=100&interestLevel=high");
+    });
+    expect(reads()).toHaveLength(1);
+  });
+
+  describe("with a re-send pending (#317)", () => {
+    const NOT_AMONG = "Amended. It is not among these records.";
+    const GONE = "Amended. It no longer matches these filters.";
+
+    it("says nothing for the amendment after a sort", async () => {
+      const user = userEvent.setup();
+      const entries = [entry("#05-1"), entry("#05-2"), entry("#05-3")];
+      const held: Held[] = [];
+      apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
+        if (path.startsWith("/sessions/active")) return Promise.resolve(activeSession);
+        if (path === "/sessions/s1/teams") return Promise.resolve(teamList);
+        if (path.startsWith("/users")) return Promise.resolve(userPage);
+        if (init?.method === "PATCH") {
+          const found = entries.find((candidate) => candidate.visit.id === path.split("/")[2]);
+          return Promise.resolve({ ...found?.visit, interestLevel: "medium" });
+        }
+        if (path.includes("blockId=b1")) {
+          return new Promise((resolve, reject) => {
+            held.push({ resolve, reject });
+          });
+        }
+        return Promise.resolve(page(entries));
+      });
+      render(<AdminRecords />);
+      await screen.findByText("#05-2");
+      await user.selectOptions(screen.getByLabelText("Filter by block"), "b1");
+      await waitFor(() => {
+        expect(held).toHaveLength(1);
+      });
+
+      await pressByKey(user, screen.getByRole("button", amendRow("#05-2")));
+      await user.click(screen.getByRole("radio", { name: "Medium" }));
+      await user.click(screen.getByRole("button", { name: "Save changes" }));
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).toBeNull();
+      });
+      expect(held).toHaveLength(2);
+
+      const head = headButton(/Door/);
+      await pressByKey(user, head);
+      expect(held).toHaveLength(2);
+      await act(async () => {
+        held[1]?.resolve(page([entry("#05-1"), entry("#05-3"), entry("#05-4")]));
+        await Promise.resolve();
+      });
+      await later();
+
+      expect(screen.queryByText(NOT_AMONG)).toBeNull();
+      expect(screen.queryByText(GONE)).toBeNull();
+      expect(head).toHaveFocus();
+    });
+  });
+
+  describe("a poll after a sort (#331)", () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+      document.documentElement.style.removeProperty("overflow-anchor");
+    });
+
+    it("is still held, and the sort itself read nothing", async () => {
+      vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+      try {
+        const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+        const levels = (first: InterestLevel) => [
+          entry("#05-1", { interestLevel: first }),
+          entry("#05-2", { interestLevel: "high" }),
+          entry("#05-3", { interestLevel: "medium" }),
+          entry("#05-4", { interestLevel: "medium" }),
+        ];
+        serve(levels("low"));
+        render(<AdminRecords />);
+        await screen.findByText("#05-4");
+
+        const state = { scrolled: 0 };
+        vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+          this: Element,
+        ) {
+          const child = this.closest("tbody > *");
+          const tbody = this.closest("tbody");
+          if (tbody === null) return { top: 0, bottom: 0, height: 0 } as DOMRect;
+          const index = child === null ? 0 : Array.from(tbody.children).indexOf(child);
+          const top = -150 + index * 100 - state.scrolled;
+          return { top, bottom: top + 100, height: 100 } as DOMRect;
+        });
+        const scroll = vi.spyOn(window, "scrollBy").mockImplementation((options?: unknown) => {
+          if (typeof options === "object" && options !== null && "top" in options) {
+            if (typeof options.top === "number") state.scrolled += options.top;
+          }
+        });
+
+        apiFetch.mockClear();
+        await user.click(headButton(/Interest/));
+        expect(apiFetch).not.toHaveBeenCalled();
+        expect(doors()).toEqual(["#05-2", "#05-3", "#05-4", "#05-1"]);
+        scroll.mockClear();
+        state.scrolled = 0;
+
+        serve(levels("high"));
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(30_000);
+        });
+
+        expect(doors()).toEqual(["#05-1", "#05-2", "#05-3", "#05-4"]);
+        expect(scroll).toHaveBeenCalledExactlyOnceWith({ top: 100, behavior: "instant" });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 });

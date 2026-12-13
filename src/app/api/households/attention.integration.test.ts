@@ -33,7 +33,7 @@ const call = (q = "") => GET(new Request(`https://test.local/api/households/atte
 type Row = {
   household: { id: string; unitNumber: string };
   block: { name: string };
-  latestVisit: { interestLevel: string };
+  latestVisit: { id: string; interestLevel: string };
   visitCount: number;
   lastVisitedAt: string;
 };
@@ -268,6 +268,176 @@ describe("GET /api/households/attention", () => {
       read.push(...(await units(await call(`?blockId=${BLOCK_B}&limit=1&offset=${offset}`))));
     }
     expect(read).toEqual(["#10-10", "#08-08", "#09-09"]);
+  });
+
+  describe("sort (#283)", () => {
+    const WIDE = "&minimumInterest=medium";
+
+    it("is the longest waiting first without one", async () => {
+      asAdmin();
+      const expected = ["#01-01", "#05-05", "#06-06", "#07-07", "#03-03"];
+      expect(await units(await call(`?${WIDE.slice(1)}`))).toEqual(expected);
+      expect(await units(await call(`?sort=waiting${WIDE}`))).toEqual(expected);
+    });
+
+    it("recent puts the newest last visit first", async () => {
+      asAdmin();
+      expect(await units(await call(`?sort=recent${WIDE}`))).toEqual([
+        "#03-03",
+        "#07-07",
+        "#06-06",
+        "#05-05",
+        "#01-01",
+      ]);
+    });
+
+    it("interest puts high before medium, each the longest waiting first", async () => {
+      asAdmin();
+      expect(await units(await call(`?sort=interest${WIDE}`))).toEqual([
+        "#01-01",
+        "#05-05",
+        "#07-07",
+        "#03-03",
+        "#06-06",
+      ]);
+    });
+
+    it("door orders by block, street and unit in natural order", async () => {
+      const home = (n: number) => `abababab-0000-4000-8003-${String(n + 20).padStart(12, "0")}`;
+      const visit = (n: number) => `01960000-0000-7000-8022-${String(n).padStart(12, "0")}`;
+      const NINE = "abababab-0000-4000-8001-000000000009";
+      const TEN = "abababab-0000-4000-8001-000000000010";
+      const TEN_B = "abababab-0000-4000-8001-000000000011";
+      await pool.query(
+        `INSERT INTO blocks (id, name, street) VALUES ($1,'9','Zed Rd'), ($2,'10','Alpha St'), ($3,'10','Beta St')`,
+        [NINE, TEN, TEN_B],
+      );
+      await pool.query(
+        `INSERT INTO households (id, block_id, unit_number) VALUES
+          ($1,$5,'#10-05'), ($2,$5,'#2-05'), ($3,$6,'#01-01'), ($4,$7,'#01-01')`,
+        [home(1), home(2), home(3), home(4), NINE, TEN, TEN_B],
+      );
+      await pool.query(
+        `INSERT INTO visits (id, household_id, session_id, member_id, interest_level, created_at)
+         VALUES ($1,$5,$9,$10,'high','2026-02-01T10:00:00Z'), ($2,$6,$9,$10,'high','2026-02-02T10:00:00Z'),
+                ($3,$7,$9,$10,'high','2026-02-03T10:00:00Z'), ($4,$8,$9,$10,'high','2026-02-04T10:00:00Z')`,
+        // Beta street's household has the lower visit id, so only the street puts Alpha first.
+        [visit(1), visit(2), visit(4), visit(3), home(1), home(2), home(3), home(4), MARCH, ALICE],
+      );
+      asAdmin();
+
+      const found = await rows(await call("?sort=door&limit=100"));
+      expect(found.map((row) => row.household.id)).toEqual([
+        home(2), // 9 #2-05
+        home(1), // 9 #10-05
+        home(3), // 10 Alpha St #01-01
+        home(4), // 10 Beta St #01-01
+        KEEN,
+        WARMED,
+        DONE,
+        OTHER_BLOCK,
+      ]);
+    });
+
+    it("reads a block's letters as text and its numbers as numbers", async () => {
+      const home = (n: number) => `abababab-0000-4000-8003-${String(n + 40).padStart(12, "0")}`;
+      const visit = (n: number) => `01960000-0000-7000-8023-${String(n).padStart(12, "0")}`;
+      const ids = ["A10", "B2", "A9"].map(
+        (_, i) => `abababab-0000-4000-8001-0000000001${String(i).padStart(2, "0")}`,
+      );
+      await pool.query(
+        `INSERT INTO blocks (id, name, street) VALUES ($1,'A10','Lane'), ($2,'B2','Lane'), ($3,'A9','Lane')`,
+        ids,
+      );
+      await pool.query(
+        `INSERT INTO households (id, block_id, unit_number) VALUES ($1,$4,'#01-01'), ($2,$5,'#01-01'), ($3,$6,'#01-01')`,
+        [home(1), home(2), home(3), ...ids],
+      );
+      await pool.query(
+        `INSERT INTO visits (id, household_id, session_id, member_id, interest_level, created_at)
+         VALUES ($1,$4,$7,$8,'high',now()), ($2,$5,$7,$8,'high',now()), ($3,$6,$7,$8,'high',now())`,
+        [visit(1), visit(2), visit(3), home(1), home(2), home(3), MARCH, ALICE],
+      );
+      asAdmin();
+
+      const found = (await rows(await call("?sort=door&limit=100"))).map((row) => row.block.name);
+      expect(found.filter((name) => /^[AB]/.test(name))).toEqual(["A9", "A10", "B2"]);
+    });
+
+    it("keeps each order whole across pages", async () => {
+      asAdmin();
+      for (const sort of ["waiting", "recent", "door", "interest"]) {
+        const whole = await units(await call(`?sort=${sort}${WIDE}`));
+        const paged: string[] = [];
+        for (const offset of ["0", "2", "4"]) {
+          paged.push(...(await units(await call(`?sort=${sort}${WIDE}&limit=2&offset=${offset}`))));
+        }
+        expect(paged).toEqual(whole);
+      }
+    });
+
+    it("ends doors that tie on the visit id, under recent and under door", async () => {
+      const home = (n: number) => `abababab-0000-4000-8003-${String(n + 60).padStart(12, "0")}`;
+      const visit = (n: number) => `01960000-0000-7000-8024-${String(n).padStart(12, "0")}`;
+      const LANE = "abababab-0000-4000-8001-000000000020";
+      await pool.query(`INSERT INTO blocks (id, name, street) VALUES ($1,'777','Tie Lane')`, [
+        LANE,
+      ]);
+      await pool.query(
+        `INSERT INTO households (id, block_id, unit_number) VALUES
+          ($1,$4,'#01-01'), ($2,$4,'#02-02'), ($3,$4,'#03-03'), ($5,$4,'#04-04')`,
+        [home(1), home(2), home(3), LANE, home(4)],
+      );
+      // Three households whose last visits tie to the instant, stored out of
+      // visit id order: only the id gives #01-01 (1), #02-02 (2), #03-03 (3).
+      await pool.query(
+        `INSERT INTO visits (id, household_id, session_id, member_id, interest_level, created_at)
+         VALUES ($1,$4,$7,$8,'high',$9), ($2,$5,$7,$8,'high',$9), ($3,$6,$7,$8,'high',$9)`,
+        [
+          visit(2),
+          visit(3),
+          visit(1),
+          home(2),
+          home(3),
+          home(1),
+          MARCH,
+          ALICE,
+          "2026-07-01T10:00:00Z",
+        ],
+      );
+      asAdmin();
+      const paged = async (sort: string, blockId: string, count: number) => {
+        const read: string[] = [];
+        for (const offset of Array.from({ length: count }, (_, at) => String(at))) {
+          const page = await rows(
+            await call(`?sort=${sort}&blockId=${blockId}&limit=1&offset=${offset}`),
+          );
+          read.push(...page.map((row) => row.latestVisit.id));
+        }
+        return read;
+      };
+
+      expect(await paged("recent", LANE, 3)).toEqual([visit(1), visit(2), visit(3)]);
+
+      // A door can tie only with itself: two visits at one instant are both
+      // its latest, so the id is all that separates the two rows.
+      await pool.query(
+        `INSERT INTO visits (id, household_id, session_id, member_id, interest_level, created_at)
+         VALUES ($1,$3,$4,$5,'high',$6), ($2,$3,$4,$5,'high',$6)`,
+        [visit(9), visit(8), home(4), MARCH, ALICE, "2026-07-02T10:00:00Z"],
+      );
+      expect((await paged("door", LANE, 5)).slice(-2)).toEqual([visit(8), visit(9)]);
+    });
+
+    it("rejects a sort outside the contract", async () => {
+      asAdmin();
+      expect((await call("?sort=sideways")).status).toBe(400);
+    });
+
+    it("still refuses a member whichever the sort", async () => {
+      asMember();
+      expect((await call("?sort=door")).status).toBe(403);
+    });
   });
 
   it("rejects an interest level outside the contract", async () => {

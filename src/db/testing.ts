@@ -2,9 +2,11 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import type { Database } from "@/db/client";
+import type { DbOrTx } from "@/db/client";
 import { attachPoolErrorHandler } from "@/db/pool-errors";
+import * as schema from "@/db/schema";
 import { requireTestDatabaseUrl } from "@/db/test-env";
 
 /*
@@ -20,7 +22,7 @@ export function createTestPool(): Pool {
 /* Removes all seeded and test data, respecting foreign key order. */
 export async function truncateAll(pool: Pool): Promise<void> {
   await pool.query(`
-    TRUNCATE follow_ups, visit_teammates, visits, session_team_members, session_teams,
+    TRUNCATE erasure_requests, retention_runs, follow_ups, visit_teammates, visits, session_team_members, session_teams,
              session_participants, session_households, households, session_blocks,
              outing_sessions,
              accounts, auth_sessions, verification_tokens, sign_ins, blocks, users
@@ -101,21 +103,27 @@ export function applyTestConfig(env: Record<string, string | undefined> = proces
   url.username = "";
   url.password = "";
   const path = join(dir, "config.yaml");
-  writeFileSync(path, `database:\n  url: ${JSON.stringify(url.toString())}\n`);
+  writeFileSync(
+    path,
+    `database:\n  url: ${JSON.stringify(url.toString())}\n` +
+      "privacy:\n  organisation: Test Operator\n  dpoEmail: dpo@example.com\n",
+  );
   env["CONFIG_PATH"] = path;
+}
+
+/* A real database object with no connection, for tests that only pass it along. */
+export function unconnectedDatabase(): DbOrTx {
+  return drizzle.mock({ schema });
 }
 
 /*
  * A database that fails the test on any use at all, for proving a request is
  * refused before anything is read, locked or written.
  */
-export function untouchableDatabase(): Database {
-  return new Proxy(
-    {},
-    {
-      get: (_target, key) => {
-        throw new Error(`the database was used: ${String(key)}`);
-      },
+export function untouchableDatabase(): DbOrTx {
+  return new Proxy(unconnectedDatabase(), {
+    get: (_target, key) => {
+      throw new Error(`the database was used: ${String(key)}`);
     },
-  ) as Database;
+  });
 }

@@ -1,9 +1,11 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import { SessionRecords } from "@/components/sessions/session-records";
 import type { HistoryEntry, InterestLevel } from "@/generated/types.gen";
 import type * as ApiClientModule from "@/lib/api-client";
+import { methodOf } from "../../../test/at";
+import { focusDropped, pressByKey } from "../../../test/focus-dropped";
 
 const { apiFetch } = vi.hoisted(() => ({ apiFetch: vi.fn() }));
 vi.mock("@/lib/api-client", async () => {
@@ -378,22 +380,6 @@ describe("Me or My team", () => {
     expect(within(sheet).getByRole("button", { name: "Save changes" })).toBeInTheDocument();
   });
 
-  it("reloads after an amendment is saved", async () => {
-    const user = userEvent.setup();
-    apiFetch.mockResolvedValue(page([entry("#05-123", { status: "active" })]));
-    render(<SessionRecords sessionId="s1" />);
-
-    await user.click(await screen.findByRole("button", { name: "Amend #05-123" }));
-    await user.click(screen.getByRole("radio", { name: "High" }));
-    const before = apiFetch.mock.calls.length;
-    await user.click(screen.getByRole("button", { name: "Save changes" }));
-
-    await waitFor(() => {
-      expect(apiFetch.mock.calls.length).toBeGreaterThan(before + 1);
-    });
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  });
-
   it("does not offer Amend on an outing that has ended", async () => {
     apiFetch.mockResolvedValue(page([entry("#05-123")]));
     render(<SessionRecords sessionId="s1" />);
@@ -462,5 +448,469 @@ describe("Me or My team", () => {
       await Promise.resolve();
     });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+});
+
+describe("a read that fails after the records were shown (#301)", () => {
+  /* The next read of the list, held for the test to answer or refuse. */
+  function hold() {
+    const next: { answer: (value: unknown) => void; refuse: (reason: unknown) => void } = {
+      answer: () => undefined,
+      refuse: () => undefined,
+    };
+    apiFetch.mockImplementation(
+      () =>
+        new Promise((resolve, reject) => {
+          next.answer = resolve;
+          next.refuse = reject;
+        }),
+    );
+    return next;
+  }
+
+  it("offers Try again on the first failure, with the toggle kept", async () => {
+    const user = userEvent.setup();
+    apiFetch.mockRejectedValue(new TypeError("Failed to fetch"));
+    render(<SessionRecords sessionId="s1" />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load these records.");
+    expect(screen.getByRole("button", { name: "Me" })).toBeInTheDocument();
+
+    apiFetch.mockResolvedValue(page([entry("#05-123")]));
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("#05-123")).toBeInTheDocument();
+  });
+
+  it("keeps the filters and says the failure in the rows' place when a pick fails", async () => {
+    const user = userEvent.setup();
+    apiFetch.mockResolvedValue(page([entry("#05-123")]));
+    render(<SessionRecords sessionId="s1" />);
+    await screen.findByText("#05-123");
+
+    const next = hold();
+    await user.selectOptions(screen.getByLabelText("Filter by interest level"), "high");
+    await waitFor(() => {
+      expect(apiFetch).toHaveBeenCalledTimes(2);
+    });
+    await act(async () => {
+      next.refuse(new TypeError("Failed to fetch"));
+      await Promise.resolve();
+    });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load these records.");
+    expect(screen.getByLabelText("Filter by interest level")).toHaveValue("high");
+    expect(screen.getByRole("button", { name: "Me" })).toBeInTheDocument();
+    expect(screen.queryByText("#05-123")).toBeNull();
+
+    const again = hold();
+    await pressByKey(user, screen.getByRole("button", { name: "Try again" }));
+    await focusDropped();
+    await act(async () => {
+      again.answer(page([entry("#05-130")]));
+      await Promise.resolve();
+    });
+    expect(screen.getByText("Loaded.")).toHaveFocus();
+    expect(screen.getByText("#05-130")).toBeInTheDocument();
+  });
+});
+
+/* An amendment patches the list where it stands, and one the interest filter
+   no longer takes is replaced by a sentence (#304). */
+describe("an amendment (#304)", () => {
+  const GONE = "Amended. It no longer matches these filters.";
+  const mine = (unit: string) => entry(unit, { status: "active", interestLevel: "high" });
+
+  function serveAmend(entries: HistoryEntry[], total = entries.length, answer = {}) {
+    apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
+      if (init?.method === "PATCH") {
+        const found = entries.find((candidate) => candidate.visit.id === path.split("/")[2]);
+        return Promise.resolve({ ...found?.visit, ...answer });
+      }
+      return Promise.resolve(page(entries, total));
+    });
+  }
+  const afterPatch = () => {
+    const paths = apiFetch.mock.calls.map(([path]) => String(path));
+    return paths.slice(paths.findIndex((path) => path.startsWith("/visits/")) + 1);
+  };
+
+  async function amendTo(
+    user: ReturnType<typeof userEvent.setup>,
+    unit: string,
+    level: string,
+    byKey = true,
+  ) {
+    const opener = await screen.findByRole("button", { name: `Amend ${unit}` });
+    if (byKey) await pressByKey(user, opener);
+    else fireEvent.click(opener);
+    await user.click(screen.getByRole("radio", { name: level }));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    return opener;
+  }
+
+  it("shows the server's answer in the row and reads nothing again", async () => {
+    const user = userEvent.setup();
+    serveAmend([mine("#05-1"), mine("#05-2")], 2, { interestLevel: "low", description: "Fixed" });
+    render(<SessionRecords sessionId="s1" />);
+
+    const opener = await amendTo(user, "#05-1", "Low");
+
+    expect(screen.getByText("Fixed")).toBeInTheDocument();
+    expect(afterPatch()).toEqual([]);
+    await waitFor(() => {
+      expect(opener).toHaveFocus();
+    });
+  });
+
+  it("sends a pick's read again after the amend, so the new filter's rows come from after it", async () => {
+    const user = userEvent.setup();
+    const picks: { resolve: (value: unknown) => void }[] = [];
+    serveAmend([mine("#05-1"), mine("#05-2")], 2, { interestLevel: "medium" });
+    const served: ((path: string, init?: { method?: string }) => Promise<unknown>) | undefined =
+      apiFetch.getMockImplementation();
+    apiFetch.mockImplementation((path: string, init?: { method?: string }) =>
+      path.includes("interestLevel=high")
+        ? new Promise((resolve) => {
+            picks.push({ resolve });
+          })
+        : served?.(path, init),
+    );
+    render(<SessionRecords sessionId="s1" />);
+    await screen.findByText("#05-2");
+
+    await user.selectOptions(screen.getByLabelText("Filter by interest level"), "high");
+    await waitFor(() => {
+      expect(picks).toHaveLength(1);
+    });
+    await amendTo(user, "#05-1", "Medium");
+
+    expect(screen.queryByText(GONE)).toBeNull();
+    expect(picks).toHaveLength(2);
+    expect(afterPatch().filter((path) => path.includes("interestLevel=high"))).toHaveLength(1);
+
+    await act(async () => {
+      picks[0]?.resolve(page([mine("#09-1")], 1));
+      await Promise.resolve();
+    });
+    expect(screen.queryByText("#09-1")).toBeNull();
+
+    await act(async () => {
+      picks[1]?.resolve(page([mine("#09-2")], 1));
+      await Promise.resolve();
+    });
+    expect(screen.getByText("#09-2")).toBeInTheDocument();
+    expect(screen.queryByText("#05-2")).toBeNull();
+  });
+
+  describe("under an interest filter", () => {
+    async function filtered(user: ReturnType<typeof userEvent.setup>, total = 3) {
+      serveAmend([mine("#05-1"), mine("#05-2"), mine("#05-3")], total, {
+        interestLevel: "medium",
+      });
+      render(<SessionRecords sessionId="s1" />);
+      await screen.findByText("#05-2");
+      await user.selectOptions(screen.getByLabelText("Filter by interest level"), "high");
+      await waitFor(() => {
+        expect(apiFetch).toHaveBeenCalledWith(expect.stringContaining("interestLevel=high"));
+      });
+    }
+
+    it("replaces a record that is no longer High by the sentence, in its place, with focus, by key", async () => {
+      const user = userEvent.setup();
+      await filtered(user, 5);
+
+      await amendTo(user, "#05-2", "Medium");
+
+      const line = await screen.findByText(GONE);
+      await waitFor(() => {
+        expect(line).toHaveFocus();
+      });
+      expect(line).toHaveAttribute("role", "status");
+      expect(line.closest("li")?.previousElementSibling).toHaveTextContent("#05-1");
+      expect(line.closest("li")?.nextElementSibling).toHaveTextContent("#05-3");
+      expect(screen.queryByText("#05-2")).toBeNull();
+      expect(screen.getByText("Showing the first 2 of 4 records.")).toBeInTheDocument();
+      expect(afterPatch()).toEqual([]);
+
+      await user.keyboard("{Enter}");
+      expect(apiFetch.mock.calls.filter((call) => methodOf(call) === "PATCH")).toHaveLength(1);
+    });
+
+    it("gives the sentence focus after a tap too", async () => {
+      const user = userEvent.setup();
+      await filtered(user);
+
+      await amendTo(user, "#05-2", "Medium", false);
+
+      const line = await screen.findByText(GONE);
+      await waitFor(() => {
+        expect(line).toHaveFocus();
+      });
+    });
+
+    it("is drawn above the empty line when the last record goes", async () => {
+      const user = userEvent.setup();
+      serveAmend([mine("#05-1")], 1, { interestLevel: "medium" });
+      render(<SessionRecords sessionId="s1" />);
+      await screen.findByText("#05-1");
+      await user.selectOptions(screen.getByLabelText("Filter by interest level"), "high");
+      await waitFor(() => {
+        expect(apiFetch).toHaveBeenCalledWith(expect.stringContaining("interestLevel=high"));
+      });
+
+      await amendTo(user, "#05-1", "Medium");
+
+      const line = await screen.findByText(GONE);
+      expect(line.parentElement?.nextElementSibling).toHaveTextContent(
+        "Nothing here matches those filters.",
+      );
+      await user.selectOptions(screen.getByLabelText("Filter by interest level"), "low");
+      await waitFor(() => {
+        expect(screen.queryByText(GONE)).toBeNull();
+      });
+    });
+  });
+});
+
+/* An amendment saved while a pick's read is out sends that read again; if its
+   answer does not draw the record, a sentence takes its place and focus
+   (#317). */
+describe("a filter change caught by an amendment (#317)", () => {
+  const GONE = "Amended. It no longer matches these filters.";
+  const NOT_AMONG = "Amended. It is not among these records.";
+  const mine = (unit: string) => entry(unit, { status: "active", interestLevel: "high" });
+  const three = () => [mine("#05-1"), mine("#05-2"), mine("#05-3")];
+  const patches = () => apiFetch.mock.calls.filter((call) => methodOf(call) === "PATCH");
+
+  type Held = { resolve: (value: unknown) => void; reject: (reason: unknown) => void };
+
+  /* The amend is answered with the visit as stored; reads of the high filter wait for the test. */
+  function serveHeld(
+    entries: HistoryEntry[],
+    rest: { current: HistoryEntry[] } = { current: entries },
+    filter = "interestLevel=high",
+  ): Held[] {
+    const held: Held[] = [];
+    apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
+      if (init?.method === "PATCH") {
+        const found = entries.find((candidate) => candidate.visit.id === path.split("/")[2]);
+        return Promise.resolve({ ...found?.visit, interestLevel: "medium" });
+      }
+      if (path.includes(filter)) {
+        return new Promise((resolve, reject) => {
+          held.push({ resolve, reject });
+        });
+      }
+      return Promise.resolve(page(rest.current));
+    });
+    return held;
+  }
+
+  async function pickHigh(user: ReturnType<typeof userEvent.setup>, picks: Held[]) {
+    await screen.findByText("#05-2");
+    await user.selectOptions(screen.getByLabelText("Filter by interest level"), "high");
+    await waitFor(() => {
+      expect(picks).toHaveLength(1);
+    });
+  }
+
+  /* The sheet saves and closes with the read sent again still out (D-90-9). */
+  async function amendWhileOut(
+    user: ReturnType<typeof userEvent.setup>,
+    unit: string,
+    byKey = true,
+  ) {
+    const opener = await screen.findByRole("button", { name: `Amend ${unit}` });
+    if (byKey) await pressByKey(user, opener);
+    else fireEvent.click(opener);
+    await user.click(screen.getByRole("radio", { name: "Medium" }));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    return opener;
+  }
+
+  async function land(held: Held | undefined, value: unknown) {
+    await act(async () => {
+      held?.resolve(value);
+      await Promise.resolve();
+    });
+  }
+
+  it("puts the sentence at the row's place among the rows the answer draws, with focus, and a second Enter does nothing", async () => {
+    const user = userEvent.setup();
+    const picks = serveHeld(three());
+    render(<SessionRecords sessionId="s1" />);
+    await pickHigh(user, picks);
+
+    const opener = await amendWhileOut(user, "#05-2");
+    expect(picks).toHaveLength(2);
+    expect(opener).toHaveFocus();
+
+    await land(picks[1], page([mine("#05-1"), mine("#05-3"), mine("#05-4")]));
+
+    const line = await screen.findByText(NOT_AMONG);
+    await waitFor(() => {
+      expect(line).toHaveFocus();
+    });
+    expect(line).toHaveAttribute("role", "status");
+    expect(line).toHaveAttribute("tabindex", "-1");
+    expect(line.closest("li")?.previousElementSibling).toHaveTextContent("#05-1");
+    expect(line.closest("li")?.nextElementSibling).toHaveTextContent("#05-3");
+
+    await user.keyboard("{Enter}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(patches()).toHaveLength(1);
+    expect(picks).toHaveLength(2);
+  });
+
+  it("goes at the end when fewer rows remain", async () => {
+    const user = userEvent.setup();
+    const picks = serveHeld(three());
+    render(<SessionRecords sessionId="s1" />);
+    await pickHigh(user, picks);
+    await amendWhileOut(user, "#05-3");
+    await land(picks[1], page([mine("#05-1")]));
+
+    const end = await screen.findByText(NOT_AMONG);
+    expect(end.closest("li")?.previousElementSibling).toHaveTextContent("#05-1");
+    expect(end.closest("li")?.nextElementSibling).toBeNull();
+  });
+
+  it("is drawn above the empty line when the answer is empty", async () => {
+    const user = userEvent.setup();
+    const picks = serveHeld(three());
+    render(<SessionRecords sessionId="s1" />);
+    await pickHigh(user, picks);
+    await amendWhileOut(user, "#05-2");
+    await land(picks[1], page([]));
+
+    const line = await screen.findByText(NOT_AMONG);
+    await waitFor(() => {
+      expect(line).toHaveFocus();
+    });
+    expect(line.parentElement?.nextElementSibling).toHaveTextContent(
+      "Nothing here matches those filters.",
+    );
+  });
+
+  it("keeps a record the answer draws: its Amend has focus and no sentence is said", async () => {
+    const user = userEvent.setup();
+    const picks = serveHeld(three());
+    render(<SessionRecords sessionId="s1" />);
+    await pickHigh(user, picks);
+
+    await amendWhileOut(user, "#05-2");
+    await land(picks[1], page(three()));
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Amend #05-2" })).toHaveFocus();
+    });
+    expect(screen.queryByText(NOT_AMONG)).toBeNull();
+    expect(screen.queryByText(GONE)).toBeNull();
+  });
+
+  it("gives the alert's message focus when the pick sent again fails", async () => {
+    const user = userEvent.setup();
+    const picks = serveHeld(three());
+    render(<SessionRecords sessionId="s1" />);
+    await pickHigh(user, picks);
+
+    await amendWhileOut(user, "#05-2");
+    await act(async () => {
+      picks[1]?.reject(new TypeError("Failed to fetch"));
+      await Promise.resolve();
+    });
+
+    const message = await screen.findByText("Could not load these records.");
+    await waitFor(() => {
+      expect(message).toHaveFocus();
+    });
+    expect(screen.getByRole("alert")).toContainElement(message);
+
+    await user.keyboard("{Enter}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(patches()).toHaveLength(1);
+    expect(picks).toHaveLength(2);
+  });
+
+  it("leaves another record's sheet its Amend to return to when the first record's read lands under it", async () => {
+    const user = userEvent.setup();
+    const picks = serveHeld(three(), undefined, "interestLevel=medium");
+    render(<SessionRecords sessionId="s1" />);
+    await screen.findByText("#05-2");
+    await user.selectOptions(screen.getByLabelText("Filter by interest level"), "medium");
+    await waitFor(() => {
+      expect(picks).toHaveLength(1);
+    });
+
+    await amendWhileOut(user, "#05-1");
+    await pressByKey(user, screen.getByRole("button", { name: "Amend #05-3" }));
+    await screen.findByRole("dialog");
+
+    // The read the amendment superseded neither draws nor consumes the one sent again.
+    await land(picks[0], page([mine("#05-9")]));
+    expect(screen.queryByText("#05-9")).toBeNull();
+    await land(picks[1], page([mine("#05-2"), mine("#05-3")]));
+    expect(screen.queryByText(NOT_AMONG)).toBeNull();
+
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Amend #05-3" })).toHaveFocus();
+    });
+
+    await pressByKey(user, screen.getByRole("button", { name: "Amend #05-3" }));
+    await user.click(screen.getByRole("radio", { name: "Medium" }));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Amend #05-3" })).toHaveFocus();
+    });
+    expect(screen.queryByText(NOT_AMONG)).toBeNull();
+  });
+
+  it("says nothing when another filter is chosen while the read is out", async () => {
+    const user = userEvent.setup();
+    const rest = { current: three() };
+    const picks = serveHeld(three(), rest);
+    render(<SessionRecords sessionId="s1" />);
+    await pickHigh(user, picks);
+
+    await amendWhileOut(user, "#05-2");
+    rest.current = [mine("#05-1"), mine("#05-3")];
+    await user.selectOptions(screen.getByLabelText("Filter by interest level"), "low");
+    await screen.findByText("#05-3");
+
+    await land(picks[1], page([mine("#05-1")]));
+    expect(screen.queryByText(NOT_AMONG)).toBeNull();
+    expect(screen.getByText("#05-3")).toBeInTheDocument();
+  });
+
+  it("draws the sentence, focuses it and brings it into view after a tap, which focused nothing", async () => {
+    const user = userEvent.setup();
+    const picks = serveHeld(three());
+    render(<SessionRecords sessionId="s1" />);
+    await pickHigh(user, picks);
+    // An iPhone tap focuses nothing: the pick's select does not keep it.
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    await amendWhileOut(user, "#05-2", false);
+    expect(document.body).toHaveFocus();
+
+    const scrolled: Element[] = [];
+    vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (this: Element) {
+      scrolled.push(this);
+    });
+    await land(picks[1], page([mine("#05-1"), mine("#05-3")]));
+
+    const line = await screen.findByText(NOT_AMONG);
+    // D-350-1: the amend sheet took focus from the page and owes it back to the sentence, tap or key.
+    expect(line).toHaveFocus();
+    expect(scrolled).toContain(line);
+    vi.restoreAllMocks();
   });
 });

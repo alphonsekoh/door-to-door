@@ -1,5 +1,5 @@
 import { eq, sql } from "drizzle-orm";
-import { getDatabase, type Database } from "@/db/client";
+import { getDatabase, type DbOrTx } from "@/db/client";
 import { users, type Role } from "@/db/schema";
 import { MAX_PASSWORD_LENGTH, hashPassword, verifyPassword } from "@/server/password";
 import { UNATTRIBUTED, clientAddress } from "@/server/auth/client-address";
@@ -61,7 +61,7 @@ export function normaliseEmail(email: string): string {
 }
 
 export type AuthorizeDeps = {
-  db: Database;
+  db: DbOrTx;
   limiter?: RateLimiter;
   clientLimiter?: RateLimiter;
   globalLimiter?: RateLimiter;
@@ -112,7 +112,7 @@ const GLOBAL_KEY = "global";
 type Charge = { budget: SignInBudget; limiter: RateLimiter; key: string };
 
 export async function findUserForSignIn(
-  db: Database,
+  db: DbOrTx,
   email: string,
 ): Promise<(AuthorizedUser & { passwordHash: string | null }) | undefined> {
   const rows = await db

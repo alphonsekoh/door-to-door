@@ -169,13 +169,13 @@ export function InstallPrompt() {
       data-floating={floating ? "" : undefined}
       className={
         floating
-          ? "fixed inset-x-0 above-nav z-30 border-t border-border bg-surface px-4 py-3"
+          ? "fixed right-0 above-nav left-(--rail-offset) z-30 border-t border-border bg-surface px-4 pt-3 dock-pb"
           : "mt-6 rounded-xl border border-border bg-surface px-4 py-3"
       }
     >
       {/* At large text the buttons drop under the words rather than squeeze
           them to a column a word or two wide. */}
-      <div className="mx-auto flex max-w-screen-sm flex-wrap items-center gap-x-3 gap-y-2">
+      <div className="mx-auto flex max-w-column flex-wrap items-center gap-x-3 gap-y-2">
         <div className="min-w-0 flex-[1_1_12ch]">
           <p className="text-body font-semibold">{copy.title}</p>
           <p className="text-caption text-foreground-muted">{copy.steps}</p>

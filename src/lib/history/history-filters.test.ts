@@ -92,6 +92,14 @@ describe("parseHistoryFilters", () => {
     expect(parsed.religion).toBe("");
   });
 
+  it("accepts every level the contract does know, Declined included", () => {
+    for (const level of ["low", "medium", "high", "no_response", "declined"]) {
+      expect(parseHistoryFilters(new URLSearchParams(`interestLevel=${level}`)).interestLevel).toBe(
+        level,
+      );
+    }
+  });
+
   it("keeps a team only inside its outing, and only a well-formed id", () => {
     const team = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
     expect(parseHistoryFilters(new URLSearchParams(`sessionId=s1&teamId=${team}`)).teamId).toBe(

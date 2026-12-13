@@ -13,6 +13,7 @@ import { recordReason } from "@/lib/sync/sync-ui";
 import { sendBatch } from "@/lib/sync/transport";
 import type { QueuedVisit, Send } from "@/lib/sync/types";
 import { uuidv7 } from "@/lib/uuid";
+import { isOutcomeOnly } from "@/lib/visits/outcome-only";
 import { type SyncItem, syncVisits } from "@/server/visits/sync";
 
 /*
@@ -181,12 +182,7 @@ describe("the queue against the real server", () => {
   it("files what it can from a mixed batch and holds the rest with a reason", async () => {
     const owner = await newMember();
     const bens = stored(BEN, 900);
-    await syncVisits(
-      db,
-      [bens.item],
-      { id: BEN, role: "member" },
-      { now: new Date(), toleranceMs: 300_000 },
-    );
+    await syncVisits(db, [bens.item], { id: BEN }, { now: new Date(), toleranceMs: 300_000 });
 
     const valid = stored(owner, 1);
     const loose = stored(owner, 2);
@@ -281,7 +277,7 @@ describe("convergence on the newest updatedAt", () => {
 
   it("ends on the newest version whatever order, repeats and batches the server sees", async () => {
     const owner = await newMember();
-    const levels = ["no_response", "low", "medium", "high"] as const;
+    const levels = ["no_response", "low", "medium", "high", "declined"] as const;
 
     const visits = fc.array(
       fc.record({
@@ -334,16 +330,17 @@ describe("convergence on the newest updatedAt", () => {
         for (let at = 0, c = 0; at < arriving.length; c += 1) {
           const batch = arriving.slice(at, at + (cuts[c % cuts.length] ?? 1));
           at += batch.length;
-          const outcomes = await syncVisits(
-            db,
-            batch.map(toItem),
-            { id: owner, role: "member" },
-            clock,
-          );
+          const outcomes = await syncVisits(db, batch.map(toItem), { id: owner }, clock);
           outcomes.forEach((outcome, i) => {
             expect(outcome.status).not.toBe("rejected");
             const version = batch[i];
-            if (outcome.status === "applied" && version?.named) applied.add(version.id);
+            // A no answer or declined version learns no name (D-289-2).
+            if (
+              outcome.status === "applied" &&
+              version?.named &&
+              !isOutcomeOnly(version.interestLevel)
+            )
+              applied.add(version.id);
           });
         }
 

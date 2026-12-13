@@ -8,6 +8,7 @@ import SessionHistoryPage from "@/app/history/[sessionId]/page";
 import AdminSessionPage from "@/app/admin/sessions/[id]/page";
 import AdminAttentionPage from "@/app/admin/attention/page";
 import AdminFollowUpsPage from "@/app/admin/follow-ups/page";
+import AdminPrivacyPage from "@/app/admin/privacy/page";
 import AdminHistoryPage from "@/app/admin/history/page";
 import AdminRecordsPage from "@/app/admin/records/page";
 import AdminTeamPage from "@/app/admin/team/page";
@@ -73,6 +74,14 @@ describe("account screen", () => {
     render(<AccountPage />);
     expect(screen.getByRole("heading", { level: 1, name: "Account" })).toBeInTheDocument();
     expect(await screen.findByLabelText("Your name")).toHaveValue("Alice");
+  });
+
+  it("links the privacy policy from the page itself, so it shows before the account loads (#273)", () => {
+    render(<AccountPage />);
+    expect(screen.getByRole("link", { name: "Privacy policy" })).toHaveAttribute(
+      "href",
+      "/privacy",
+    );
   });
 });
 
@@ -210,6 +219,17 @@ describe("admin screens", () => {
     expect(await screen.findByRole("alert")).toBeInTheDocument();
   });
 
+  it("guards the erasure requests before rendering them (#279)", async () => {
+    render(await AdminPrivacyPage());
+    expect(requireAdminPage).toHaveBeenCalled();
+    expect(screen.getByRole("heading", { level: 1, name: "Erasure requests" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Back to Sessions" })).toHaveAttribute(
+      "href",
+      "/admin/sessions",
+    );
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+  });
+
   it("guards the team screen before rendering it", async () => {
     render(await AdminTeamPage());
     expect(requireAdminPage).toHaveBeenCalled();
@@ -260,8 +280,10 @@ describe("waiting page", () => {
     ).toBeInTheDocument();
     expect(screen.getByLabelText("Your name")).toHaveValue("Pat");
     expect(screen.getByRole("button", { name: "Check again" })).toBeInTheDocument();
-    // There is nowhere else to go.
-    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+    // There is nowhere else to go but the policy (#273).
+    expect(screen.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
+      "/privacy",
+    ]);
   });
 
   it("says a rejected account wasn't approved", async () => {

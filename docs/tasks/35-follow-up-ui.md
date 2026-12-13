@@ -35,7 +35,8 @@ recording form before knocking; overdue widget for admins.
   the fold at the door. _Refined by D-117-25:_ the pinned notes are two sections, "On
   the follow-up list" and "Waiting for review". _Refined by D-160-8 (#160):_ while older
   visits remain unread, a resolved note older than the oldest visit shown waits with
-  them.
+  them. _Superseded in part by D-275-4 (owner, 2026-11-23):_ in thread mode the timeline
+  runs newest first; outstanding notes stay pinned above it.
 - **D-35-7 · At the door (recording form) a resolved note is one line with no controls;
   reopen and edit live on the unit screen.** _Why:_ resolved notes accumulate without
   limit. _Extended by D-117-74:_ in a follow-up session an owed note the save will mark
@@ -52,7 +53,7 @@ recording form before knocking; overdue widget for admins.
 - **D-35-10 · A note can be added from the unit header, a visit row (anchored), or right
   after an online save on the recording form (anchored to the saved visit).** _Why:_ the
   server can only anchor to a visit it has stored (D-22-3). _Refined by D-117-26:_ the
-  action is worded by role, and only what the household allows is offered.
+  action is worded by role, and only what the household allows is offered. _Refined by D-289-13, D-289-30:_ a member is offered no Suggest after a Declined save or under a Declined visit.
 - **D-35-11 · The admin overdue card sits on `/admin/sessions` and reuses
   `GET /follow-ups?outstanding=true&dueBefore=…&limit=5`; no new endpoint.** Hidden at
   zero; a failed load never blocks the outings list. _Why:_ no dashboard exists; that is

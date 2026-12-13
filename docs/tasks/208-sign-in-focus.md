@@ -26,8 +26,8 @@ the page. The form now gives it back after a refusal. Built in 70d0622 and 13600
   on `<body>` when the refusal is drawn.** The press notes `document.activeElement`, if
   it is a button, before anything is disabled. Go from the password field keeps focus
   there. An iPhone tap focuses no button, so focus stays on the page as before. _Why:_
-  give back only what the browser took. _Extended by D-214-2 and D-214-3 (owner,
-  2026-11-19):_ the app-wide rule for a busy-disabled button, through `useRefusalFocus`.
+  give back only what the browser took. _(Refined by D-350-1: a sheet opened from a row took focus itself, so it owes it back to the sentence.)_ _Extended by D-214-2 and D-214-3 (owner,
+  2026-11-19):_ the app-wide rule for a busy-disabled button, through `useRefusalFocus` (renamed by D-233-3).
 - **D-208-4 · The refocus uses `focus({ preventScroll: true })`, in the refusal's layout
   effect, before its `scrollIntoView`.** _Why:_ a plain `focus()` scrolls to the button,
   and the page must move only as far as the message needs (D-151-7, D-151-10).
@@ -46,7 +46,8 @@ the page. The form now gives it back after a refusal. Built in 70d0622 and 13600
 - **D-208-7 · Focus the member moves while the attempt is out stays where they put it
   (13600f6).** "stays where the member put it while the attempt was out" pins it. It is
   the only test that fails when the `activeElement === body` check is dropped. _Why:_ a
-  member who goes back to fix a typo keeps the keyboard. Without this test, the check
+  member who goes back to fix a typo keeps the keyboard. _Refined by D-300-18:_ after a tap, a fallback that is drawn is scrolled into
+  view unless the member has scrolled since the press. Without this test, the check
   could be dropped and all 49 tests still passed (reviewer r0).
 - ~~**D-208-8 · Scope cut: no E2E pins the refocus.** The browser check was a manual
   Playwright probe on a production build (R-200). _Why:_ `e2e/` was outside this issue's

@@ -7,6 +7,7 @@ import type { ActiveSession, FollowUp, HouseholdHistory, Visit } from "@/generat
 import { ApiRequestError } from "@/lib/api-client";
 import type * as ApiClientModule from "@/lib/api-client";
 import { focusDropped, pressByKey } from "../../../test/focus-dropped";
+import { at } from "../../../test/at";
 import { landWhileTyping } from "../../../test/land-while-typing";
 
 const { apiFetch } = vi.hoisted(() => ({ apiFetch: vi.fn() }));
@@ -299,7 +300,6 @@ describe("waiting for review", () => {
       method: "PATCH",
       body: JSON.stringify({ status: "listed" }),
     });
-    expect(await screen.findByRole("status")).toHaveTextContent("Added to the follow-up list.");
   });
 });
 
@@ -312,6 +312,11 @@ describe("previous visits", () => {
   it("labels a silent door as No response, not no_response", () => {
     render(<Panel over={{ visits: [visit({ interestLevel: "no_response", description: "" })] }} />);
     expect(screen.getByText("No response")).toBeInTheDocument();
+  });
+
+  it("labels a declined visit as Declined", () => {
+    render(<Panel over={{ visits: [visit({ interestLevel: "declined", description: "" })] }} />);
+    expect(screen.getByText("Declined")).toBeInTheDocument();
   });
 
   it("names who recorded it", () => {
@@ -691,6 +696,35 @@ describe("acting on a note", () => {
     expect(screen.queryByRole("button", { name: "Suggest a return visit" })).toBeNull();
   });
 
+  it("offers a member no suggestion under a Declined visit, but one under No response", () => {
+    const { unmount } = render(
+      <Panel
+        anchorVisits
+        over={{ visits: [visit({ interestLevel: "declined", description: "" })] }}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Suggest a return visit" })).toBeNull();
+    unmount();
+    render(
+      <Panel
+        anchorVisits
+        over={{ visits: [visit({ interestLevel: "no_response", description: "" })] }}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Suggest a return visit" })).toBeInTheDocument();
+  });
+
+  it("keeps an admin's Add to follow-up list under a Declined visit", () => {
+    asViewer("admin", true);
+    render(
+      <Panel
+        anchorVisits
+        over={{ visits: [visit({ interestLevel: "declined", description: "" })] }}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Add to follow-up list" })).toBeInTheDocument();
+  });
+
   it("does not offer anchoring unless asked", () => {
     render(<Panel />);
     expect(
@@ -969,6 +1003,31 @@ describe("older visits (#160)", () => {
     expect(focusAtScroll).toEqual([button]);
   });
 
+  /* The same drop after a success that leaves more to show (#233). It is
+     given back in the transition that enables the control, or it would meet
+     it still disabled (D-221-6). */
+  it("gives focus back to the control after a page that leaves more to show", async () => {
+    const answer = later();
+    const user = userEvent.setup();
+    render(<HouseholdHistoryPanel history={firstPage()} active={null} onChanged={noop} atDoor />);
+    placeControl();
+    const button = showEarlier();
+    await pressByKey(user, button);
+    expect(button).toBeDisabled();
+    await focusDropped();
+
+    answer.resolve(
+      history({
+        visits: run(10, 1),
+        pagination: { limit: 20, offset: 20, total: 50, hasMore: true },
+      }),
+    );
+    await waitFor(() => {
+      expect(button).toBeEnabled();
+    });
+    expect(button).toHaveFocus();
+  });
+
   it("leaves the page where it is when a failure lands after the member scrolled away, and moves it once they are back", async () => {
     const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
     const answer = later();
@@ -1095,5 +1154,493 @@ describe("older visits (#160)", () => {
       expect(shown()).toHaveLength(30);
     });
     expect(field).toHaveValue("#05-1234");
+  });
+});
+
+describe("when the unit's people ask for something (#279)", () => {
+  it("marks a contact that was withdrawn, beside the contact", () => {
+    render(
+      <Panel
+        over={{
+          household: {
+            ...history().household,
+            contactWithdrawnAt: "2026-03-15T10:00:00.000Z",
+          },
+        }}
+      />,
+    );
+    expect(screen.getByText("No calls or messages")).toBeVisible();
+  });
+
+  it("offers a member to pass on a request, and an admin on the page to erase", () => {
+    const { unmount } = render(<Panel />);
+    expect(
+      screen.getByRole("button", { name: "They asked us to delete their data" }),
+    ).toBeVisible();
+    unmount();
+
+    asViewer("admin", true);
+    render(<Panel />);
+    expect(screen.getByRole("button", { name: "Erase this unit's data…" })).toBeVisible();
+  });
+
+  it("reads the unit again once something was passed on", async () => {
+    const user = userEvent.setup();
+    const onChanged = vi.fn();
+    render(<Panel onChanged={onChanged} />);
+    await user.click(
+      screen.getByRole("button", { name: "Withdrew agreement to calls or messages" }),
+    );
+    await waitFor(() => {
+      expect(onChanged).toHaveBeenCalledOnce();
+    });
+  });
+
+  it("offers nothing for a unit erased and not visited since", () => {
+    render(
+      <Panel
+        over={{
+          household: { ...history().household, name: null, contact: null, religion: null },
+          visits: [],
+          answered: false,
+        }}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: /delete their data/ })).toBeNull();
+    expect(screen.getByText("Nobody has answered here yet")).toBeVisible();
+  });
+});
+
+/* A note that leaves its section after a change made from it is replaced
+   there by a sentence that takes focus (#300). */
+describe("a note that leaves its section (#300)", () => {
+  const FIRST = note({ id: "f1", note: "First promise." });
+  const SECOND = note({ id: "f2", note: "Second promise." });
+  const THIRD = note({ id: "f3", note: "Third promise." });
+  const DONE = "2026-04-01T00:00:00.000Z";
+
+  /* The parent re-reads the unit once the change is answered, as the pages
+     do: `after` replaces the unit's follow-ups. The change is held. */
+  function Parent({
+    before,
+    after,
+    atDoor = false,
+    anchorVisits = false,
+    release,
+  }: {
+    before: FollowUp[];
+    after: FollowUp[];
+    atDoor?: boolean;
+    anchorVisits?: boolean;
+    release: { go: () => void };
+  }) {
+    const [followUps, setFollowUps] = useState(before);
+    apiFetch.mockImplementation((path: string) =>
+      path.startsWith("/sessions?")
+        ? Promise.resolve({ data: [] })
+        : new Promise((resolve) => {
+            release.go = () => {
+              resolve({});
+            };
+          }),
+    );
+    return (
+      <HouseholdHistoryPanel
+        history={history({ followUps })}
+        active={FOLLOW_UP}
+        atDoor={atDoor}
+        anchorVisits={anchorVisits}
+        onChanged={() => {
+          setFollowUps(after);
+        }}
+      />
+    );
+  }
+
+  const gate = () => ({ go: noop });
+  const section = (name: string) => within(screen.getByRole("list", { name }));
+  const sentences = (name: string) =>
+    section(name)
+      .getAllByRole("listitem")
+      .map((item) => item.textContent);
+
+  it("Mark done by key ends on Marked done. in the owed list, where the note was", async () => {
+    const release = gate();
+    const user = userEvent.setup();
+    render(<Parent before={[FIRST, SECOND, THIRD]} after={[FIRST, THIRD]} release={release} />);
+    const marks = within(screen.getByRole("list", { name: "On the follow-up list" })).getAllByRole(
+      "button",
+      { name: "Mark done" },
+    );
+    await pressByKey(user, at(marks, 1));
+    await focusDropped();
+
+    act(() => {
+      release.go();
+    });
+    const line = await screen.findByText("Marked done.");
+    expect(line).toHaveFocus();
+    const [before, , after] = section("On the follow-up list").getAllByRole("listitem");
+    expect(before).toHaveTextContent("First promise.");
+    expect(line.closest("li")).toBe(section("On the follow-up list").getAllByRole("listitem")[1]);
+    expect(after).toHaveTextContent("Third promise.");
+    expect(sentences("On the follow-up list")).toHaveLength(3);
+
+    await user.keyboard("{Enter}");
+    expect(apiFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not say there are no earlier visits for a unit that never had a second page, after a re-read", async () => {
+    const release = gate();
+    const user = userEvent.setup();
+    render(<Parent before={[FIRST, SECOND]} after={[SECOND]} release={release} />);
+    await pressByKey(user, at(screen.getAllByRole("button", { name: "Mark done" }), 0));
+    await focusDropped();
+    act(() => {
+      release.go();
+    });
+    await screen.findByText("Marked done.");
+    expect(screen.queryByText("No earlier visits.")).not.toBeInTheDocument();
+  });
+
+  it("keeps the section for the sentence when its only note is marked done", async () => {
+    const release = gate();
+    const user = userEvent.setup();
+    render(<Parent before={[FIRST]} after={[]} release={release} />);
+    await pressByKey(user, screen.getByRole("button", { name: "Mark done" }));
+    await focusDropped();
+    act(() => {
+      release.go();
+    });
+    const line = await screen.findByText("Marked done.");
+    expect(line).toHaveFocus();
+    expect(section("On the follow-up list").getAllByRole("listitem")).toHaveLength(1);
+  });
+
+  it("Reopen puts its sentence in the timeline, where the done note was", async () => {
+    asViewer("admin", true);
+    const release = gate();
+    const user = userEvent.setup();
+    const done = note({ id: "f1", note: "Done promise.", doneAt: DONE, doneBy: null });
+    render(<Parent before={[done]} after={[note({ id: "f1" })]} release={release} />);
+    await pressByKey(user, screen.getByRole("button", { name: "Reopen" }));
+    await focusDropped();
+    act(() => {
+      release.go();
+    });
+    const line = await screen.findByText("Reopened.");
+    expect(line).toHaveFocus();
+    expect(line.closest("ol")).toBe(screen.getByRole("list", { name: "Timeline" }));
+    expect(apiFetch).toHaveBeenCalledWith("/follow-ups/f1", {
+      method: "PATCH",
+      body: JSON.stringify({ done: false }),
+    });
+  });
+
+  it("Reopen puts its sentence between the visits that stay when a note above it left in the same read (#328)", async () => {
+    asViewer("admin", true);
+    const visits = [1, 2, 3].map((n) =>
+      visit({
+        id: `v${String(n)}`,
+        description: `Visit ${String(n)}.`,
+        createdAt: `2026-03-0${String(n * 2 - 1)}T10:00:00.000Z`,
+      }),
+    );
+    const done = (n: number) =>
+      note({
+        id: `f${String(n)}`,
+        note: `Done ${String(n)}.`,
+        doneAt: DONE,
+        createdAt: `2026-03-0${String(n * 2)}T10:00:00.000Z`,
+      });
+    const reopened = [1, 2].map((n) => ({ ...done(n), doneAt: null }));
+    let answered = 0;
+    let go = noop;
+    apiFetch.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          go = () => {
+            resolve({});
+          };
+        }),
+    );
+    function Reads() {
+      const [followUps, setFollowUps] = useState([done(1), done(2)]);
+      return (
+        <HouseholdHistoryPanel
+          history={history({ visits, followUps })}
+          active={FOLLOW_UP}
+          onChanged={() => {
+            // The first re-read fails, so its note stays; the second takes both out.
+            answered += 1;
+            if (answered === 2) setFollowUps(reopened);
+          }}
+        />
+      );
+    }
+    const user = userEvent.setup();
+    render(<Reads />);
+    const timeline = () =>
+      within(screen.getByRole("list", { name: "Timeline" }))
+        .getAllByRole("listitem")
+        .map((item) => item.textContent);
+    expect(timeline()).toHaveLength(5);
+    await pressByKey(user, at(screen.getAllByRole("button", { name: "Reopen" }), 0));
+    await focusDropped();
+    act(() => {
+      go();
+    });
+    await waitFor(() => {
+      expect(answered).toBe(1);
+    });
+    await pressByKey(user, at(screen.getAllByRole("button", { name: "Reopen" }), 1));
+    await focusDropped();
+    act(() => {
+      go();
+    });
+
+    const line = await screen.findByText("Reopened.");
+    expect(line).toHaveFocus();
+    const items = within(screen.getByRole("list", { name: "Timeline" })).getAllByRole("listitem");
+    expect(items).toHaveLength(4);
+    expect(items[1]).toHaveTextContent("Visit 2.");
+    expect(items[2]).toContainElement(line);
+    expect(items[3]).toHaveTextContent("Visit 3.");
+  });
+
+  it("Withdraw, a member's own suggestion, ends on Withdrawn. in the waiting list", async () => {
+    const release = gate();
+    const user = userEvent.setup();
+    const mine = suggestion({ author: { id: "u1", name: "Alice", image: null } });
+    render(<Parent before={[mine]} after={[]} release={release} />);
+    await pressByKey(user, screen.getByRole("button", { name: "Withdraw" }));
+    await user.type(await screen.findByLabelText("Why withdraw it?"), "Wrong unit");
+    await user.click(screen.getByRole("button", { name: "Withdraw suggestion" }));
+    act(() => {
+      release.go();
+    });
+    const line = await screen.findByText("Withdrawn.");
+    await waitFor(() => {
+      expect(line).toHaveFocus();
+    });
+    expect(line.closest("ul")).toBe(screen.getByRole("list", { name: "Waiting for review" }));
+  });
+
+  it("Withdraw by a tap, which focused nothing, takes focus on Withdrawn. too (D-350-1)", async () => {
+    const release = gate();
+    const user = userEvent.setup();
+    const mine = suggestion({ author: { id: "u1", name: "Alice", image: null } });
+    render(<Parent before={[mine]} after={[]} release={release} />);
+    fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+    await user.type(await screen.findByLabelText("Why withdraw it?"), "Wrong unit");
+    await user.click(screen.getByRole("button", { name: "Withdraw suggestion" }));
+    act(() => {
+      release.go();
+    });
+    const line = await screen.findByText("Withdrawn.");
+    await waitFor(() => {
+      expect(line).toHaveFocus();
+    });
+    expect(line.closest("ul")).toBe(screen.getByRole("list", { name: "Waiting for review" }));
+  });
+
+  it("Add to list on a waiting suggestion says what the sheet said there, and no notice above", async () => {
+    asViewer("admin", true);
+    const release = gate();
+    const user = userEvent.setup();
+    render(<Parent before={[suggestion()]} after={[note({ id: "s1" })]} release={release} />);
+    await pressByKey(user, screen.getByRole("button", { name: "Add to list" }));
+    const add = within(await screen.findByRole("dialog")).getByRole("button", {
+      name: "Add to list",
+    });
+    await waitFor(() => {
+      expect(add).toBeEnabled();
+    });
+    await user.click(add);
+    act(() => {
+      release.go();
+    });
+    const line = await screen.findByText("Added to the follow-up list.");
+    await waitFor(() => {
+      expect(line).toHaveFocus();
+    });
+    expect(line.closest("ul")).toBe(screen.getByRole("list", { name: "Waiting for review" }));
+    expect(screen.getAllByText("Added to the follow-up list.")).toHaveLength(1);
+  });
+
+  it("clears the docked Save at the door", async () => {
+    const release = gate();
+    const user = userEvent.setup();
+    const mine = suggestion({ author: { id: "u1", name: "Alice", image: null } });
+    render(<Parent before={[mine]} after={[]} atDoor release={release} />);
+    await pressByKey(user, screen.getByRole("button", { name: "Withdraw" }));
+    await user.type(await screen.findByLabelText("Why withdraw it?"), "Wrong unit");
+    await user.click(screen.getByRole("button", { name: "Withdraw suggestion" }));
+    act(() => {
+      release.go();
+    });
+    expect(await screen.findByText("Withdrawn.")).toHaveClass("scroll-clear-chrome");
+  });
+
+  it("goes at the next change", async () => {
+    const release = gate();
+    const user = userEvent.setup();
+    render(<Parent before={[FIRST, SECOND]} after={[SECOND]} release={release} />);
+    await pressByKey(user, at(screen.getAllByRole("button", { name: "Mark done" }), 0));
+    act(() => {
+      release.go();
+    });
+    await screen.findByText("Marked done.");
+    fireEvent.click(screen.getByRole("button", { name: "Mark done" }));
+    expect(screen.queryByText("Marked done.")).not.toBeInTheDocument();
+  });
+
+  describe("an addition made from a visit's row", () => {
+    it.each([
+      [
+        "a member's suggestion",
+        "u1",
+        "Suggest a return visit",
+        "Send suggestion",
+        "Suggestion sent. An admin will review it.",
+      ],
+      [
+        "an admin's addition",
+        "admin",
+        "Add to follow-up list",
+        "Add to list",
+        "Added to the follow-up list.",
+      ],
+    ])(
+      "%s ends on its notice when the anchor has gone, opened by a tap",
+      async (_who, viewer, anchor, send, words) => {
+        asViewer(viewer, viewer === "admin");
+        const release = gate();
+        render(
+          <Parent
+            before={[]}
+            after={[note({ id: "n9", status: viewer === "admin" ? "listed" : "suggested" })]}
+            anchorVisits
+            release={release}
+          />,
+        );
+        // A tap focuses nothing, so only the sheet's return can take it.
+        fireEvent.click(screen.getByRole("button", { name: anchor }));
+        const sheet = screen.getByRole("dialog");
+        fireEvent.change(within(sheet).getByRole("textbox"), { target: { value: "Call back" } });
+        const submit = within(sheet).getByRole("button", { name: send });
+        await waitFor(() => {
+          expect(submit).toBeEnabled();
+        });
+        fireEvent.click(submit);
+        act(() => {
+          release.go();
+        });
+        const line = await screen.findByText(words);
+        await waitFor(() => {
+          expect(line).toHaveFocus();
+        });
+        expect(line).toHaveAttribute("role", "status");
+        expect(screen.queryByRole("button", { name: anchor })).not.toBeInTheDocument();
+      },
+    );
+
+    it("Cancel returns to the anchor, with an earlier notice cleared as it opens", async () => {
+      asViewer("u1");
+      const release = gate();
+      const user = userEvent.setup();
+      render(<Parent before={[]} after={[]} anchorVisits release={release} />);
+      const anchor = screen.getByRole("button", { name: "Suggest a return visit" });
+      await pressByKey(user, anchor);
+      await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
+      await waitFor(() => {
+        expect(anchor).toHaveFocus();
+      });
+    });
+  });
+
+  describe("Show earlier visits on its last page", () => {
+    const day = (n: number) => new Date(2026, 0, n, 12).toISOString();
+    const dated = (n: number) =>
+      visit({ id: `v${String(n).padStart(2, "0")}`, createdAt: day(n), updatedAt: day(n) });
+    const first = history({
+      visits: Array.from({ length: 20 }, (_, index) => dated(30 - index)),
+      pagination: { limit: 20, offset: 0, total: 30, hasMore: true },
+    });
+
+    it("is replaced by an end line, which takes focus and does not scroll", async () => {
+      let answer: (value: unknown) => void = noop;
+      apiFetch.mockReturnValueOnce(
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+      );
+      const scrolled = vi
+        .spyOn(Element.prototype, "scrollIntoView")
+        .mockImplementation(() => undefined);
+      onTestFinished(() => {
+        scrolled.mockRestore();
+      });
+      const user = userEvent.setup();
+      render(<HouseholdHistoryPanel history={first} active={null} onChanged={noop} />);
+      await pressByKey(user, screen.getByRole("button", { name: "Show earlier visits" }));
+      await focusDropped();
+
+      answer(
+        history({
+          visits: Array.from({ length: 10 }, (_, index) => dated(10 - index)),
+          pagination: { limit: 20, offset: 20, total: 30, hasMore: false },
+        }),
+      );
+      const end = await screen.findByText("No earlier visits.");
+      await waitFor(() => {
+        expect(end).toHaveFocus();
+      });
+      expect(screen.queryByRole("button", { name: "Show earlier visits" })).not.toBeInTheDocument();
+      expect(scrolled).not.toHaveBeenCalled();
+    });
+
+    it("clears an earlier sentence as Show earlier visits is pressed", async () => {
+      let go: () => void = noop;
+      apiFetch.mockImplementation((path: string) =>
+        path.startsWith("/sessions?")
+          ? Promise.resolve({ data: [] })
+          : path.includes("offset=20")
+            ? new Promise(() => undefined)
+            : new Promise((resolve) => {
+                go = () => {
+                  resolve({});
+                };
+              }),
+      );
+      function Pages() {
+        const [followUps, setFollowUps] = useState([note({ id: "f1", note: "Promise." })]);
+        return (
+          <HouseholdHistoryPanel
+            history={{ ...first, followUps }}
+            active={FOLLOW_UP}
+            onChanged={() => {
+              setFollowUps([]);
+            }}
+          />
+        );
+      }
+      const user = userEvent.setup();
+      render(<Pages />);
+      await pressByKey(user, screen.getByRole("button", { name: "Mark done" }));
+      await focusDropped();
+      act(() => {
+        go();
+      });
+      await screen.findByText("Marked done.");
+
+      await user.click(screen.getByRole("button", { name: "Show earlier visits" }));
+      expect(screen.queryByText("Marked done.")).not.toBeInTheDocument();
+    });
+
+    it("says nothing for a unit that never had more", () => {
+      render(<Panel />);
+      expect(screen.queryByText("No earlier visits.")).not.toBeInTheDocument();
+    });
   });
 });

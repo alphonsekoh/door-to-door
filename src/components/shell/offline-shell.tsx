@@ -6,6 +6,7 @@ import { DockHost } from "@/components/ui/docked-actions";
 import { PageHeader } from "@/components/ui/page-header";
 import { ReloadWhenOnline } from "@/components/pwa/reload-when-online";
 import { useSyncQueue } from "@/components/sync/sync-provider";
+import { useThreadCache } from "@/components/sync/thread-cache";
 import { goTo } from "@/lib/session/navigate";
 import { ShellRevisits } from "@/components/shell/shell-revisits";
 import {
@@ -62,8 +63,8 @@ function returnTarget(): string {
 }
 
 /*
- * That address's block, opened as the member continues, with the unit a
- * household on the follow-up list filled in: they were on their way there.
+ * That address's block, opened as the member continues, with the unit the
+ * address named filled in: they were on their way there.
  * Null when it names no block the shell can open.
  */
 function openingFor(copy: UsableCopy): Open | null {
@@ -86,7 +87,9 @@ function useReachable(probe: () => Promise<SignedIn>, syncedVersion: number): bo
   /* Sends up to this version were before the signal was last lost. */
   const [lostAtVersion, setLostAtVersion] = useState(0);
   const version = useRef(syncedVersion);
-  useEffect(() => {
+  /* In a passive effect, an `offline` event between the commit and the effect
+     would read the version before the send that showed Continue. */
+  useLayoutEffect(() => {
     version.current = syncedVersion;
   }, [syncedVersion]);
 
@@ -161,8 +164,9 @@ export function OfflineShell({
    * A follow-up session's list, from the copy as the member continues, then
    * as read again once the server can answer, as the block screen does: when
    * signal comes back, a record gets through, the server holds one as off
-   * the list (so a unit an admin removed stops being offered), or the member
-   * comes back to the app. A failed read keeps the list shown.
+   * the list (a record held so predates #272, D-272-6), or the member comes
+   * back to the app. It keeps Households to revisit current. A failed read
+   * keeps the list shown.
    */
   const [revisits, setRevisits] = useState<RevisitEntry[] | null>(null);
   const [dirty, setDirty] = useState(false);
@@ -176,9 +180,11 @@ export function OfflineShell({
     shellState.enter();
     const root = document.documentElement.style;
     root.setProperty("--nav-height", "0px");
+    root.setProperty("--nav-inset", "0px");
     return () => {
       shellState.leave();
       root.removeProperty("--nav-height");
+      root.removeProperty("--nav-inset");
     };
   }, []);
 
@@ -203,8 +209,29 @@ export function OfflineShell({
 
   const picked = phase.kind === "recording" ? open?.block : undefined;
 
+  /* Opening a block is in-page state, so nothing else scrolls back up as a
+     route change does online: a block opened from far down the home would
+     land on its Save button with nothing naming it. Nothing here sets
+     smooth scrolling, so this is instant, as a route change is. */
+  const pickedId = picked?.block.id ?? null;
+  useLayoutEffect(() => {
+    window.scrollTo(0, 0);
+  }, [pickedId]);
+  /* Nor is the new screen announced, as a route change's title is online:
+     the title stays "Offline". Focus on the heading reads it out, on the way
+     in and on the way back, but not as the shell first opens. A passive
+     effect, not a layout one: leaving through "Leave" closes
+     the dialog in this same commit, and the dialog holds the page inert
+     until its own passive clean-up, which runs before this effect does. */
+  const heading = useRef<HTMLHeadingElement>(null);
+  const shownId = useRef<string | null>(null);
+  useEffect(() => {
+    if (shownId.current !== pickedId) heading.current?.focus({ preventScroll: true });
+    shownId.current = pickedId;
+  }, [pickedId]);
+
   return (
-    <DockHost className="space-y-5">
+    <DockHost className="space-y-compact">
       {/*
         Once a block is open it is the title, inline with the way back to the
         blocks, as the online recording screen is: with the page's own title
@@ -212,7 +239,7 @@ export function OfflineShell({
         at large text.
       */}
       {picked === undefined ? (
-        <PageHeader title="Offline" />
+        <PageHeader title="Offline" titleRef={heading} />
       ) : (
         <PageHeader
           title={`Blk ${picked.block.name}`}
@@ -225,6 +252,7 @@ export function OfflineShell({
               });
             },
           }}
+          titleRef={heading}
           inline
         />
       )}
@@ -380,10 +408,20 @@ function Recording({
     const list = await readList(outingId);
     if (list !== null && mine === generation.current) {
       onRevisits(list);
-      updateLocalCopy((current) => replaceRevisits(current, outingId, list)).catch(() => undefined);
+      updateLocalCopy((current) => replaceRevisits(current, outingId, list, Date.now())).catch(
+        () => undefined,
+      );
     }
     return list;
   }, [readList, outingId, onRevisits]);
+
+  /* The threads the copy holds, read again once the server answers. */
+  const { threads, noteRead } = useThreadCache({
+    outingId,
+    revisits,
+    preload: reachable && followUp,
+    copy,
+  });
 
   /* A record held or sent proves the server answered, sooner than the
      reconnect row may say so. */
@@ -410,8 +448,7 @@ function Recording({
   }, [followUp, recheck]);
 
   /* A block open is the form alone, under its own title (above); the sync
-     bar counts what is waiting meanwhile. With no follow-up list saved or
-     read, the form says it could not check. */
+     bar counts what is waiting meanwhile. */
   if (open !== null) {
     const { block, unit } = open;
     return (
@@ -427,11 +464,15 @@ function Recording({
         onDirtyChange={onDirtyChange}
         followUp={followUp ? { revisits, recheck } : null}
         initialUnit={unit}
+        {...(followUp ? { threads, onThreadRead: noteRead } : {})}
         unitsNote={
-          block.savedAt === null
-            ? "This block was not opened with signal, so only its households on the list are saved on this phone."
-            : null
+          block.savedAt !== null
+            ? null
+            : block.households.length === 0
+              ? "Its earlier units are not on this phone. Open it with signal to save them."
+              : "This block was not opened with signal, so only its households on the list are saved on this phone."
         }
+        {...(block.savedAt === null ? { emptyText: "None recorded on this phone yet." } : {})}
       />
     );
   }
@@ -451,14 +492,33 @@ function Recording({
       </div>
 
       {revisits === null ? (
-        <SavedBlocks blocks={copy.blocks} onOpen={openBlock} />
-      ) : (
-        <ShellRevisits
-          groups={shellList(copy.blocks, revisits)}
-          records={records}
-          sessionId={outingId}
+        <SavedBlocks
+          blocks={shellBlocks({ ...copy, revisits })}
+          label={followUp ? "Blocks in this session" : "Blocks saved on this phone"}
           onOpen={openBlock}
         />
+      ) : (
+        <>
+          <ShellRevisits
+            groups={shellList(copy.blocks, revisits)}
+            records={records}
+            sessionId={outingId}
+            onOpen={openBlock}
+          />
+          <section aria-labelledby="shell-session-blocks-heading" className="space-y-3">
+            <h2 id="shell-session-blocks-heading" className="text-title font-semibold">
+              Blocks in this session
+            </h2>
+            <p className="text-caption text-foreground-muted">
+              For recording a unit that is not on the list.
+            </p>
+            <SavedBlocks
+              blocks={shellBlocks({ ...copy, revisits })}
+              label={null}
+              onOpen={openBlock}
+            />
+          </section>
+        </>
       )}
     </>
   );
@@ -466,13 +526,15 @@ function Recording({
 
 function SavedBlocks({
   blocks,
+  label,
   onOpen,
 }: {
   blocks: readonly ShellBlock[];
+  label: string | null;
   onOpen: (block: ShellBlock, unit: string) => void;
 }) {
   return (
-    <ul className="space-y-2" aria-label="Blocks saved on this phone">
+    <ul className="space-y-2" aria-label={label ?? undefined}>
       {blocks.map((entry) => (
         <li key={entry.block.id}>
           <button

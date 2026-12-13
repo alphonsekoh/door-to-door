@@ -1,5 +1,5 @@
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
-import type { Database } from "@/db/client";
+import type { DbOrTx } from "@/db/client";
 import {
   blocks,
   followUps,
@@ -35,6 +35,8 @@ export const ACTIVE_SESSION_CONSTRAINT = "one_active_session_idx";
 export const isActiveSessionClash = (error: unknown): boolean =>
   isConstraintViolation(error, ACTIVE_SESSION_CONSTRAINT);
 
+export type SessionListRow = SessionRow & { blockCount: number; visitCount: number };
+
 export type SessionRow = {
   id: string;
   title: string;
@@ -61,35 +63,62 @@ const sessionColumns = {
   createdByImage: users.image,
 };
 
+/*
+ * Each session's size, as grouped subqueries joined on, never a correlated
+ * count: Drizzle renders an interpolated column unqualified, so a correlated
+ * subquery would compare the wrong table's column. The counts have names of
+ * their own for the same reason: both would otherwise render as "count".
+ */
 export async function listSessions(
-  db: Database,
+  db: DbOrTx,
   options: { limit: number; offset: number; status?: SessionStatus; kind?: SessionKind },
-): Promise<{ rows: SessionRow[]; total: number }> {
+): Promise<{ rows: SessionListRow[]; total: number }> {
   const filter = and(
     options.status === undefined ? undefined : eq(outingSessions.status, options.status),
     options.kind === undefined ? undefined : eq(outingSessions.kind, options.kind),
   );
 
-  const rows = await db
-    .select(sessionColumns)
-    .from(outingSessions)
-    .innerJoin(users, eq(users.id, outingSessions.createdBy))
-    .where(filter)
-    /* The id keeps sessions created at one instant in one order from page to
-       page (#212). */
-    .orderBy(desc(outingSessions.createdAt), desc(outingSessions.id))
-    .limit(options.limit)
-    .offset(options.offset);
+  const blockCounts = db
+    .select({
+      sessionId: sessionBlocks.sessionId,
+      blocks: sql<number>`count(*)::int`.as("n_blocks"),
+    })
+    .from(sessionBlocks)
+    .groupBy(sessionBlocks.sessionId)
+    .as("block_counts");
+  const visitCounts = db
+    .select({ sessionId: visits.sessionId, visits: sql<number>`count(*)::int`.as("n_visits") })
+    .from(visits)
+    .groupBy(visits.sessionId)
+    .as("visit_counts");
 
-  const counted = await db
-    .select({ total: sql<number>`count(*)::int` })
-    .from(outingSessions)
-    .where(filter);
+  const [rows, counted] = await Promise.all([
+    db
+      .select({
+        ...sessionColumns,
+        blockCount: sql<number>`coalesce(${blockCounts.blocks}, 0)::int`,
+        visitCount: sql<number>`coalesce(${visitCounts.visits}, 0)::int`,
+      })
+      .from(outingSessions)
+      .innerJoin(users, eq(users.id, outingSessions.createdBy))
+      .leftJoin(blockCounts, eq(blockCounts.sessionId, outingSessions.id))
+      .leftJoin(visitCounts, eq(visitCounts.sessionId, outingSessions.id))
+      .where(filter)
+      /* The id keeps sessions created at one instant in one order from page to
+         page (#212). */
+      .orderBy(desc(outingSessions.createdAt), desc(outingSessions.id))
+      .limit(options.limit)
+      .offset(options.offset),
+    db
+      .select({ total: sql<number>`count(*)::int` })
+      .from(outingSessions)
+      .where(filter),
+  ]);
 
   return { rows, total: firstOrThrow(counted, "the session count").total };
 }
 
-export async function getSession(db: Database, id: string): Promise<SessionRow> {
+export async function getSession(db: DbOrTx, id: string): Promise<SessionRow> {
   const rows = await db
     .select(sessionColumns)
     .from(outingSessions)
@@ -134,7 +163,7 @@ function assertShape(input: NewSession): void {
   }
 }
 
-export async function createSession(db: Database, input: NewSession): Promise<SessionRow> {
+export async function createSession(db: DbOrTx, input: NewSession): Promise<SessionRow> {
   assertShape(input);
   return db.transaction(async (tx) => {
     const inserted = await tx
@@ -174,7 +203,7 @@ export function assertBlocksByHand(session: { kind: SessionKind }): void {
  * nothing. One block named in two letter cases is one block, not a missing one.
  */
 export async function attachBlocks(
-  db: Database,
+  db: DbOrTx,
   sessionId: string,
   blockIds: string[],
 ): Promise<void> {
@@ -217,7 +246,7 @@ const NOTHING_OWED =
  * starting it would open members onto an empty list: what "at least one
  * household" at creation exists to prevent.
  */
-async function hasSomethingOwed(db: Database, session: LockedSession): Promise<boolean> {
+async function hasSomethingOwed(db: DbOrTx, session: LockedSession): Promise<boolean> {
   const found = await db
     .select({ id: followUps.id })
     .from(followUps)
@@ -231,7 +260,7 @@ async function hasSomethingOwed(db: Database, session: LockedSession): Promise<b
  * also take, so what a start checks still holds when it lands.
  */
 export function transitionSession(
-  db: Database,
+  db: DbOrTx,
   id: string,
   transition: Transition,
 ): Promise<SessionRow> {
@@ -293,10 +322,7 @@ export type SessionBlockRow = {
   activeMembers: SessionBlockMember[];
 };
 
-export async function listSessionBlocks(
-  db: Database,
-  sessionId: string,
-): Promise<SessionBlockRow[]> {
+export async function listSessionBlocks(db: DbOrTx, sessionId: string): Promise<SessionBlockRow[]> {
   /*
    * Visits reach a block through households, so both joins are needed. Counts
    * come from one grouped query rather than a lookup per block, which would be
@@ -338,7 +364,7 @@ export async function listSessionBlocks(
  * blocks are shared and never locked to a member.
  */
 async function listBlockMembers(
-  db: Database,
+  db: DbOrTx,
   sessionId: string,
 ): Promise<Map<string, SessionBlockMember[]>> {
   const rows = await db
@@ -362,7 +388,7 @@ async function listBlockMembers(
   return byBlock;
 }
 
-export async function findActiveSession(db: Database): Promise<SessionRow | undefined> {
+export async function findActiveSession(db: DbOrTx): Promise<SessionRow | undefined> {
   const rows = await db
     .select(sessionColumns)
     .from(outingSessions)
@@ -381,7 +407,7 @@ export async function findActiveSession(db: Database): Promise<SessionRow | unde
  * SHARE) before it checks the block is attached: a detach waits for a visit
  * in flight and sees it, or the visit waits and finds the block gone.
  */
-export function detachBlock(db: Database, sessionId: string, blockId: string): Promise<void> {
+export function detachBlock(db: DbOrTx, sessionId: string, blockId: string): Promise<void> {
   return db.transaction(async (tx) => {
     await lockSession(tx, sessionId);
 

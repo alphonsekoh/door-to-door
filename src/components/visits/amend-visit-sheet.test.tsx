@@ -5,7 +5,8 @@ import { AmendVisitSheet } from "@/components/visits/amend-visit-sheet";
 import { ApiRequestError } from "@/lib/api-client";
 import type * as ApiClientModule from "@/lib/api-client";
 import type { HouseholdSummary, InterestLevel } from "@/generated/types.gen";
-import { nextFrame } from "../../../test/next-frame";
+import { focusDropped } from "../../../test/focus-dropped";
+import { clearFocusCalls, focusCallsOn } from "../../../test/inert-focus";
 
 const { apiFetch } = vi.hoisted(() => ({ apiFetch: vi.fn() }));
 vi.mock("@/lib/api-client", async () => {
@@ -136,6 +137,41 @@ describe("AmendVisitSheet", () => {
     expect(apiFetch).toHaveBeenCalledWith("/visits/v1", {
       method: "PATCH",
       body: JSON.stringify({ interestLevel: "high" }),
+    });
+  });
+
+  it("hands over the server's visit and the identity that was sent", async () => {
+    const user = userEvent.setup();
+    const onSaved = vi.fn();
+    const answer = { id: "v1", interestLevel: "high", description: "From the server" };
+    apiFetch.mockResolvedValue(answer);
+
+    render(<AmendVisitSheet entry={entryFor()} onClose={vi.fn()} onSaved={onSaved} />);
+    await user.click(screen.getByRole("button", { name: "Add details" }));
+    await user.type(screen.getByLabelText("Name"), "Mr Tan");
+    await user.type(screen.getByLabelText("Contact"), "91234567");
+    await user.selectOptions(screen.getByLabelText("Religion"), "buddhist");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => {
+      expect(onSaved).toHaveBeenCalledWith({
+        visit: answer,
+        identity: { name: "Mr Tan", contact: "91234567", religion: "buddhist" },
+      });
+    });
+  });
+
+  it("hands over no identity for a change that sent none", async () => {
+    const user = userEvent.setup();
+    const onSaved = vi.fn();
+    apiFetch.mockResolvedValue({ id: "v1" });
+
+    render(<AmendVisitSheet entry={entryFor()} onClose={vi.fn()} onSaved={onSaved} />);
+    await user.click(screen.getByRole("radio", { name: "High" }));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => {
+      expect(onSaved).toHaveBeenCalledWith({ visit: { id: "v1" }, identity: {} });
     });
   });
 
@@ -346,8 +382,7 @@ describe("AmendVisitSheet", () => {
     const button = screen.getByRole("button", { name: "Save changes" });
     await user.click(button);
     await screen.findByRole("button", { name: "Saving…" });
-    await nextFrame();
-    expect(document.body).toHaveFocus();
+    await focusDropped();
 
     const focusAtScroll: (Element | null)[] = [];
     const scrolled = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {
@@ -356,11 +391,11 @@ describe("AmendVisitSheet", () => {
     onTestFinished(() => {
       scrolled.mockRestore();
     });
-    const focused = vi.spyOn(button, "focus");
+    clearFocusCalls();
     refuse(new TypeError("Failed to fetch"));
     const alert = await screen.findByRole("alert");
     expect(button).toHaveFocus();
-    expect(focused).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
+    expect(focusCallsOn(button)).toEqual([{ preventScroll: true }]);
     // Only the failure is scrolled to, never the bar, and focus was back first.
     expect(scrolled.mock.contexts).toEqual([alert]);
     expect(focusAtScroll).toEqual([button]);
@@ -520,5 +555,70 @@ describe("AmendVisitSheet", () => {
     await user.click(screen.getByRole("button", { name: "Add details" }));
     await user.click(screen.getByRole("button", { name: "Hide details" }));
     expect(screen.queryByLabelText("Name")).not.toBeInTheDocument();
+  });
+
+  describe("a visit left with an outcome only (#289)", () => {
+    const caption = () => document.querySelector<HTMLElement>("p[aria-live='polite']");
+
+    it.each(["No response", "Declined"])(
+      "hides the details and the notes once %s is picked, and says what is kept",
+      async (label) => {
+        const user = userEvent.setup();
+        render(<AmendVisitSheet entry={entryFor()} onClose={vi.fn()} onSaved={vi.fn()} />);
+        await user.click(screen.getByRole("button", { name: "Add details" }));
+        expect(screen.getByLabelText("Notes")).toHaveValue("Asked us to come back");
+
+        await user.click(screen.getByRole("radio", { name: label }));
+        for (const field of ["Name", "Contact", "Religion", "Notes"]) {
+          expect(screen.queryByLabelText(field)).toBeNull();
+        }
+        expect(screen.queryByRole("button", { name: /details/ })).toBeNull();
+        expect(caption()).toHaveTextContent("Only the unit, the outcome and the date are saved.");
+        // The visit had notes, and this save takes them away.
+        expect(caption()).toHaveTextContent("Saving removes this visit's notes.");
+      },
+    );
+
+    it("does not say notes are removed when the visit had none", async () => {
+      const user = userEvent.setup();
+      const entry = entryFor();
+      if (entry.latestVisit === null) throw new Error("fixture has a visit");
+      entry.latestVisit.description = "";
+      render(<AmendVisitSheet entry={entry} onClose={vi.fn()} onSaved={vi.fn()} />);
+      await user.click(screen.getByRole("radio", { name: "Declined" }));
+      expect(caption()).not.toHaveTextContent("removes");
+    });
+
+    it("sends only the level for Declined, even with a name and notes typed first", async () => {
+      const user = userEvent.setup();
+      const onSaved = vi.fn();
+      apiFetch.mockResolvedValue({});
+      render(<AmendVisitSheet entry={entryFor()} onClose={vi.fn()} onSaved={onSaved} />);
+      await user.click(screen.getByRole("button", { name: "Add details" }));
+      await user.type(screen.getByLabelText("Name"), "Mr Lim");
+      await user.type(screen.getByLabelText("Notes"), " and more");
+      await user.click(screen.getByRole("radio", { name: "Declined" }));
+      expect(caption()).toHaveTextContent("The details you typed are not saved.");
+      await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+      await waitFor(() => {
+        expect(onSaved).toHaveBeenCalled();
+      });
+      expect(apiFetch).toHaveBeenCalledWith("/visits/v1", {
+        method: "PATCH",
+        body: JSON.stringify({ interestLevel: "declined" }),
+      });
+      expect(onSaved).toHaveBeenCalledWith({ visit: {}, identity: {} });
+    });
+
+    it("gives the notes back, and sends them, when an answered level is picked again", async () => {
+      const user = userEvent.setup();
+      apiFetch.mockResolvedValue({});
+      render(<AmendVisitSheet entry={entryFor()} onClose={vi.fn()} onSaved={vi.fn()} />);
+      await user.click(screen.getByRole("radio", { name: "No response" }));
+      await user.click(screen.getByRole("radio", { name: "High" }));
+      expect(screen.getByLabelText("Notes")).toHaveValue("Asked us to come back");
+      expect(caption()).toHaveTextContent("");
+    });
   });
 });

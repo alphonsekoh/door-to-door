@@ -17,12 +17,16 @@ export function watchForWaitingWorker(
 ): () => void {
   if (registration.waiting && hasController()) onWaiting(registration.waiting);
 
-  const onUpdateFound = () => {
-    const installing = registration.installing;
-    if (!installing) return;
+  const follow = (installing: ServiceWorker) => {
     installing.addEventListener("statechange", () => {
       if (installing.state === "installed" && hasController()) onWaiting(installing);
     });
+  };
+  /* An install already under way when we subscribe has fired its updatefound. */
+  if (registration.installing) follow(registration.installing);
+
+  const onUpdateFound = () => {
+    if (registration.installing) follow(registration.installing);
   };
   registration.addEventListener("updatefound", onUpdateFound);
   return () => {

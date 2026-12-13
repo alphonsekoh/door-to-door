@@ -21,17 +21,44 @@ function Picker({ onChange }: { onChange?: (level: InterestLevel) => void }) {
 }
 
 describe("InterestPicker", () => {
-  it("is one group of four radios, one chosen at a time", async () => {
+  it("is one group of five radios, one chosen at a time", async () => {
     const user = userEvent.setup();
     render(<Picker />);
     const group = screen.getByRole("radiogroup", { name: "Interest level" });
-    expect(within(group).getAllByRole("radio")).toHaveLength(4);
+    expect(within(group).getAllByRole("radio")).toHaveLength(5);
 
     await user.click(screen.getByRole("radio", { name: "High" }));
     expect(screen.getByRole("radio", { name: "High" })).toBeChecked();
     await user.click(screen.getByRole("radio", { name: "No response" }));
     expect(screen.getByRole("radio", { name: "No response" })).toBeChecked();
     expect(screen.getByRole("radio", { name: "High" })).not.toBeChecked();
+  });
+
+  it("lays No response and Declined in a row, then Low, Medium and High", () => {
+    render(<Picker />);
+    const rows = (level: string) =>
+      screen.getByRole("radio", { name: level }).closest("div")?.querySelectorAll("input").length;
+    expect(rows("No response")).toBe(2);
+    expect(rows("Declined")).toBe(2);
+    expect(rows("Medium")).toBe(3);
+    expect(screen.getByRole("radio", { name: "No response" }).closest("div")).toBe(
+      screen.getByRole("radio", { name: "Declined" }).closest("div"),
+    );
+    expect(screen.getAllByRole("radio").map((radio) => radio.getAttribute("value"))).toEqual([
+      "no_response",
+      "declined",
+      "low",
+      "medium",
+      "high",
+    ]);
+  });
+
+  it("picks Declined", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<Picker onChange={onChange} />);
+    await user.click(screen.getByRole("radio", { name: "Declined" }));
+    expect(onChange).toHaveBeenCalledExactlyOnceWith("declined");
   });
 
   /* A page loaded again from history gets back what its form held, and a

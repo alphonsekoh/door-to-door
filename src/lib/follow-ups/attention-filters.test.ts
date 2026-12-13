@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  columnSort,
   hasAttentionFilter,
+  sortAfterPress,
   parseAttentionFilters,
   toAttentionRequest,
   toAttentionSearch,
@@ -8,7 +10,7 @@ import {
 } from "@/lib/follow-ups/attention-filters";
 
 const BLOCK = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
-const NONE: AttentionFilters = { blockId: "", includeMedium: false };
+const NONE: AttentionFilters = { blockId: "", includeMedium: false, sort: "waiting" };
 
 const parse = (query: string) => parseAttentionFilters(new URLSearchParams(query));
 
@@ -21,6 +23,7 @@ describe("parseAttentionFilters", () => {
     expect(parse(`blockId=${BLOCK}&minimumInterest=medium`)).toEqual({
       blockId: BLOCK,
       includeMedium: true,
+      sort: "waiting",
     });
   });
 
@@ -47,18 +50,22 @@ describe("toAttentionSearch", () => {
   });
 
   it("writes the block, then the toggle", () => {
-    expect(toAttentionSearch({ blockId: BLOCK, includeMedium: true })).toBe(
+    expect(toAttentionSearch({ blockId: BLOCK, includeMedium: true, sort: "waiting" })).toBe(
       `blockId=${BLOCK}&minimumInterest=medium`,
     );
   });
 
   it("writes each one alone", () => {
-    expect(toAttentionSearch({ blockId: BLOCK, includeMedium: false })).toBe(`blockId=${BLOCK}`);
-    expect(toAttentionSearch({ blockId: "", includeMedium: true })).toBe("minimumInterest=medium");
+    expect(toAttentionSearch({ blockId: BLOCK, includeMedium: false, sort: "waiting" })).toBe(
+      `blockId=${BLOCK}`,
+    );
+    expect(toAttentionSearch({ blockId: "", includeMedium: true, sort: "waiting" })).toBe(
+      "minimumInterest=medium",
+    );
   });
 
   it("round-trips through the parser", () => {
-    const filters = { blockId: BLOCK, includeMedium: true };
+    const filters: AttentionFilters = { blockId: BLOCK, includeMedium: true, sort: "waiting" };
     expect(parse(toAttentionSearch(filters))).toEqual(filters);
   });
 });
@@ -70,13 +77,19 @@ describe("toAttentionRequest", () => {
 
   it("adds the toggle, then the block", () => {
     expect(
-      toAttentionRequest({ blockId: BLOCK, includeMedium: true }, { limit: 50, offset: 100 }),
+      toAttentionRequest(
+        { blockId: BLOCK, includeMedium: true, sort: "waiting" },
+        { limit: 50, offset: 100 },
+      ),
     ).toBe(`limit=50&offset=100&minimumInterest=medium&blockId=${BLOCK}`);
   });
 
   it("sends the block without the toggle", () => {
     expect(
-      toAttentionRequest({ blockId: BLOCK, includeMedium: false }, { limit: 50, offset: 0 }),
+      toAttentionRequest(
+        { blockId: BLOCK, includeMedium: false, sort: "waiting" },
+        { limit: 50, offset: 0 },
+      ),
     ).toBe(`limit=50&offset=0&blockId=${BLOCK}`);
   });
 });
@@ -87,7 +100,9 @@ describe("hasAttentionFilter", () => {
   });
 
   it("is false for the medium toggle alone, which widens the list", () => {
-    expect(hasAttentionFilter({ blockId: "", includeMedium: true }, "")).toBe(false);
+    expect(hasAttentionFilter({ blockId: "", includeMedium: true, sort: "waiting" }, "")).toBe(
+      false,
+    );
   });
 
   it("is false for a blank search", () => {
@@ -95,7 +110,55 @@ describe("hasAttentionFilter", () => {
   });
 
   it("is true for a block or a search", () => {
-    expect(hasAttentionFilter({ blockId: BLOCK, includeMedium: false }, "")).toBe(true);
+    expect(hasAttentionFilter({ blockId: BLOCK, includeMedium: false, sort: "waiting" }, "")).toBe(
+      true,
+    );
     expect(hasAttentionFilter(NONE, "tan")).toBe(true);
+  });
+});
+
+describe("the sort", () => {
+  it.each(["waiting", "recent", "door", "interest"] as const)("reads and writes %s", (sort) => {
+    const filters: AttentionFilters = { ...NONE, sort };
+    expect(parse(toAttentionSearch(filters)).sort).toBe(sort);
+  });
+
+  it("leaves the default out of the address and the request", () => {
+    expect(toAttentionSearch(NONE)).toBe("");
+    expect(toAttentionRequest(NONE, { limit: 50, offset: 0 })).not.toContain("sort");
+  });
+
+  it("writes the others, and sends them with the page", () => {
+    expect(toAttentionSearch({ ...NONE, blockId: BLOCK, sort: "door" })).toBe(
+      `blockId=${BLOCK}&sort=door`,
+    );
+    expect(toAttentionRequest({ ...NONE, sort: "interest" }, { limit: 50, offset: 0 })).toBe(
+      "limit=50&offset=0&sort=interest",
+    );
+  });
+
+  it("reads an edited address's unknown sort as the default", () => {
+    expect(parse("sort=sideways").sort).toBe("waiting");
+    expect(parse("sort=").sort).toBe("waiting");
+  });
+
+  it("shows each order as a column and a direction", () => {
+    expect(columnSort("waiting")).toEqual({ key: "lastVisit", direction: "ascending" });
+    expect(columnSort("recent")).toEqual({ key: "lastVisit", direction: "descending" });
+    expect(columnSort("door")).toEqual({ key: "door", direction: "ascending" });
+    expect(columnSort("interest")).toEqual({ key: "interest", direction: "descending" });
+  });
+
+  it("turns Last visit between the two ends, and starts it at the longest waiting", () => {
+    expect(sortAfterPress("waiting", "lastVisit")).toBe("recent");
+    expect(sortAfterPress("recent", "lastVisit")).toBe("waiting");
+    expect(sortAfterPress("door", "lastVisit")).toBe("waiting");
+  });
+
+  it("asks for Door or Interest, and a second press goes back to the default", () => {
+    expect(sortAfterPress("waiting", "door")).toBe("door");
+    expect(sortAfterPress("recent", "interest")).toBe("interest");
+    expect(sortAfterPress("door", "door")).toBe("waiting");
+    expect(sortAfterPress("interest", "interest")).toBe("waiting");
   });
 });

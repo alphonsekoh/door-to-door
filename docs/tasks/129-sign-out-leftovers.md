@@ -21,7 +21,7 @@ deleted, and the CSV guard missed a leading CR.
   `RestoreGuard` in `AppShell`, outside `AccountGate`, so signed-in pages, the account
   message, `/offline` and `/sign-in` all reload. It is a reload, not a re-check that clears
   the screen. Refines D-74-11, whose `no-store` is no longer the only guard; keeps D-122-10
-  and D-150-1 to D-150-4; `/offline`'s `s-maxage` stays with #146. _Why:_ `no-store` keeps
+  and D-150-1 to D-150-4; `/offline`'s `s-maxage` is settled by D-146-5. _Why:_ `no-store` keeps
   a page out of that cache only where the engine honours it (unverified on WebKit), and
   `/offline` is never `no-store`; a reload puts every screen back behind the proxy by one
   path. Hidden, so a slow reload never shows the old screen. _Trade-off:_ a restored page

@@ -126,6 +126,12 @@ describe("BottomNav", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
+  it("does not render on the privacy policy (#273)", () => {
+    usePathname.mockReturnValue("/privacy");
+    const { container } = render(<BottomNav />);
+    expect(container).toBeEmptyDOMElement();
+  });
+
   it("does not render on the waiting page, which leads nowhere else (#249)", () => {
     usePathname.mockReturnValue("/waiting");
     const { container } = render(<BottomNav />);
@@ -241,5 +247,17 @@ describe("BottomNav on the offline shell (#77)", () => {
     });
     rerender(<BottomNav />);
     expect(screen.getByRole("navigation", { name: "Primary" })).toBeInTheDocument();
+  });
+
+  it("marks the rail for the page and flags Admin's waiting count", () => {
+    asRole(true);
+    useApprovalCount.mockReturnValue(2);
+    usePathname.mockReturnValue("/");
+    render(<BottomNav />);
+    // The one element, for the page to find while it is drawn (--rail-offset).
+    // Where it sits is the E2E's to say.
+    expect(screen.getByRole("navigation", { name: "Primary" })).toHaveAttribute("data-primary-nav");
+    const admin = screen.getByRole("link", { name: "Admin, 2 waiting for approval" });
+    expect(within(admin).getByText("2")).toBeInTheDocument();
   });
 });

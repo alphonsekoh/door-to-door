@@ -136,7 +136,7 @@ document their `409`s, so no contract, schema or server change.
   down with no re-scroll (D-226-4 scrolls only when the button changes).
 - A stale follow-up "nothing owed" refusal leaves Start enabled until the next poll
   (D-226-5), as on main.
-- After a successful Reopen by key focus falls to the page (D-214-8, before this PR), and
+- ~~After a successful Reopen by key focus falls to the page (D-214-8, before this PR)~~ (closed by D-233-2), and
   after an iPhone tap on End's confirm it ends on the page (#214's known limit).
 - VoiceOver and TalkBack were not measured, so whether the kept button's new label is
   announced is unknown.

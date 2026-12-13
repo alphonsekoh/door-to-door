@@ -91,6 +91,10 @@ test("two members join, pair up, and one leaves", async ({ memberPage, partnerPa
 
   await expect(partnerPage.getByRole("button", { name: "Pair up", exact: true })).toBeVisible();
   await expect(partnerPage.getByText("Alice & Ben", { exact: true })).toHaveCount(0);
+  // Leave is gone with the team; the sentence that replaced it takes focus as
+  // the confirm closes, for a tap as for a key (D-300-7). jsdom enforces no
+  // inert, so only a browser can show the give-back came late enough.
+  await expect(partnerPage.getByText("You are not on a team yet.")).toBeFocused();
 });
 
 const BEN = "00000000-0000-4000-8000-000000000003";

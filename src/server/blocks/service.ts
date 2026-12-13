@@ -1,5 +1,5 @@
 import { asc, eq, ilike, or, sql } from "drizzle-orm";
-import type { Database } from "@/db/client";
+import type { DbOrTx } from "@/db/client";
 import { blocks } from "@/db/schema";
 import { firstOrThrow, isConstraintViolation } from "@/server/db-utils";
 import { ConflictError, NotFoundError } from "@/server/http/errors";
@@ -27,7 +27,7 @@ export type BlockRow = {
 const DUPLICATE_MESSAGE = "A block with that number and street already exists.";
 
 export async function listBlocks(
-  db: Database,
+  db: DbOrTx,
   options: { limit: number; offset: number; search?: string | undefined },
 ): Promise<{ rows: BlockRow[]; total: number }> {
   /* Partial match on either field, so a half-remembered block number finds it. */
@@ -56,7 +56,7 @@ export async function listBlocks(
 }
 
 export async function createBlock(
-  db: Database,
+  db: DbOrTx,
   input: { name: string; street: string; postalCode?: string | null | undefined },
 ): Promise<BlockRow> {
   const values = {
@@ -76,7 +76,7 @@ export async function createBlock(
 }
 
 export async function updateBlock(
-  db: Database,
+  db: DbOrTx,
   id: string,
   /*
    * Explicit `| undefined` throughout: exactOptionalPropertyTypes is on, and

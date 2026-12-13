@@ -40,7 +40,8 @@ _Screenshots are of the seeded demo data at phone width (393 px); none of it is 
 - Suggest a household for a return visit; an admin adds it to the follow-up list or
   declines it, and the member is told which, and why.
 - In a follow-up session, work through the households on its list and mark each
-  follow-up done. Members record only at those households in such a session.
+  follow-up done. Any unit in the session's blocks can be recorded; one off the list is
+  a one-off visit that marks nothing.
 
 **Admins**
 
@@ -219,7 +220,8 @@ IndexedDB queue ── POST /visits/sync ─► src/db             Drizzle schem
   `draft → active → ended` and can be reopened. At most one is active app-wide, enforced
   by the database. A session is door-to-door or follow-up, fixed when it is created. A
   follow-up session goes back to households an admin picked from the follow-up list,
-  and its blocks follow them; members record only at households on its list.
+  and its blocks follow them; anyone records at any unit in those blocks, and only a
+  visit at a household on its list marks that household's follow-ups done.
 - **Auth** is Auth.js v5: Google, where a newcomer waits for an admin's approval, and
   email and password (argon2id) as the fallback, on JWT sessions. Each sign-in is a `sign_ins` row that
   every request checks, so a sign-out, an admin or a deactivation ends it. Every handler
@@ -253,16 +255,16 @@ The least obvious part of the system. In short (details in
    Each item's `status` is `applied`, `unchanged`, `stale` or `rejected`; a rejected item
    also carries an `error` whose `code` says why.
 
-   | Status, or code when `rejected`     | Meaning                                               | The phone                             |
-   | ----------------------------------- | ----------------------------------------------------- | ------------------------------------- |
-   | `applied`                           | Created, or a newer edit was written                  | Marks it sent                         |
-   | `unchanged`                         | Already stored: a replay of the same id (D-21-1)      | Marks it sent                         |
-   | `stale`                             | The server's copy has a newer `updatedAt` (D-21-2)    | Marks it sent; the server's wins      |
-   | `rejected`: `session_not_active`    | Its session has ended (D-21-4)                        | Holds it; a reopen lets it in         |
-   | `rejected`: `not_on_follow_up_list` | A new visit off a follow-up session's list (D-117-15) | Holds it; picking the unit lets it in |
-   | `rejected`: `clock_skew`            | Stamped in the future or before its session (D-76-4)  | Restamps and resends (D-33-3)         |
-   | `rejected`: `conflict`, `not_found` | Not this member's to change, or would move a visit    | Holds it for a tap (D-33-16)          |
-   | `rejected`: `internal_error`        | Something failed on the server                        | Retries with backoff (D-33-4)         |
+   | Status, or code when `rejected`     | Meaning                                                 | The phone                                                           |
+   | ----------------------------------- | ------------------------------------------------------- | ------------------------------------------------------------------- |
+   | `applied`                           | Created, or a newer edit was written                    | Marks it sent                                                       |
+   | `unchanged`                         | Already stored: a replay of the same id (D-21-1)        | Marks it sent                                                       |
+   | `stale`                             | The server's copy has a newer `updatedAt` (D-21-2)      | Marks it sent; the server's wins                                    |
+   | `rejected`: `session_not_active`    | Its session has ended (D-21-4)                          | Holds it; a reopen lets it in                                       |
+   | `rejected`: `not_on_follow_up_list` | Before #272, a new visit off a follow-up session's list | Held on phones before the deploy; lands on its next probe (D-272-2) |
+   | `rejected`: `clock_skew`            | Stamped in the future or before its session (D-76-4)    | Restamps and resends (D-33-3)                                       |
+   | `rejected`: `conflict`, `not_found` | Not this member's to change, or would move a visit      | Holds it for a tap (D-33-16)                                        |
+   | `rejected`: `internal_error`        | Something failed on the server                          | Retries with backoff (D-33-4)                                       |
 
 4. **Conflicts resolve last-write-wins on `updatedAt`**, within what a sync may change.
    Replaying is harmless because the id is the idempotency key. An update can change only
@@ -329,7 +331,16 @@ default (D-75-4).
 | `rateLimit.signInAttemptsGlobal`    | unset   | Failed sign-in attempts app-wide: an incident switch, see below                       |
 | `rateLimit.signInWindowSeconds`     | `300`   | Length of that window                                                                 |
 | `rateLimit.trustedProxyHops`        | `0`     | Reverse proxies that append to `X-Forwarded-For`; `0` turns the per-client budget off |
+| `privacy.organisation`              | -       | **Required.** The operator's name (a person or a body) the privacy policy names       |
+| `privacy.dpoEmail`                  | -       | **Required.** The Data Protection Officer's email the privacy policy links            |
 | `sync.clockSkewToleranceSeconds`    | `300`   | Tolerated difference between a phone's clock and the server's                         |
+
+`privacy` has no default: a server without it refuses to start, so the policy at `/privacy`
+can never name nobody. A build without #273 refuses `privacy` as an unknown key, so the
+block must reach Production's `CONFIG_YAML` in the same sitting as the promotion that first
+brings #273 to `main`: not earlier, and with no other deployment of `main` in between. A
+local `config.yaml`, and any `db:migrate` or `create-admin` run from a checkout that has
+#273, need the block too.
 
 Numbers must be whole and at least 1, except `rateLimit.trustedProxyHops`, which may be 0.
 `database.url` and `database.migrationUrl` may carry only the `sslmode` and
@@ -401,11 +412,12 @@ both is a startup error (D-75-2).
 
 **Secrets** (never commit them, never put them in `config.yaml`)
 
-| Variable                             | Required                                | Read by             | Meaning                                                                                                                                                                        |
-| ------------------------------------ | --------------------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `DATABASE_USER`, `DATABASE_PASSWORD` | yes                                     | app, `db:*` scripts | Added to `database.url`, percent-encoded for you                                                                                                                               |
-| `AUTH_SECRET`                        | yes                                     | app                 | Signs session cookies. 32+ random characters, not a placeholder (D-75-6): `openssl rand -base64 32`. One marked `not-for-production`, as Compose's is, only `next dev` accepts |
-| `AUTH_GOOGLE_SECRET`                 | only once `auth.google.clientId` is set | app                 | Google OAuth client secret                                                                                                                                                     |
+| Variable                             | Required                                | Read by             | Meaning                                                                                                                                                                              |
+| ------------------------------------ | --------------------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `DATABASE_USER`, `DATABASE_PASSWORD` | yes                                     | app, `db:*` scripts | Added to `database.url`, percent-encoded for you                                                                                                                                     |
+| `AUTH_SECRET`                        | yes                                     | app                 | Signs session cookies. 32+ random characters, not a placeholder (D-75-6): `openssl rand -base64 32`. One marked `not-for-production`, as Compose's is, only `next dev` accepts       |
+| `AUTH_GOOGLE_SECRET`                 | only once `auth.google.clientId` is set | app                 | Google OAuth client secret                                                                                                                                                           |
+| `CRON_SECRET`                        | to run the retention job                | app                 | The bearer secret that `GET /api/retention/run` takes, as Vercel Cron sends it. `openssl rand -base64 32`. With none set, that URL answers `401` and nothing is erased by age (#279) |
 
 **Not secret, all optional** (the test URLs carry credentials, but only for throwaway local databases)
 
@@ -567,7 +579,9 @@ npm run test:e2e
 ```
 
 Playwright builds the app, serves the standalone output and drives it on two phone
-profiles, **Pixel 5 (Chromium)** and **iPhone 13 (WebKit)**. It creates and reseeds its
+profiles, **Pixel 5 (Chromium)** and **iPhone 13 (WebKit)**, and three wider ones (a
+Galaxy Z Fold 7 unfolded, a desktop, an iPad Pro 11 sideways) that run only the tests
+titled `@wide`. It creates and reseeds its
 own `door_to_door_e2e` database, so it never disturbs the integration suite. The specs in
 `e2e/` cover signing in and the role split, Google sign-in against a local stand-in
 (never the real Google), an admin ending a member's sign-ins, recording a visit (with and
@@ -580,8 +594,8 @@ request before the service worker can answer it, offline or routed (D-32-18, D-1
 and two in `sign-ins.spec` because it cannot hold or stop the worker's requests (R-138).
 The browser runs at UTC+14 and the server at UTC−12, so their dates always differ, and a
 spec fails on any hydration mismatch on a page it loads, attributes included (D-117-64).
-It fails on any Content Security Policy violation too: the policy only reports for now
-(#146), so nothing else would notice one.
+It fails on any Content Security Policy violation too: the policy is enforced (#146), but a
+blocked request can fail quietly, so nothing else would notice one.
 
 The suite is deliberately thin; Vitest owns coverage. It exists for what jsdom cannot
 see: layout, stacking order, client-side navigation and the production build.
@@ -790,12 +804,13 @@ docker run -p 3000:3000 \
   cookie is `Secure` (`__Secure-authjs.session-token`) whatever scheme the proxy forwards,
   as long as `auth.secureCookies` stays `true`, its default; keep it so in any deployment.
 - **The app sends its own security headers.** Every response carries a Content Security
-  Policy (Report-Only for now, #146), HSTS (`max-age=63072000`, no `includeSubDomains`),
+  Policy (enforced, #146), HSTS (`max-age=63072000; includeSubDomains`, no `preload`),
   `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy` and
   `X-Frame-Options: DENY`. API responses, `/sign-in` and every response that sets a
   cookie are `Cache-Control: no-store`. A proxy should not add a second CSP, since
   browsers enforce both and allow only what both allow, and an HSTS it adds should match
-  this one.
+  this one. `includeSubDomains` is safe only on a host with no http-only subdomains; if
+  you serve the app at a shared apex, drop it from `src/server/http/security-headers.ts`.
 - **The proxy must pass the public host:** forward the original `Host`, or set
   `X-Forwarded-Host` to it. A write from a browser that sends no `Sec-Fetch-Site` (Safari
   before 16.4, so iPhones on iOS 15 and 16.0 to 16.3) is checked by comparing its `Origin`
@@ -875,6 +890,19 @@ docker run -p 3000:3000 \
   5. Sign in and open a block. Then run `npm run db:migrate` from a checkout, with
      `CONFIG_YAML` set to the same text and the same credentials exported: it reaches the
      direct host and prints `migrations applied`. Keep migrating that way from now on.
+
+- **Retention job (#279):** the privacy policy's periods are enforced by `GET /api/retention/run`,
+  which erases households 24 months after their last activity, accounts 12 months after
+  the member left (and sign-up requests turned down or never answered), and sign-ins 30
+  days after last use. `vercel.json` has Vercel Cron call it once a day at `0 18 * * *`
+  UTC (02:00 in Singapore), as `Authorization: Bearer $CRON_SECRET`.
+  **Before the promotion to `main`, set `CRON_SECRET` in the project's Production
+  environment variables** (`openssl rand -base64 32`); until it is set the URL answers
+  `401` and nothing is erased by age. Check **Admin → Erasure requests**: its footer says
+  when the job last ran, or warns that it never has. On a self-hosted install, call the
+  same URL from host cron with the same header, once a day:
+  `curl -fsS -H "Authorization: Bearer $(cat /run/secrets/cron_secret)" https://<host>/api/retention/run`.
+  A run erases at most 200 households and 200 accounts, so a backlog clears over a few days.
 
 - **Accounts:** admins add members on **Admin → Team**, and approve there anyone who
   asks to join with Google. A fresh database has no admin to do either, so after
@@ -987,32 +1015,32 @@ work, since the check fetches pages and API responses but runs no JavaScript.
 
 ## Troubleshooting
 
-| Symptom                                                         | Cause and fix                                                                                                                                                                                        |
-| --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Cannot start: Configuration file not found at .../config.yaml` | Copy `config.example.yaml` to `config.yaml`, or point `CONFIG_PATH` at your file.                                                                                                                    |
-| `Cannot start: AUTH_SECRET is not set` (or `DATABASE_USER`...)  | Export the variable in the shell that starts the server or script. `db:migrate`, `db:seed` and `db:reset` never read `.env`.                                                                         |
-| `AUTH_SECRET must be a random value of at least 32 characters`  | It is short or looks like a placeholder (`changeme`, `example`...). Use `openssl rand -base64 32`.                                                                                                   |
-| `Set either X or X_FILE, not both.`                             | Unset one of them.                                                                                                                                                                                   |
-| `database.url: must not contain a username or password`         | Take the credentials out of the URL and export `DATABASE_USER` and `DATABASE_PASSWORD`.                                                                                                              |
-| `Found a .env file ... It is not used for app settings`         | Next loaded a `.env` from the directory the server runs in. Move settings to `config.yaml`, export secrets, delete it.                                                                               |
-| `Refusing to seed without --demo`                               | Type the flag: `npm run db:seed -- --demo`. Only ever on a development database.                                                                                                                     |
-| `Refusing to seed ...: it has users that are not demo users`    | That database has accounts of its own, so the seed wrote nothing. Seed a fresh database instead; for Compose's, `docker compose down -v`, which deletes its data.                                    |
-| `AUTH_SECRET is a public development value`                     | Compose's development secret reached a server outside `next dev`. Export your own: `openssl rand -base64 32`.                                                                                        |
-| `403` "This development server answers only on localhost."      | `npm run dev` was reached by another name, such as a LAN address or a tunnel. Open http://localhost:3000; for a phone, use the production build (see Quick start without Docker).                    |
-| `TEST_DATABASE_URL is not set` from the integration project     | Export it, e.g. `postgresql://postgres:postgres@localhost:5433/door_to_door_test`, with `docker compose up -d db-test` running.                                                                      |
-| The E2E suite cannot reach its database                         | It needs PostgreSQL on `localhost:5433` (`docker compose up -d db-test`), or set `E2E_DATABASE_URL`.                                                                                                 |
-| `check constraint "..._not_blank" ... is violated by some row`  | `db:migrate` met a blank unit, note, block name or street stored before #119. Run `npm run db:check-blank` to list them.                                                                             |
-| Members see "No session is running"                             | An admin starts one: **Admin**, open the session, **Start session**. Only one runs at a time.                                                                                                        |
-| "This unit is not on this session's list"                       | Members record only the session's picks. An admin lists it, then **Add households** on the session's page, or records it.                                                                            |
-| "This page expired." every time, over http                      | Safari on `localhost` or a LAN phone dropped the `Secure` CSRF cookie (`MissingCSRF` logged), so reloading does not help. Set `auth.secureCookies: false`.                                           |
-| "That Google account can't sign in here."                       | Not on **Admin → Team**, outside `auth.google.domains` or spelled unlike Google's; unverified; a personal Google account on a Workspace domain; or deactivated. Add, fix or restore it.              |
-| "Could not sign out."                                           | No signal, or the server could not end the sign-in (`EventError` logged). The phone is still signed in; try again.                                                                                   |
-| "Google sign-in didn't finish."                                 | The round trip failed. Check that the OAuth client's redirect URI is `<public origin>/api/auth/callback/google` and that `AUTH_GOOGLE_SECRET` is right; the server log names the Auth.js error type. |
-| Every phone shows "Signed out" after upgrading                  | Tokens from before sign-ins were recorded (#125) name no sign-in, so each phone signs in once more. Records not yet sent stay on the phone and send after.                                           |
-| Older iPhones stay on "The server is busy" and never send       | The proxy hides the public host, so their writes get `403`. Pass `Host` or set `X-Forwarded-Host` (see Deployment).                                                                                  |
-| A new deploy does not show up on a phone                        | Updates are prompted, never forced. The banner waits while the member still has records being sent; tap it once it appears.                                                                          |
-| The service worker never registers in development               | By design: it is enabled only in production builds. Use `npm run build && npm run start:standalone`.                                                                                                 |
-| The dev server does not hot-reload in Docker                    | Compose sets `WATCHPACK_POLLING`; if you run `next dev` in another container, set it too.                                                                                                            |
+| Symptom                                                         | Cause and fix                                                                                                                                                                                                                  |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `Cannot start: Configuration file not found at .../config.yaml` | Copy `config.example.yaml` to `config.yaml`, or point `CONFIG_PATH` at your file.                                                                                                                                              |
+| `Cannot start: AUTH_SECRET is not set` (or `DATABASE_USER`...)  | Export the variable in the shell that starts the server or script. `db:migrate`, `db:seed` and `db:reset` never read `.env`.                                                                                                   |
+| `AUTH_SECRET must be a random value of at least 32 characters`  | It is short or looks like a placeholder (`changeme`, `example`...). Use `openssl rand -base64 32`.                                                                                                                             |
+| `Set either X or X_FILE, not both.`                             | Unset one of them.                                                                                                                                                                                                             |
+| `database.url: must not contain a username or password`         | Take the credentials out of the URL and export `DATABASE_USER` and `DATABASE_PASSWORD`.                                                                                                                                        |
+| `Found a .env file ... It is not used for app settings`         | Next loaded a `.env` from the directory the server runs in. Move settings to `config.yaml`, export secrets, delete it.                                                                                                         |
+| `Refusing to seed without --demo`                               | Type the flag: `npm run db:seed -- --demo`. Only ever on a development database.                                                                                                                                               |
+| `Refusing to seed ...: it has users that are not demo users`    | That database has accounts of its own, so the seed wrote nothing. Seed a fresh database instead; for Compose's, `docker compose down -v`, which deletes its data.                                                              |
+| `AUTH_SECRET is a public development value`                     | Compose's development secret reached a server outside `next dev`. Export your own: `openssl rand -base64 32`.                                                                                                                  |
+| `403` "This development server answers only on localhost."      | `npm run dev` was reached by another name, such as a LAN address or a tunnel. Open http://localhost:3000; for a phone, use the production build (see Quick start without Docker).                                              |
+| `TEST_DATABASE_URL is not set` from the integration project     | Export it, e.g. `postgresql://postgres:postgres@localhost:5433/door_to_door_test`, with `docker compose up -d db-test` running.                                                                                                |
+| The E2E suite cannot reach its database                         | It needs PostgreSQL on `localhost:5433` (`docker compose up -d db-test`), or set `E2E_DATABASE_URL`.                                                                                                                           |
+| `check constraint "..._not_blank" ... is violated by some row`  | `db:migrate` met a blank unit, note, block name or street stored before #119. Run `npm run db:check-blank` to list them.                                                                                                       |
+| Members see "No session is running"                             | An admin starts one: **Admin**, open the session, **Start session**. Only one runs at a time.                                                                                                                                  |
+| "This page expired." every time, over http                      | Safari on `localhost` or a LAN phone dropped the `Secure` CSRF cookie (`MissingCSRF` logged), so reloading does not help. Set `auth.secureCookies: false`.                                                                     |
+| "That Google account can't sign in here."                       | Not on **Admin → Team**, outside `auth.google.domains` or spelled unlike Google's; unverified; a personal Google account on a Workspace domain; or deactivated. Add, fix or restore it.                                        |
+| "Could not sign out."                                           | No signal, or the server could not end the sign-in (`EventError` logged). The phone is still signed in; try again.                                                                                                             |
+| "Google sign-in didn't finish."                                 | The round trip failed. Check that the OAuth client's redirect URI is `<public origin>/api/auth/callback/google` and that `AUTH_GOOGLE_SECRET` is right; the server log names the Auth.js error type.                           |
+| "Sign-in didn't finish."                                        | The email form got no answer: no signal, or the server sent back a page that is not JSON (a platform 5xx or a proxy page). Signing in again works once there is signal. If every phone gets it every time, look at the server. |
+| Every phone shows "Signed out" after upgrading                  | Tokens from before sign-ins were recorded (#125) name no sign-in, so each phone signs in once more. Records not yet sent stay on the phone and send after.                                                                     |
+| Older iPhones stay on "The server is busy" and never send       | The proxy hides the public host, so their writes get `403`. Pass `Host` or set `X-Forwarded-Host` (see Deployment).                                                                                                            |
+| A new deploy does not show up on a phone                        | Updates are prompted, never forced. The banner waits while the member still has records being sent; tap it once it appears.                                                                                                    |
+| The service worker never registers in development               | By design: it is enabled only in production builds. Use `npm run build && npm run start:standalone`.                                                                                                                           |
+| The dev server does not hot-reload in Docker                    | Compose sets `WATCHPACK_POLLING`; if you run `next dev` in another container, set it too.                                                                                                                                      |
 
 ## Project structure
 

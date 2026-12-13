@@ -7,7 +7,7 @@ import { type ApprovalChange, ApprovalRequests } from "@/components/admin/approv
 import type { User, UserList } from "@/generated/types.gen";
 import { apiFetch } from "@/lib/api-client";
 import { failureLine } from "@/lib/failure-line";
-import { useRefusalFocus } from "@/lib/hooks/use-refusal-focus";
+import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import { useRole } from "@/lib/hooks/use-role";
 import { formatDay } from "@/lib/history/dates";
 import { ConfirmDialog, SheetPresence } from "@/components/ui/sheet";
@@ -36,10 +36,10 @@ export function MemberList({ googleDomains }: { googleDomains: readonly string[]
   const [failure, setFailure] = useState<{ at: string; message: string } | null>(null);
   /* The failure and the controls it is about, scrolled into view together. */
   const failureBlock = useRef<HTMLDivElement>(null);
-  /* Every row's buttons are disabled while a change is out. A refusal gives
-     focus back to the one pressed, in its row, before the scroll (D-208-4);
+  /* Every row's buttons are disabled while a change is out. Every outcome
+     gives focus back to the one pressed, in its row, before the scroll (D-208-4);
      Deactivate's is noted on the row, never on its confirm. */
-  const { notePress, refused } = useRefusalFocus();
+  const { notePress, giveBack } = usePressFocus();
 
   const load = useCallback(async () => {
     try {
@@ -108,9 +108,9 @@ export function MemberList({ googleDomains }: { googleDomains: readonly string[]
          message keeps one rule in one place rather than two that can drift. */
       setFailure({ at: user.id, message: failureLine(error, "Could not make that change.") });
       setDeactivating(null);
-      refused();
     } finally {
       setBusy(false);
+      giveBack();
     }
   }
 

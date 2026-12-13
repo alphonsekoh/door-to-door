@@ -1,8 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type * as ApiClientModule from "@/lib/api-client";
 import type { FollowUp } from "@/generated/types.gen";
-import { groupListedByHousehold, loadAllListed } from "@/lib/follow-ups/listed";
-import { groupForPicking, householdIdsOf } from "@/lib/follow-ups/pick";
+import {
+  groupListedByHousehold,
+  loadAllListed,
+  loadAllListedHouseholds,
+} from "@/lib/follow-ups/listed";
 
 const { apiFetch } = vi.hoisted(() => ({ apiFetch: vi.fn() }));
 vi.mock("@/lib/api-client", async () => {
@@ -66,11 +69,57 @@ describe("groupListedByHousehold", () => {
     ]);
     expect(groups[0]).toMatchObject({ blockName: "123", unitNumber: "#0h2" });
   });
+});
 
-  it("counts what the New session picker counts", () => {
-    expect(groupListedByHousehold(notes)).toHaveLength(
-      householdIdsOf(groupForPicking(notes)).length,
-    );
-    expect(groupListedByHousehold(notes)).toHaveLength(4);
+describe("loadAllListedHouseholds", () => {
+  const entry = (id: string) => ({ household: { id }, notes: [] });
+  const households = (ids: string[], hasMore: boolean) => ({
+    data: ids.map(entry),
+    pagination: { limit: 2, offset: 0, total: 99, hasMore },
+  });
+
+  it("walks every page of the list by household", async () => {
+    apiFetch
+      .mockResolvedValueOnce(households(["a", "b"], true))
+      .mockResolvedValueOnce(households(["c"], false));
+    expect((await loadAllListedHouseholds(2)).map((row) => row.household.id)).toEqual([
+      "a",
+      "b",
+      "c",
+    ]);
+    expect(apiFetch.mock.calls.map(([path]) => String(path))).toEqual([
+      "/households/listed?limit=2&offset=0",
+      "/households/listed?limit=2&offset=2",
+    ]);
+  });
+
+  it("keeps a household once when a page hands it back again", async () => {
+    apiFetch
+      .mockResolvedValueOnce(households(["a", "b"], true))
+      .mockResolvedValueOnce(households(["b", "c"], false));
+    expect((await loadAllListedHouseholds()).map((row) => row.household.id)).toEqual([
+      "a",
+      "b",
+      "c",
+    ]);
+  });
+
+  it("stops on an empty page though the server says there is more", async () => {
+    apiFetch.mockResolvedValueOnce(households([], true));
+    expect(await loadAllListedHouseholds()).toEqual([]);
+    expect(apiFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads a hundred at a time unless told otherwise", async () => {
+    apiFetch.mockResolvedValueOnce(households(["a"], false));
+    await loadAllListedHouseholds();
+    expect(String(apiFetch.mock.calls[0]?.[0])).toContain("limit=100&offset=0");
+  });
+
+  it("fails the whole read when a page fails", async () => {
+    apiFetch
+      .mockResolvedValueOnce(households(["a"], true))
+      .mockRejectedValueOnce(new Error("offline"));
+    await expect(loadAllListedHouseholds(1)).rejects.toThrow("offline");
   });
 });

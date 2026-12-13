@@ -16,9 +16,10 @@ function directives(development: boolean): Map<string, string[]> {
 }
 
 describe("the Content Security Policy", () => {
-  it("only reports for now, until a real-device pass shows no violations (#146)", () => {
-    expect(CSP_HEADER).toBe("Content-Security-Policy-Report-Only");
-    expect(asMap(false).has("Content-Security-Policy")).toBe(false);
+  it("is enforced, not report-only (#146)", () => {
+    expect(CSP_HEADER).toBe("Content-Security-Policy");
+    expect(asMap(false).has("Content-Security-Policy")).toBe(true);
+    expect(asMap(false).has("Content-Security-Policy-Report-Only")).toBe(false);
   });
 
   it("allows only this origin, plus what Next and the noise texture need", () => {
@@ -56,8 +57,8 @@ describe("the Content Security Policy", () => {
   it.each([true, false])(
     "neither upgrades requests nor reports anywhere (development: %s)",
     (development) => {
-      // Upgrading would break plain-http runs once enforced, and a report
-      // endpoint would be an unauthenticated write.
+      // Upgrading would break plain-http runs, and a report endpoint would be
+      // an unauthenticated write.
       const names = [...directives(development).keys()];
       expect(names).not.toContain("upgrade-insecure-requests");
       expect(names).not.toContain("report-uri");
@@ -71,7 +72,7 @@ describe("the other headers", () => {
     const headers = asMap(development);
     headers.delete(CSP_HEADER);
     expect(Object.fromEntries(headers)).toEqual({
-      "Strict-Transport-Security": "max-age=63072000",
+      "Strict-Transport-Security": "max-age=63072000; includeSubDomains",
       "X-Content-Type-Options": "nosniff",
       "Referrer-Policy": "same-origin",
       "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
@@ -79,9 +80,9 @@ describe("the other headers", () => {
     });
   });
 
-  it("keeps HSTS to this host, without preload, until the domain is chosen (#146)", () => {
+  it("sends HSTS with includeSubDomains but without preload (#146)", () => {
     const hsts = asMap(false).get("Strict-Transport-Security");
-    expect(hsts).not.toMatch(/includeSubDomains/i);
+    expect(hsts).toMatch(/includeSubDomains/);
     expect(hsts).not.toMatch(/preload/i);
   });
 });

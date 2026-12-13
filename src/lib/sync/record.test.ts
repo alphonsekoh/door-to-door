@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { buildQueuedVisit } from "@/lib/sync/enqueue";
-import { CORRUPT, isCorrupt, isExpired, isSent, readRecord } from "@/lib/sync/record";
+import {
+  CORRUPT,
+  HOUSEHOLD_ERASED,
+  isCorrupt,
+  isErased,
+  isExpired,
+  isSent,
+  isUnsentBefore,
+  readRecord,
+} from "@/lib/sync/record";
 
 const NOW = Date.parse("2026-10-15T10:00:00.000Z");
 
@@ -63,9 +72,14 @@ describe("readRecord", () => {
     expect(isCorrupt(readRecord({ ...good, skewCount: null }))).toBe(false);
   });
 
-  it("keeps a salvaged record's place in the queue only when its time is readable", () => {
-    expect(readRecord({ ...good, attempts: -1 }).enqueuedAt).toBe(NOW);
-    expect(readRecord({ ...good, attempts: -1, enqueuedAt: "noon" }).enqueuedAt).toBe(0);
+  it("ages a salvaged record from its knock, so damaged bookkeeping never makes it look ancient", () => {
+    const saved = Date.parse(good.item.clientCreatedAt);
+    expect(readRecord({ ...good, attempts: -1 }).enqueuedAt).toBe(saved);
+    expect(readRecord({ ...good, attempts: -1, enqueuedAt: "noon" }).enqueuedAt).toBe(saved);
+    expect(readRecord({ ...good, attempts: -1, enqueuedAt: 0 }).enqueuedAt).toBe(saved);
+    // The older of the two, so a restamped record is not kept past its 30 days.
+    expect(readRecord({ ...good, attempts: -1, enqueuedAt: saved - 5 }).enqueuedAt).toBe(saved - 5);
+    expect(readRecord({ ...good, attempts: -1, enqueuedAt: saved + 5 }).enqueuedAt).toBe(saved);
   });
 
   it("does not salvage a record whose owner is lost, so it is never sent as anyone", () => {
@@ -110,6 +124,33 @@ describe("readRecord", () => {
   });
 });
 
+describe("readRecord, for a value a newer server sent (#297)", () => {
+  const newer = {
+    id: good.id,
+    householdId: "0190a000-0000-7000-8000-0000000000aa",
+    sessionId: "0190a000-0000-7000-8000-0000000000cc",
+    member: { id: "0190a000-0000-7000-8000-00000000000b", name: "Ben" },
+    team: null,
+    interestLevel: "maybe",
+    description: "",
+    clientCreatedAt: "2026-10-15T09:00:00.000Z",
+    createdAt: "2026-10-15T09:00:00.000Z",
+    updatedAt: "2026-10-15T09:00:00.000Z",
+  };
+
+  it("keeps a sent record whose server copy holds a newer level, rather than sending it again", () => {
+    const sent = { ...good, state: "synced", syncedAt: NOW, serverVisit: newer };
+    const read = readRecord(structuredClone(sent));
+    expect(read).toEqual(sent);
+    expect(read.state).toBe("synced");
+  });
+
+  it("still sends again a record whose server copy is not a visit at all", () => {
+    const read = readRecord({ ...good, state: "synced", syncedAt: NOW, serverVisit: { id: 1 } });
+    expect(read.state).toBe("queued");
+  });
+});
+
 describe("isExpired", () => {
   it("expires only records sent before the cut-off", () => {
     const sent = { ...good, state: "synced" as const, syncedAt: NOW };
@@ -128,5 +169,34 @@ describe("isSent", () => {
     for (const state of ["queued", "failed", "held", "quarantined"] as const) {
       expect(isSent({ ...sent, state })).toBe(false);
     }
+  });
+});
+
+describe("isErased and isUnsentBefore (#279)", () => {
+  const stub = {
+    ...good,
+    state: "synced" as const,
+    syncedAt: NOW,
+    lastError: { code: HOUSEHOLD_ERASED },
+  };
+
+  it("knows a stub by its state and its refusal, and a sent record is not one", () => {
+    expect(isErased(stub)).toBe(true);
+    expect(isErased({ ...stub, lastError: null })).toBe(false);
+    expect(isErased({ ...stub, state: "held" })).toBe(false);
+  });
+
+  it("expires a stub with the sent records, after their 24 hours", () => {
+    expect(isExpired(stub, NOW + 1)).toBe(true);
+    expect(isExpired(stub, NOW)).toBe(false);
+    expect(isSent(stub)).toBe(true);
+  });
+
+  it("counts a record unsent in any state but sent, up to and including the time", () => {
+    for (const state of ["queued", "failed", "held", "quarantined"] as const) {
+      expect(isUnsentBefore({ ...good, state, enqueuedAt: NOW }, NOW)).toBe(true);
+      expect(isUnsentBefore({ ...good, state, enqueuedAt: NOW + 1 }, NOW)).toBe(false);
+    }
+    expect(isUnsentBefore({ ...good, state: "synced", enqueuedAt: 0 }, NOW)).toBe(false);
   });
 });

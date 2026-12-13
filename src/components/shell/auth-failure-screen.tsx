@@ -1,5 +1,6 @@
 "use client";
 
+import { BusyLabel } from "@/components/ui/busy-label";
 import { signOut } from "next-auth/react";
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { type AccountFailure, accountStore } from "@/lib/session/account-state";
@@ -85,7 +86,7 @@ export function AuthFailureScreen({ kind }: { kind: AccountFailure }) {
         role="alertdialog"
         aria-modal="true"
         aria-labelledby={headingId}
-        className="mx-auto flex min-h-full w-full max-w-screen-sm flex-col justify-center gap-4 px-6 focus:outline-none"
+        className="mx-auto flex min-h-full w-full max-w-column flex-col justify-center gap-4 px-6 focus:outline-none"
       >
         <h1 id={headingId} className="text-title font-semibold">
           {copy.heading}
@@ -110,7 +111,7 @@ export function AuthFailureScreen({ kind }: { kind: AccountFailure }) {
           }}
           className="min-h-14 w-full btn-primary rounded-xl text-title font-semibold"
         >
-          {busy ? "Signing out…" : copy.action}
+          <BusyLabel busy={busy} label={copy.action} busyLabel="Signing out…" />
         </button>
       </div>
     </div>

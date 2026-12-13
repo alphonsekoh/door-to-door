@@ -1,11 +1,12 @@
 "use client";
 
+import { BusyLabel } from "@/components/ui/busy-label";
 import { signOut, useSession } from "next-auth/react";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { User } from "@/generated/types.gen";
 import { ApiRequestError, apiFetch } from "@/lib/api-client";
 import { failureLine } from "@/lib/failure-line";
-import { useRefusalFocus } from "@/lib/hooks/use-refusal-focus";
+import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import { useRole } from "@/lib/hooks/use-role";
 import { reloadPage } from "@/lib/session/navigate";
 import { MAX_NAME_LENGTH, checkOwnName, nameLength } from "@/lib/session/own-name";
@@ -28,7 +29,7 @@ export function WaitingScreen({ account }: { account: WaitingAccount }) {
   const [signingOut, setSigningOut] = useState(false);
   const [signOutFailure, setSignOutFailure] = useState<string | null>(null);
   const signOutBlock = useRef<HTMLDivElement>(null);
-  const signOutFocus = useRefusalFocus();
+  const signOutFocus = usePressFocus();
   const address = account.email ?? "this account";
 
   /* Brought into view clear of the bottom of the screen, as on Account. */
@@ -44,7 +45,7 @@ export function WaitingScreen({ account }: { account: WaitingAccount }) {
     } catch {
       setSignOutFailure("Could not sign out. Check your connection and try again.");
       setSigningOut(false);
-      signOutFocus.refused();
+      signOutFocus.giveBack();
     }
   }
 
@@ -64,7 +65,7 @@ export function WaitingScreen({ account }: { account: WaitingAccount }) {
         }}
         className="min-h-12 w-full btn-secondary rounded-xl text-body font-medium"
       >
-        {signingOut ? "Signing out…" : "Sign out"}
+        <BusyLabel busy={signingOut} label="Sign out" busyLabel="Signing out…" />
       </button>
     </div>
   );
@@ -111,7 +112,7 @@ function NameForm({ initial }: { initial: string | null }) {
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
-  const focus = useRefusalFocus();
+  const focus = usePressFocus();
 
   async function save(): Promise<void> {
     setSaved(false);
@@ -138,9 +139,9 @@ function NameForm({ initial }: { initial: string | null }) {
         return;
       }
       setFailure(failureLine(error, "Could not save your name."));
-      focus.refused();
     } finally {
       setSaving(false);
+      focus.giveBack();
     }
   }
 
@@ -192,7 +193,7 @@ function NameForm({ initial }: { initial: string | null }) {
         disabled={saving}
         className="min-h-12 w-full btn-secondary rounded-xl text-body font-medium"
       >
-        {saving ? "Saving…" : "Save name"}
+        <BusyLabel busy={saving} label="Save name" busyLabel="Saving…" />
       </button>
     </form>
   );

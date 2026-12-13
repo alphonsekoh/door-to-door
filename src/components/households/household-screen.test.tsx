@@ -1,9 +1,14 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
+import { focusDropped, pressByKey } from "../../../test/focus-dropped";
+import { LINE_HEIGHT, linesPushDown } from "../../../test/lines-push-down";
 import { HouseholdScreen } from "@/components/households/household-screen";
 import type { FollowUp, HouseholdHistory } from "@/generated/types.gen";
 import { ApiRequestError } from "@/lib/api-client";
+import { at } from "../../../test/at";
 import type * as ApiClientModule from "@/lib/api-client";
+import { historyPath } from "@/lib/households/history-pages";
 
 const { apiFetch } = vi.hoisted(() => ({ apiFetch: vi.fn() }));
 vi.mock("@/lib/api-client", async () => {
@@ -393,7 +398,7 @@ describe("HouseholdScreen", () => {
     expect(await screen.findByText(/Done by Ben Lim/)).toBeInTheDocument();
   });
 
-  it("keeps the unit on screen when a re-read fails", async () => {
+  it("keeps the unit on screen when a re-read fails, and says it may be out of date", async () => {
     serve((call) =>
       call === 1 ? { ...history, followUps: [owed] } : Promise.reject(new TypeError("offline")),
     );
@@ -404,6 +409,18 @@ describe("HouseholdScreen", () => {
     });
     expect(screen.getByText("#05-123")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Could not load this unit. What is shown may be out of date.",
+    );
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    const row = screen.getByText("Marked done. What is shown may be out of date.");
+    expect(row.tagName).toBe("P");
+    expect(row).toHaveClass("notice-info");
+    expect(row).not.toHaveAttribute("role");
+    expect(
+      row.compareDocumentPosition(screen.getByRole("button", { name: "Mark done" })) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
   it("lets only the newest of two re-reads land", async () => {
@@ -429,5 +446,429 @@ describe("HouseholdScreen", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(screen.getByText("Mrs Lee")).toBeInTheDocument();
     expect(screen.queryByText("Mr Tan")).not.toBeInTheDocument();
+  });
+});
+
+/* What the page's actions said takes focus when the button that opened the
+   sheet has gone (#300). A tap focuses no button, so only the sheet's own
+   return can do it. */
+describe("the page's notice takes focus as the sheet closes (#300)", () => {
+  const sendFrom = async (name: string, field: string, send: string) => {
+    const [header] = await screen.findAllByRole("button", { name });
+    if (header === undefined) throw new Error("expected the header action");
+    fireEvent.click(header);
+    const sheet = within(screen.getByRole("dialog"));
+    fireEvent.change(sheet.getByLabelText(field), { target: { value: "Call back" } });
+    const submit = sheet.getByRole("button", { name: send });
+    await waitFor(() => {
+      expect(submit).toBeEnabled();
+    });
+    fireEvent.click(submit);
+  };
+
+  it("takes a member's suggestion, once the button became the line that says it waits", async () => {
+    const mine: FollowUp = { ...owed, id: "s1", status: "suggested" };
+    serve((call) => (call === 1 ? history : { ...history, followUps: [mine] }));
+    render(<HouseholdScreen householdId="h1" />);
+    await sendFrom("Suggest a return visit", "Why should we go back?", "Send suggestion");
+
+    const line = await screen.findByText("Suggestion sent. An admin will review it.");
+    await waitFor(() => {
+      expect(line).toHaveFocus();
+    });
+    expect(line).toHaveAttribute("tabindex", "-1");
+    expect(line).toHaveAttribute("role", "status");
+    expect(screen.queryByRole("button", { name: "Suggest a return visit" })).toBeNull();
+  });
+
+  it("takes an admin's addition", async () => {
+    useRole.mockReturnValue({ userId: "admin", isAdmin: true });
+    serve((call) => (call === 1 ? history : { ...history, followUps: [owed] }));
+    render(<HouseholdScreen householdId="h1" />);
+    await sendFrom("Add to follow-up list", "What should the next visit do?", "Add to list");
+
+    const line = await screen.findByText("Added to the follow-up list.");
+    await waitFor(() => {
+      expect(line).toHaveFocus();
+    });
+  });
+
+  it("takes an admin's listing of a waiting suggestion", async () => {
+    useRole.mockReturnValue({ userId: "admin", isAdmin: true });
+    const waiting: FollowUp = {
+      ...owed,
+      id: "s7",
+      status: "suggested",
+      author: { id: "u2", name: "Ben Lim", image: null },
+    };
+    serve((call) => ({
+      ...history,
+      followUps: [call === 1 ? waiting : { ...waiting, status: "listed" }],
+    }));
+    render(<HouseholdScreen householdId="h1" />);
+    const [header] = await screen.findAllByRole("button", { name: "Add to follow-up list" });
+    if (header === undefined) throw new Error("expected the header action");
+    fireEvent.click(header);
+    const confirm = within(screen.getByRole("dialog")).getByRole("button", { name: "Add to list" });
+    await waitFor(() => {
+      expect(confirm).toBeEnabled();
+    });
+    fireEvent.click(confirm);
+
+    const line = await screen.findByText("Added to the follow-up list.");
+    await waitFor(() => {
+      expect(line).toHaveFocus();
+    });
+  });
+
+  it("clears an earlier notice as the button opens, so Cancel returns to the button", async () => {
+    useRole.mockReturnValue({ userId: "admin", isAdmin: true });
+    serve(() => history);
+    render(<HouseholdScreen householdId="h1" />);
+    await sendFrom("Add to follow-up list", "What should the next visit do?", "Add to list");
+    /* The notice taking focus is the last thing the sheet's close does, so the
+       member's next move comes after it. */
+    const notice = await screen.findByText("Added to the follow-up list.");
+    await waitFor(() => {
+      expect(notice).toHaveFocus();
+    });
+
+    const [header] = screen.getAllByRole("button", { name: "Add to follow-up list" });
+    if (header === undefined) throw new Error("expected the header action");
+    header.focus();
+    fireEvent.click(header);
+    expect(screen.queryByText("Added to the follow-up list.")).not.toBeInTheDocument();
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => {
+      expect(header).toHaveFocus();
+    });
+  });
+  it("clears an earlier notice as Add to follow-up list opens on a waiting suggestion, so Cancel returns to it", async () => {
+    useRole.mockReturnValue({ userId: "admin", isAdmin: true });
+    const waiting: FollowUp = {
+      ...owed,
+      id: "s7",
+      status: "suggested",
+      author: { id: "u2", name: "Ben Lim", image: null },
+    };
+    serve(() => ({ ...history, followUps: [waiting] }));
+    render(<HouseholdScreen householdId="h1" />);
+    const [header] = await screen.findAllByRole("button", { name: "Add to follow-up list" });
+    if (header === undefined) throw new Error("expected the header action");
+    fireEvent.click(header);
+    const confirm = within(screen.getByRole("dialog")).getByRole("button", { name: "Add to list" });
+    await waitFor(() => {
+      expect(confirm).toBeEnabled();
+    });
+    fireEvent.click(confirm);
+    const notice = await screen.findByText("Added to the follow-up list.");
+    await waitFor(() => {
+      expect(notice).toHaveFocus();
+    });
+
+    header.focus();
+    fireEvent.click(header);
+    expect(screen.queryByText("Added to the follow-up list.")).not.toBeInTheDocument();
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => {
+      expect(header).toHaveFocus();
+    });
+  });
+});
+
+/* A change saved, and every read of the unit after it failing until it heals (#324). */
+describe("a saved change whose re-read fails (#324)", () => {
+  const OUT = "What is shown may be out of date.";
+  let scrollBy: MockInstance<Window["scrollBy"]>;
+
+  beforeEach(() => {
+    scrollBy = linesPushDown();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function server(unit: HouseholdHistory, refuse = false) {
+    const control = {
+      saved: false,
+      heal: false,
+      healed: unit,
+      release: (): void => undefined,
+    };
+    apiFetch.mockImplementation((_path: string, init?: { method?: string }) => {
+      if (init?.method !== undefined) {
+        return new Promise((resolve, reject) => {
+          control.release = () => {
+            control.saved = true;
+            if (refuse) {
+              reject(new ApiRequestError(409, { error: { code: "conflict", message: "raw" } }));
+            } else {
+              resolve({});
+            }
+          };
+        });
+      }
+      return control.saved && !control.heal
+        ? Promise.reject(new TypeError("offline"))
+        : Promise.resolve(control.heal ? control.healed : unit);
+    });
+    return control;
+  }
+
+  async function land(control: { release: () => void }) {
+    await act(async () => {
+      control.release();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  }
+
+  /* The row's own line is the plain notice-info one, never the screen's status. */
+  const rowLine = () =>
+    screen.queryAllByText(new RegExp(`${OUT.replaceAll(".", "\\.")}$`), {
+      selector: "p.notice-info",
+    });
+  const screenLine = () => screen.getByText(/^Could not load this unit\./);
+  const withOwed = { ...history, followUps: [owed] };
+
+  it("puts the line after the header's notice and before the panel, and no line on the row for a header action", async () => {
+    const control = server({
+      ...history,
+      followUps: [{ ...owed, doneAt: AT, doneBy: { id: "u2", name: "Ben Lim", image: null } }],
+    });
+    useRole.mockReturnValue({ userId: "u1", isAdmin: true });
+    render(<HouseholdScreen householdId="h1" />);
+    fireEvent.click(
+      await screen
+        .findAllByRole("button", { name: "Add to follow-up list" })
+        .then((all) => at(all, 0)),
+    );
+    fireEvent.change(screen.getByLabelText("What should the next visit do?"), {
+      target: { value: "Call back" },
+    });
+    const add = screen.getByRole("button", { name: "Add to list" });
+    await waitFor(() => {
+      expect(add).toBeEnabled();
+    });
+    fireEvent.click(add);
+    await land(control);
+
+    const sent = await screen.findByText(/added|on the list/i, { selector: "p.notice-success" });
+    const line = await waitFor(screenLine);
+    const panel = screen.getByRole("region", { name: "What we know about this unit" });
+    expect(sent.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(line.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText(/Done by Ben Lim/)).toBeInTheDocument();
+    expect(rowLine()).toHaveLength(0);
+    expect(sent).toHaveFocus();
+  });
+
+  it("re-sends the same read on Try again, and gives focus back to it when the press dropped it", async () => {
+    const user = userEvent.setup();
+    const control = server(withOwed);
+    render(<HouseholdScreen householdId="h1" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Mark done" }));
+    await land(control);
+    await waitFor(screenLine);
+
+    let fail: (reason: unknown) => void = () => undefined;
+    apiFetch.mockClear();
+    apiFetch.mockImplementation(
+      () =>
+        new Promise<HouseholdHistory>((_resolve, reject) => {
+          fail = reject;
+        }),
+    );
+    await pressByKey(user, screen.getByRole("button", { name: "Try again" }));
+    await focusDropped();
+    expect(apiFetch).toHaveBeenCalledWith(historyPath("h1"));
+    await act(async () => {
+      fail(new TypeError("offline"));
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Try again" })).toHaveFocus();
+    });
+  });
+
+  it("says the server's own words when the re-read is refused", async () => {
+    const control = server(withOwed);
+    render(<HouseholdScreen householdId="h1" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Mark done" }));
+    apiFetch.mockImplementation((_path: string, init?: { method?: string }) => {
+      if (init?.method !== undefined) return Promise.resolve({});
+      return control.saved
+        ? Promise.reject(
+            new ApiRequestError(404, { error: { code: "not_found", message: "No such unit." } }),
+          )
+        : Promise.resolve(withOwed);
+    });
+    await act(async () => {
+      control.saved = true;
+      control.release();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(await screen.findByText(`No such unit. ${OUT}`)).toBeInTheDocument();
+  });
+
+  it("says Loaded. and takes focus there once Try again reads, and the unit is redrawn", async () => {
+    const user = userEvent.setup();
+    const control = server(withOwed);
+    render(<HouseholdScreen householdId="h1" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Mark done" }));
+    await land(control);
+    await waitFor(screenLine);
+
+    let answer: (value: HouseholdHistory) => void = () => undefined;
+    apiFetch.mockImplementation(
+      () =>
+        new Promise<HouseholdHistory>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    await pressByKey(user, screen.getByRole("button", { name: "Try again" }));
+    await focusDropped();
+    await act(async () => {
+      answer({ ...history, household: { ...history.household, name: "Mrs Lee" }, followUps: [] });
+      await Promise.resolve();
+    });
+    expect(screen.getByText("Loaded.")).toHaveFocus();
+    expect(screen.queryAllByText(new RegExp(OUT))).toHaveLength(0);
+    expect(screen.getByText("Mrs Lee")).toBeInTheDocument();
+  });
+
+  it("takes the row's line away with a whole read that keeps the row", async () => {
+    const control = server(withOwed);
+    render(<HouseholdScreen householdId="h1" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Mark done" }));
+    await land(control);
+    await waitFor(() => {
+      expect(rowLine()).toHaveLength(1);
+    });
+
+    control.heal = true;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await screen.findByText("Loaded.");
+    expect(rowLine()).toHaveLength(0);
+    expect(screen.getByText("Bring the flyer.")).toBeInTheDocument();
+  });
+
+  it("says nothing on the row after an edit, though the page says it may be out of date", async () => {
+    const control = server(withOwed);
+    render(<HouseholdScreen householdId="h1" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    const save = screen.getByRole("button", { name: "Save changes" });
+    fireEvent.change(screen.getByLabelText("What should the next visit do?"), {
+      target: { value: "Bring two flyers" },
+    });
+    await waitFor(() => {
+      expect(save).toBeEnabled();
+    });
+    fireEvent.click(save);
+    await land(control);
+
+    await waitFor(screenLine);
+    expect(rowLine()).toHaveLength(0);
+  });
+
+  it("says nothing on the row for a refusal", async () => {
+    const control = server(withOwed, true);
+    render(<HouseholdScreen householdId="h1" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Mark done" }));
+    await land(control);
+
+    await waitFor(screenLine);
+    expect(rowLine()).toHaveLength(0);
+  });
+
+  it("gives Mark done its focus back when the press dropped it and the re-read failed", async () => {
+    const user = userEvent.setup();
+    const control = server(withOwed);
+    render(<HouseholdScreen householdId="h1" />);
+    const button = await screen.findByRole("button", { name: "Mark done" });
+    await pressByKey(user, button);
+    await focusDropped();
+    await land(control);
+
+    await waitFor(screenLine);
+    expect(screen.getByRole("button", { name: "Mark done" })).toHaveFocus();
+  });
+
+  it("keeps the pressed button where it was on a tap, and the rows above shift up", async () => {
+    const control = server(withOwed);
+    render(<HouseholdScreen householdId="h1" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Mark done" }), { detail: 1 });
+    await land(control);
+    await waitFor(() => {
+      expect(rowLine()).toHaveLength(1);
+    });
+    expect(scrollBy).toHaveBeenCalledWith({ top: LINE_HEIGHT, behavior: "instant" });
+  });
+
+  it("shows nothing for a late failure of a read a newer one overtook", async () => {
+    let failFirst: (reason: unknown) => void = () => undefined;
+    let reads = 0;
+    apiFetch.mockImplementation((_path: string, init?: { method?: string }) => {
+      if (init?.method !== undefined) return Promise.resolve({});
+      reads += 1;
+      if (reads === 1) return Promise.resolve(withOwed);
+      if (reads === 2) {
+        return new Promise<HouseholdHistory>((_resolve, reject) => {
+          failFirst = reject;
+        });
+      }
+      return Promise.resolve({ ...history, followUps: [] });
+    });
+    render(<HouseholdScreen householdId="h1" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Mark done" }));
+    await waitFor(() => {
+      expect(reads).toBe(2);
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Mark done" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "Mark done" })).not.toBeInTheDocument();
+    });
+    await act(async () => {
+      failFirst(new TypeError("offline"));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(screen.queryAllByText(new RegExp(OUT))).toHaveLength(0);
+    expect(rowLine()).toHaveLength(0);
+  });
+});
+
+/* A row that leaves above the pressed one in the same read does not move its sentence (#328). */
+describe("the sentence of a note whose neighbour above left in the same read (#328)", () => {
+  it("is drawn between the notes that stay, by key, after an earlier read failed", async () => {
+    useRole.mockReturnValue({ userId: "admin", isAdmin: true });
+    const notes = [1, 2, 3, 4, 5, 6].map((n) => ({
+      ...owed,
+      id: `f${String(n)}`,
+      note: `Note ${String(n)}`,
+    }));
+    serve((call) => {
+      if (call === 1) return { ...history, followUps: notes };
+      if (call === 2) return Promise.reject(new TypeError("offline"));
+      return { ...history, followUps: notes.filter((one) => one.id !== "f3" && one.id !== "f4") };
+    });
+    const user = userEvent.setup();
+    render(<HouseholdScreen householdId="h1" />);
+    const first = await screen.findAllByRole("button", { name: "Mark done" });
+    fireEvent.click(at(first, 2));
+    await waitFor(() => {
+      expect(apiFetch).toHaveBeenCalledTimes(3);
+    });
+    const marks = screen.getAllByRole("button", { name: "Mark done" });
+    expect(marks).toHaveLength(6);
+    await pressByKey(user, at(marks, 3));
+
+    const line = await screen.findByText("Marked done.");
+    await waitFor(() => {
+      expect(line).toHaveFocus();
+    });
+    const item = line.closest("li");
+    expect(item?.previousElementSibling).toHaveTextContent("Note 2");
+    expect(item?.nextElementSibling).toHaveTextContent("Note 5");
   });
 });

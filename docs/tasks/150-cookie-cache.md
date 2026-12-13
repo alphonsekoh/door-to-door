@@ -49,7 +49,7 @@ reverted D-150-1 and D-150-2, rebuilt, and ran that check, which failed on
 
 - `/offline` still sends `s-maxage=31536000`. It sets no cookie, because the proxy skips
   `auth()` there (D-32-19), and it holds no member data, so it falls outside this rule.
-  Whether a CDN may keep it for a year is left to #146.
+  Whether a CDN may keep it for a year is settled by D-146-5: it may.
 - A request to `/api/auth/*` that carries no cookies gets two `authjs.csrf-token`
   cookies, one from the proxy and one from the route. This predates the PR (D-32-19). A
   browser keeps the last one, which matches the JSON token. A script that sends both back

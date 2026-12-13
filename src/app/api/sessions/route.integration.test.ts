@@ -181,3 +181,77 @@ describe("GET /api/sessions", () => {
     expect(body.data).toHaveLength(0);
   });
 });
+
+describe("each session's size", () => {
+  const BLOCK_A = "eeeeeeee-0000-4000-8001-000000000001";
+  const BLOCK_B = "eeeeeeee-0000-4000-8001-000000000002";
+  const HOUSE_A = "eeeeeeee-0000-4000-8003-000000000001";
+  const HOUSE_B = "eeeeeeee-0000-4000-8003-000000000002";
+  const BUSY = "eeeeeeee-0000-4000-8002-000000000001";
+  const QUIET = "eeeeeeee-0000-4000-8002-000000000002";
+  const DRAFT = "eeeeeeee-0000-4000-8002-000000000003";
+
+  type Entry = { id: string; blockCount: number; visitCount: number };
+  const sizes = async () => {
+    const body = (await (await GET(list())).json()) as { data: Entry[] };
+    return Object.fromEntries(
+      body.data.map((entry) => [entry.id, [entry.blockCount, entry.visitCount]]),
+    );
+  };
+
+  beforeEach(async () => {
+    await pool.query(
+      `INSERT INTO blocks (id, name, street) VALUES ($1,'123','Test Ave'), ($2,'125','Test Ave')`,
+      [BLOCK_A, BLOCK_B],
+    );
+    await pool.query(
+      `INSERT INTO households (id, block_id, unit_number) VALUES ($1,$3,'#01-01'), ($2,$4,'#01-01')`,
+      [HOUSE_A, HOUSE_B, BLOCK_A, BLOCK_B],
+    );
+    await pool.query(
+      `INSERT INTO outing_sessions (id, title, status, created_by, created_at) VALUES
+        ($1,'Busy','ended',$4, now() - interval '3 days'),
+        ($2,'Quiet','active',$4, now() - interval '2 days'),
+        ($3,'Draft','draft',$4, now() - interval '1 day')`,
+      [BUSY, QUIET, DRAFT, ADMIN],
+    );
+    await pool.query(
+      `INSERT INTO session_blocks (session_id, block_id) VALUES ($1,$3), ($1,$4), ($2,$3)`,
+      [BUSY, QUIET, BLOCK_A, BLOCK_B],
+    );
+    await pool.query(
+      `INSERT INTO visits (id, household_id, session_id, member_id, interest_level) VALUES
+        ('01960000-0000-7000-8283-000000000011',$1,$3,$4,'low'),
+        ('01960000-0000-7000-8283-000000000012',$1,$3,$4,'high'),
+        ('01960000-0000-7000-8283-000000000013',$2,$3,$5,'medium')`,
+      [HOUSE_A, HOUSE_B, BUSY, ADMIN, MEMBER],
+    );
+    asAdmin();
+  });
+
+  it("counts each session's blocks and visits, and not the next session's", async () => {
+    expect(await sizes()).toMatchObject({ [BUSY]: [2, 3], [QUIET]: [1, 0] });
+  });
+
+  it("counts zero for a draft with nothing attached", async () => {
+    expect((await sizes())[DRAFT]).toEqual([0, 0]);
+  });
+
+  it("counts a follow-up session's blocks as its picked households' blocks", async () => {
+    await pool.query(
+      `INSERT INTO follow_ups (household_id, author_id, status, note) VALUES ($1,$2,'listed','Return')`,
+      [HOUSE_B, ADMIN],
+    );
+    const created = await POST(
+      create({ title: "Follow", kind: "follow_up", householdIds: [HOUSE_B] }),
+    );
+    const { id } = (await created.json()) as { id: string };
+    expect((await sizes())[id]).toEqual([1, 0]);
+  });
+
+  it("keeps the counts when the list is filtered and paged", async () => {
+    const body = (await (await GET(list("?status=ended&limit=1"))).json()) as { data: Entry[] };
+    expect(body.data).toHaveLength(1);
+    expect(body.data[0]).toMatchObject({ id: BUSY, blockCount: 2, visitCount: 3 });
+  });
+});

@@ -1,11 +1,12 @@
 import { drizzle } from "drizzle-orm/node-postgres";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getPool, resetDatabase, type Database } from "@/db/client";
+import { getPool, resetDatabase } from "@/db/client";
 import * as schema from "@/db/schema";
 import { createTestPool, signedInAs, truncateAll } from "@/db/testing";
 import { zGetActiveSessionResponse } from "@/generated/zod.gen";
 import { listHistory } from "@/server/history/service";
-import { listSessionBlocks } from "@/server/sessions/service";
+import { listHouseholdsOnFollowUpList } from "@/server/follow-ups/listed-households";
+import { listSessionBlocks, listSessions } from "@/server/sessions/service";
 import { attachTeams } from "@/server/teams/access";
 import {
   getHouseholdHistory,
@@ -27,7 +28,7 @@ const { GET: activeSession } = await import("@/app/api/sessions/active/route");
  */
 
 const pool = createTestPool();
-const db = drizzle(pool, { schema }) as unknown as Database;
+const db = drizzle(pool, { schema });
 const trips = trackRoundTrips(pool);
 
 const ADMIN = "25225225-0000-4000-8000-000000000001";
@@ -87,7 +88,7 @@ afterAll(async () => {
 describe("a block's unit list", () => {
   it("waits on four round trips for its eight queries", async () => {
     const { rows } = await listHouseholds(db, { blockId: BLOCK, limit: 100, offset: 0 });
-    expect(rows[0]?.latestVisit?.team?.members).toEqual([{ id: BEN, name: "Ben", image: null }]);
+    expect(rows[0]?.latestVisit.team?.members).toEqual([{ id: BEN, name: "Ben", image: null }]);
     // The block, the page and the total; the summaries and what is owed;
     // the latest visits; their teams.
     expect(trips.sent).toBe(8);
@@ -137,6 +138,31 @@ describe("Needs a return visit", () => {
     expect(total).toBe(1);
     expect(trips.sent).toBe(4);
     expect(trips.depth).toBe(2);
+  });
+});
+
+describe("Sessions", () => {
+  it("reads its page, with each session's size, and its total together", async () => {
+    const { rows, total } = await listSessions(db, { limit: 25, offset: 0 });
+    expect(rows[0]).toMatchObject({ id: SESSION, blockCount: 1, visitCount: 1 });
+    expect(total).toBe(1);
+    expect(trips.sent).toBe(2);
+    expect(trips.depth).toBe(1);
+  });
+});
+
+describe("the follow-up list by household", () => {
+  it("reads its page and total together, then the notes and latest visits together", async () => {
+    await pool.query(
+      `INSERT INTO follow_ups (household_id, author_id, status, note) VALUES ($1,$2,'listed','Go back')`,
+      [HOUSEHOLD, ADMIN],
+    );
+    trips.reset();
+    const { rows, total } = await listHouseholdsOnFollowUpList(db, { limit: 100, offset: 0 });
+    expect(rows[0]?.latestVisit?.team?.name).toBe("Ann & Ben");
+    expect(total).toBe(1);
+    expect(trips.sent).toBe(6);
+    expect(trips.depth).toBe(3);
   });
 });
 

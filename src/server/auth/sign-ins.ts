@@ -1,5 +1,5 @@
 import { and, desc, eq, gte, inArray, isNull, lt, ne, sql } from "drizzle-orm";
-import type { Database } from "@/db/client";
+import type { DbOrTx } from "@/db/client";
 import { signIns, users, type Approval, type Role } from "@/db/schema";
 import { describeDevice } from "@/lib/session/device";
 import { SESSION_MAX_AGE_SECONDS } from "@/server/auth/lifetime";
@@ -55,7 +55,7 @@ export function asUuid(value: unknown): string | null {
  * updateUser's order too, so the two cannot deadlock.
  */
 export async function startSignIn(
-  db: Database,
+  db: DbOrTx,
   userId: string,
   userAgent: string | null,
 ): Promise<string | null> {
@@ -120,7 +120,7 @@ export type SignInCheck =
  * old: a conditional UPDATE, so two requests at once write it once.
  */
 export async function checkSignIn(
-  db: Database,
+  db: DbOrTx,
   userId: string,
   claim: unknown,
 ): Promise<SignInCheck> {
@@ -169,7 +169,7 @@ export async function checkSignIn(
 }
 
 /* Sign-out: this sign-in only, and only if it is the user's. */
-export async function endSignIn(db: Database, userId: string, claim: unknown): Promise<void> {
+export async function endSignIn(db: DbOrTx, userId: string, claim: unknown): Promise<void> {
   const signInId = asUuid(claim);
   if (signInId === null) return;
   await db.delete(signIns).where(and(eq(signIns.id, signInId), eq(signIns.userId, userId)));
@@ -180,7 +180,7 @@ export async function endSignIn(db: Database, userId: string, claim: unknown): P
  * already over, though not yet pruned: it is left for that, and answered as
  * ended, as the list no longer shows it.
  */
-export async function endOneSignIn(db: Database, userId: string, signInId: string): Promise<void> {
+export async function endOneSignIn(db: DbOrTx, userId: string, signInId: string): Promise<void> {
   const ended = await db
     .delete(signIns)
     .where(
@@ -198,7 +198,7 @@ export async function endOneSignIn(db: Database, userId: string, signInId: strin
 
 /* Every sign-in of the user's but `keep`, the caller's own when it is their account. */
 export async function endAllSignIns(
-  db: Database,
+  db: DbOrTx,
   userId: string,
   keep: string | null = null,
 ): Promise<void> {
@@ -217,7 +217,7 @@ export type SignInView = {
 
 /* The live ones, most recently used first; `current` is the caller's own. */
 export async function listSignIns(
-  db: Database,
+  db: DbOrTx,
   userId: string,
   current: string,
 ): Promise<SignInView[]> {
