@@ -21,7 +21,8 @@ export type FollowUpFilters = { sessionId: string; from: string; to: string };
 
 export const NO_FOLLOW_UP_FILTERS: FollowUpFilters = { sessionId: "", from: "", to: "" };
 
-/* A day that exists: "2026-02-30" would roll over into March, so it must round-trip. */
+/* A day that exists: "2026-02-30" would roll over into March, so it must round-trip.
+   Any year is kept, as a half-typed one ("0002-") must stay in the field. */
 function asDay(value: string | null): string {
   const instant = value === null ? null : dueDayToInstant(value);
   return value !== null && instant !== null && instantToDueDay(instant) === value ? value : "";

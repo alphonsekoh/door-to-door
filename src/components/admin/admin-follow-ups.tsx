@@ -81,9 +81,7 @@ export function AdminFollowUps() {
     ),
   );
   const tab = parseFollowUpTab(new URLSearchParams(search));
-  /* Parsed twice: the compiler would take the fields as mutable once the object is passed on. */
   const { sessionId, from, to } = parseFollowUpFilters(new URLSearchParams(search));
-  const filters = parseFollowUpFilters(new URLSearchParams(search));
   const [now] = useState(() => new Date());
   const [state, setState] = useState<Held<Notes>>({ status: "loading" });
   const [counts, setCounts] = useState<Counts>({ review: null, list: null });
@@ -94,6 +92,8 @@ export function AdminFollowUps() {
   /* How many rows the list draws, read at the moment a change is made: a sheet's
      callback closes over the render it opened in (D-304-8). */
   const drawn = useRef(0);
+  /* The filters the tab counts were read for: a count never shows under others (D-363-9). */
+  const counted = useRef(`${sessionId}|${from}|${to}`);
   /* Show more is disabled while it reads, and gets focus back as it is
      enabled; on the last page an end line takes its place and focus, with no
      scroll (D-300-8). */
@@ -133,7 +133,7 @@ export function AdminFollowUps() {
       }
       const [reviewing, listed] = await Promise.all([
         total(review),
-        loadAllListed(100, followUpFilterQuery(narrowing)),
+        loadAllListed({ query: followUpFilterQuery(narrowing) }),
       ]);
       if (mine === counting.current) {
         setCounts({ review: reviewing, list: groupListedByHousehold(listed).length });
@@ -151,7 +151,7 @@ export function AdminFollowUps() {
       setBusy(true);
       try {
         if (tab === "list") {
-          const notes = await loadAllListed(100, followUpFilterQuery(narrowing));
+          const notes = await loadAllListed({ query: followUpFilterQuery(narrowing) });
           if (mine !== generation.current) return;
           setState((current) => answered(current, { notes, total: notes.length }, read));
           const groups = groupListedByHousehold(notes);
@@ -180,7 +180,7 @@ export function AdminFollowUps() {
                   offset: String(offset),
                 }).toString()}`,
               ).then((page) => ({ notes: page.data, total: page.pagination.total }))
-            : await readFollowUps(query, { upTo });
+            : await readFollowUps(query, { upTo, stale: () => mine !== generation.current });
         if (mine !== generation.current) return;
         setState((current) =>
           answered(
@@ -232,6 +232,11 @@ export function AdminFollowUps() {
   useEffect(() => {
     const timer = setTimeout(() => {
       clear();
+      const key = `${sessionId}|${from}|${to}`;
+      if (counted.current !== key) {
+        counted.current = key;
+        setCounts({ review: null, list: null });
+      }
       /* A tab reached by Back or Forward keeps the rows of the one left: a pick. */
       void load(0, "pick");
       void count();
@@ -243,7 +248,7 @@ export function AdminFollowUps() {
          lands in it must not be drawn (D-246-13). */
       generation.current += 1;
     };
-  }, [load, count, clear, loadSessions]);
+  }, [load, count, clear, loadSessions, sessionId, from, to]);
 
   /* A promotion or removal moves a note between tabs, so both re-read. */
   const reload = (read: Read = "reload") => {
@@ -261,7 +266,7 @@ export function AdminFollowUps() {
   const tabCount = (value: FollowUpTab): number | null =>
     value === "dismissed" ? null : counts[value];
 
-  const narrowed = hasFollowUpFilter(filters);
+  const narrowed = hasFollowUpFilter({ sessionId, from, to });
   const empty = narrowed ? { title: NO_MATCH, detail: null } : EMPTY[tab];
   const notes = state.status === "ready" ? state.data.notes : [];
   const groups = tab === "list" ? groupListedByHousehold(notes) : [];
@@ -303,7 +308,7 @@ export function AdminFollowUps() {
                 if (on) return;
                 setState({ status: "loading" });
                 rows.clear();
-                choose(toFollowUpSearch(value, filters));
+                choose(toFollowUpSearch(value, { sessionId, from, to }));
               }}
               className={`flex min-h-14 flex-[1_1_9ch] press flex-col items-center justify-center rounded-lg border px-2 py-1 text-body leading-tight font-medium ${
                 on ? "border-primary bg-primary text-primary-foreground" : "border-border-strong"
@@ -324,7 +329,7 @@ export function AdminFollowUps() {
           aria-label="Filter by session"
           value={sessionId}
           onChange={(event) => {
-            choose(toFollowUpSearch(tab, { ...filters, sessionId: event.target.value }));
+            choose(toFollowUpSearch(tab, { sessionId: event.target.value, from, to }));
           }}
           className="h-12 min-h-12 field"
         >
@@ -347,7 +352,7 @@ export function AdminFollowUps() {
               type="date"
               value={from}
               onChange={(event) => {
-                choose(toFollowUpSearch(tab, { ...filters, from: event.target.value }));
+                choose(toFollowUpSearch(tab, { sessionId, from: event.target.value, to }));
               }}
               className="min-h-12 field"
             />
@@ -362,7 +367,7 @@ export function AdminFollowUps() {
               type="date"
               value={to}
               onChange={(event) => {
-                choose(toFollowUpSearch(tab, { ...filters, to: event.target.value }));
+                choose(toFollowUpSearch(tab, { sessionId, from, to: event.target.value }));
               }}
               className="min-h-12 field"
             />

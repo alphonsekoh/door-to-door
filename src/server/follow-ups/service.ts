@@ -26,6 +26,8 @@ import { type FollowUpRow, selectFollowUps } from "@/server/visits/queries";
  *
  * Only an admin decides what is owed: an admin's note goes on the follow-up
  * list (`listed`), while a member's is a suggestion for an admin to review.
+ * The session filter is about where a note came from (its visit), not where it
+ * is attached: a note stays on its household whatever session it came from (D-07-5).
  * Removal is soft everywhere, so a declined suggestion can be explained.
  */
 

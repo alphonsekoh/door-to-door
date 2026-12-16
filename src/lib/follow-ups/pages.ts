@@ -23,7 +23,16 @@ export async function loadAllFollowUps(
  */
 export async function readFollowUps(
   query: Readonly<Record<string, string>>,
-  { upTo, pageSize = 100 }: { upTo: number; pageSize?: number },
+  {
+    upTo,
+    pageSize = 100,
+    stale,
+  }: {
+    upTo: number;
+    pageSize?: number;
+    /* True once a newer read has overtaken this one: the pages still to come are not fetched. */
+    stale?: () => boolean;
+  },
 ): Promise<{ notes: FollowUp[]; total: number }> {
   const notes = new Map<string, FollowUp>();
   let offset = 0;
@@ -36,7 +45,12 @@ export async function readFollowUps(
     const page = await apiFetch<FollowUpList>(`/follow-ups?${params.toString()}`);
     for (const note of page.data) notes.set(note.id, note);
     offset += page.data.length;
-    if (offset >= upTo || !page.pagination.hasMore || page.data.length === 0) {
+    if (
+      offset >= upTo ||
+      !page.pagination.hasMore ||
+      page.data.length === 0 ||
+      stale?.() === true
+    ) {
       return { notes: [...notes.values()], total: page.pagination.total };
     }
   }

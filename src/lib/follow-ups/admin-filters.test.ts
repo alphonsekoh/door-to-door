@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { instantToDueDay } from "@/lib/history/follow-ups";
 import type { SessionFields } from "@/generated/types.gen";
 import {
   followUpQuery,
@@ -36,6 +37,17 @@ describe("parseFollowUpFilters", () => {
   it("reads junk as unset", () => {
     expect(parseFollowUpFilters(params("sessionId=nope&from=yesterday&to=5")).sessionId).toBe("");
     expect(parseFollowUpFilters(params("from=yesterday&to=5"))).toEqual(NO_FOLLOW_UP_FILTERS);
+  });
+
+  it("keeps a year that is still being typed, as a date input passes through it", () => {
+    for (const day of ["0002-12-16", "0020-12-16", "0202-12-16"]) {
+      expect(parseFollowUpFilters(params(`from=${day}&to=${day}`))).toMatchObject({
+        from: day,
+        to: day,
+      });
+    }
+    expect(parseFollowUpFilters(params("from=0004-02-29")).from).toBe("0004-02-29");
+    expect(parseFollowUpFilters(params("from=0002-02-29")).from).toBe("");
   });
 
   it("keeps a real day and drops one that is not on the calendar or not padded", () => {
@@ -106,6 +118,14 @@ describe("followUpQuery", () => {
       createdSince: local(2026, 3, 5),
       createdBefore: local(2027, 1, 1),
     });
+  });
+});
+
+describe("a partial year in the query", () => {
+  it("is the year typed, never read as 19xx", () => {
+    const query = followUpQuery("review", { sessionId: "", from: "0002-12-16", to: "0020-12-31" });
+    expect(instantToDueDay(query["createdSince"] ?? null)).toBe("0002-12-16");
+    expect(instantToDueDay(query["createdBefore"] ?? null)).toBe("0021-01-01");
   });
 });
 

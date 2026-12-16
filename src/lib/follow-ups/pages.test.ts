@@ -109,6 +109,16 @@ describe("readFollowUps", () => {
     expect(read.total).toBe(11);
   });
 
+  it("fetches no further page once a newer read has overtaken it", async () => {
+    let overtaken = false;
+    apiFetch.mockImplementation(() => {
+      overtaken = true;
+      return Promise.resolve(page(rows(0, 100), true));
+    });
+    await readFollowUps({}, { upTo: 500, stale: () => overtaken });
+    expect(apiFetch).toHaveBeenCalledTimes(1);
+  });
+
   it("fails as a whole when a page fails", async () => {
     apiFetch
       .mockResolvedValueOnce(page(ids("a"), true))

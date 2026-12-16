@@ -76,6 +76,12 @@ describe("due days", () => {
     expect(dayAfterToInstant("")).toBeNull();
   });
 
+  it("keeps a year below 100 as typed, in both directions", () => {
+    expect(dueDayToInstant("0002-12-16")?.slice(0, 4)).toBe("0002");
+    expect(instantToDueDay(dayAfterToInstant("0002-12-31"))).toBe("0003-01-01");
+    expect(instantToDueDay(dueDayToInstant("0002-12-16"))).toBe("0002-12-16");
+  });
+
   it("round-trips through the date input", () => {
     expect(instantToDueDay(dueDayToInstant("2026-01-05"))).toBe("2026-01-05");
   });

@@ -1366,9 +1366,30 @@ describe("filtering by session and date", () => {
     await seedNotes();
     asAlice();
     expect((await list(`?deleted=true&sessionId=${SECOND}`)).status).toBe(403);
+    // Alice withdraws one suggestion from the April session and one from elsewhere.
+    const third = "aceaceac-0000-4000-8003-000000000003";
+    await pool.query(
+      `INSERT INTO households (id, block_id, unit_number) VALUES ($1,$2,'#07-301')`,
+      [third, BLOCK],
+    );
+    const fromApril = await suggested(asAlice, "Alice from April", third);
+    await pool.query(`UPDATE follow_ups SET visit_id = $2 WHERE id = $1`, [
+      fromApril,
+      SECOND_VISIT,
+    ]);
+    const fourth = "aceaceac-0000-4000-8003-000000000004";
+    await pool.query(
+      `INSERT INTO households (id, block_id, unit_number) VALUES ($1,$2,'#08-401')`,
+      [fourth, BLOCK],
+    );
+    const elsewhere = await suggested(asAlice, "Alice elsewhere", fourth);
+    asAlice();
+    expect((await removeWith(fromApril, { reason: "No" })).status).toBe(204);
+    expect((await removeWith(elsewhere, { reason: "No" })).status).toBe(204);
     const own = await list(`?deleted=true&sessionId=${SECOND}&authorId=${ALICE}`);
     expect(own.status).toBe(200);
-    expect(own.body.pagination.total).toBe(0);
+    expect(notes(own.body)).toEqual(["Alice from April"]);
+    expect((await list(`?deleted=true&authorId=${ALICE}`)).body.pagination.total).toBe(2);
   });
 
   it("refuses an unauthenticated caller with valid options", async () => {

@@ -1649,7 +1649,8 @@ describe("filters on the follow-up list (#363)", () => {
   });
 
   it("draws nothing from a read for filters just left, settled before the next read starts", async () => {
-    vi.useFakeTimers();
+    // Only the timeout is faked, so a real macrotask below lets every pending promise run.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     onTestFinished(() => {
       vi.useRealTimers();
     });
@@ -1665,8 +1666,7 @@ describe("filters on the follow-up list (#363)", () => {
     rerender(<AdminFollowUps />);
     await act(async () => {
       settle();
-      // Far more ticks than the read needs to land, none of them the timer's.
-      for (let tick = 0; tick < 20; tick += 1) await Promise.resolve();
+      await new Promise((resolve) => setImmediate(resolve));
     });
     expect(screen.queryByText("Note 9")).toBeNull();
     expect(screen.getByText("Loading…")).toBeInTheDocument();
@@ -1674,6 +1674,39 @@ describe("filters on the follow-up list (#363)", () => {
       await vi.advanceTimersByTimeAsync(0);
     });
     expect(screen.getByText("Note 9")).toBeInTheDocument();
+  });
+
+  it("keeps what is typed into a date while the year is partial, and ends at the year typed", async () => {
+    serveRows(rows(1));
+    render(<AdminFollowUps />);
+    await screen.findByText("Note 1");
+    const from = screen.getByLabelText("Suggested or added from");
+    for (const typed of ["0002-12-16", "0020-12-16", "0202-12-16", "2026-12-16"]) {
+      fireEvent.change(from, { target: { value: typed } });
+      expect(from).toHaveValue(typed);
+      expect(lastAddress()).toBe(`/admin/follow-ups?tab=review&from=${typed}`);
+    }
+    await waitFor(() => {
+      expect(pages().at(-1)).toMatchObject({ createdSince: new Date(2026, 11, 16).toISOString() });
+    });
+    // A year typed so far is never sent as a 19xx one.
+    expect(pages().some((query) => query["createdSince"]?.startsWith("19") === true)).toBe(false);
+  });
+
+  it("shows no count under a filter it was not read for when the count fails", async () => {
+    const server = serveRows(rows(2));
+    render(<AdminFollowUps />);
+    await screen.findByRole("button", { name: "To review, 2" });
+    server.rows = [note("5")];
+    apiFetch.mockImplementation((path: string) =>
+      path.includes("limit=1&") || path.endsWith("limit=1")
+        ? Promise.reject(new TypeError("offline"))
+        : Promise.resolve(page([note("5")])),
+    );
+    fireEvent.change(screen.getByLabelText("Filter by session"), { target: { value: "none" } });
+    expect(await screen.findByText("Note 5")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "To review" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^To review, / })).toBeNull();
   });
 
   it("keeps Show more waiting while a read of the list is out", async () => {
@@ -1811,7 +1844,10 @@ describe("keeping the rows drawn after a change (#363)", () => {
     ]);
     // Nothing is drawn from the first page alone: the row is still there, no sentence.
     expect(screen.queryByText("Added to the follow-up list.")).toBeNull();
-    expect(screen.getByText("Note 1")).toBeInTheDocument();
+    // The sheet that made the change may still be closing, with the note's words in it.
+    expect(
+      screen.getAllByText("Note 1").filter((words) => words.closest("li") !== null),
+    ).toHaveLength(1);
     expect(screen.getByRole("button", { name: "Loading…" })).toBeDisabled();
     server.hold = null;
     release();

@@ -27,7 +27,7 @@ describe("loadAllListed", () => {
     apiFetch
       .mockResolvedValueOnce(page(["a", "b"], true))
       .mockResolvedValueOnce(page(["c"], false));
-    expect((await loadAllListed(2)).map((note) => note.id)).toEqual(["a", "b", "c"]);
+    expect((await loadAllListed({ pageSize: 2 })).map((note) => note.id)).toEqual(["a", "b", "c"]);
     expect(apiFetch.mock.calls.map(([path]) => String(path))).toEqual([
       "/follow-ups?status=listed&outstanding=true&limit=2&offset=0",
       "/follow-ups?status=listed&outstanding=true&limit=2&offset=2",
@@ -127,7 +127,10 @@ describe("loadAllListedHouseholds", () => {
 describe("loadAllListed with filters", () => {
   it("passes the extra query on to every page", async () => {
     apiFetch.mockResolvedValueOnce(page(["a"], false));
-    await loadAllListed(2, { sessionId: "s1", createdSince: "2026-01-01T00:00:00.000Z" });
+    await loadAllListed({
+      pageSize: 2,
+      query: { sessionId: "s1", createdSince: "2026-01-01T00:00:00.000Z" },
+    });
     const path = String(apiFetch.mock.calls[0]?.[0]);
     expect(Object.fromEntries(new URLSearchParams(path.split("?")[1]))).toEqual({
       status: "listed",
