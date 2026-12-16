@@ -2060,6 +2060,24 @@ describe("The empty line while a read is out (#371)", () => {
     expect(screen.queryByText(MATCHES)).toBeNull();
   });
 
+  it("keeps the matches line on the list tab too, whose read is the whole list", async () => {
+    search.value = "tab=list&sessionId=none";
+    const server = serveRows([]);
+    const release = holdUnfiltered(server);
+    render(<AdminFollowUps />);
+    expect(await screen.findByText(MATCHES)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    await waitFor(() => {
+      expect(listReads()).toHaveLength(2);
+    });
+    expect(screen.getByText(MATCHES)).toBeInTheDocument();
+    expect(screen.queryByText("The follow-up list is empty.")).toBeNull();
+
+    await release();
+    expect(await screen.findByText("The follow-up list is empty.")).toBeInTheDocument();
+  });
+
   it("says nothing matches at once when an unfiltered read came back empty", async () => {
     search.value = "tab=review";
     serveRows([]);
