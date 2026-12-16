@@ -37,6 +37,12 @@ describe("instantToLocalIso", () => {
     ["Asia/Singapore", "2026-02-28T16:30:00.000Z", "2026-03-01T00:30:00+08:00"],
     ["America/New_York", "2026-01-15T03:00:00.000Z", "2026-01-14T22:00:00-05:00"],
     ["America/New_York", "2026-07-15T03:00:00.000Z", "2026-07-14T23:00:00-04:00"],
+    ["America/New_York", "2026-11-01T05:30:00.000Z", "2026-11-01T01:30:00-04:00"],
+    ["America/New_York", "2026-11-01T06:30:00.000Z", "2026-11-01T01:30:00-05:00"],
+    ["America/St_Johns", "2026-01-15T03:00:00.000Z", "2026-01-14T23:30:00-03:30"],
+    // Singapore ran on +06:55:25 before 1901; the offset is cut to the minute and the clock with it.
+    ["Asia/Singapore", "1890-01-01T00:00:00.000Z", "1890-01-01T06:55:00+06:55"],
+    ["UTC", "1969-12-31T23:59:59.999Z", "1969-12-31T23:59:59+00:00"],
     ["Asia/Kolkata", "2026-03-01T00:00:00.000Z", "2026-03-01T05:30:00+05:30"],
     ["Asia/Kathmandu", "2026-03-01T00:00:00.000Z", "2026-03-01T05:45:00+05:45"],
     ["UTC", "2026-03-01T00:30:00.000Z", "2026-03-01T00:30:00+00:00"],
@@ -45,9 +51,9 @@ describe("instantToLocalIso", () => {
     expect(instantToLocalIso(instant)).toBe(expected);
   });
 
-  it("drops the milliseconds rather than rounding them up", () => {
+  it("drops the milliseconds, as rounding would move 28 Feb 23:59:59.999 into 1 March (D-364-1)", () => {
     process.env["TZ"] = "Asia/Singapore";
-    expect(instantToLocalIso("2026-02-28T16:29:59.999Z")).toBe("2026-03-01T00:29:59+08:00");
+    expect(instantToLocalIso("2026-02-28T15:59:59.999Z")).toBe("2026-02-28T23:59:59+08:00");
   });
 
   it("pads a year below 1000 to four digits", () => {
