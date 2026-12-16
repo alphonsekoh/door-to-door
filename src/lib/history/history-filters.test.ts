@@ -80,6 +80,12 @@ describe("parseHistoryFilters", () => {
     });
   });
 
+  it("reads a day that does not exist as unset", () => {
+    const parsed = parseHistoryFilters(new URLSearchParams("from=2026-02-30&to=2026-13-45"));
+    expect(parsed.from).toBe("");
+    expect(parsed.to).toBe("");
+  });
+
   it("returns empty filters for a bare URL", () => {
     expect(parseHistoryFilters(new URLSearchParams())).toEqual(EMPTY_HISTORY_FILTERS);
   });
@@ -179,7 +185,8 @@ describe("toHistoryRequest", () => {
     expect(query).toBe("limit=100&offset=0");
   });
 
-  describe("in Singapore, UTC+8 (D-364)", () => {
+  describe("in Singapore, UTC+8 (D-364-1)", () => {
+    // Relies on vitest's forks pool: a threads pool ignores a runtime TZ change.
     const zone = process.env["TZ"];
     beforeAll(() => {
       process.env["TZ"] = "Asia/Singapore";
@@ -223,6 +230,16 @@ describe("toHistoryRequest", () => {
       expect(range("2026-02-28", "2026-02-28").to).toBe(Date.parse("2026-02-28T15:59:59.999Z"));
       expect(range("2026-12-31", "2026-12-31").to).toBe(Date.parse("2026-12-31T15:59:59.999Z"));
       expect(inside(range("2026-12-31", "2026-12-31"), "2026-12-31T16:00:00.000Z")).toBe(false);
+    });
+
+    it("holds a 23-hour day when the clocks go forward (Santiago, 2026-09-06)", () => {
+      process.env["TZ"] = "America/Santiago";
+      try {
+        const day = range("2026-09-06", "2026-09-06");
+        expect(day.to - day.from).toBe(23 * 3600 * 1000 - 1);
+      } finally {
+        process.env["TZ"] = "Asia/Singapore";
+      }
     });
 
     it("reads a year below 100 as that year", () => {

@@ -1,6 +1,6 @@
 import type { SessionFields, SessionKind } from "@/generated/types.gen";
 import { formatDay } from "@/lib/history/dates";
-import { dayAfterToInstant, dueDayToInstant, instantToDueDay } from "@/lib/history/follow-ups";
+import { asDay, dayAfterToInstant, dueDayToInstant } from "@/lib/history/follow-ups";
 import { asUuid } from "@/lib/history/record-filters";
 import { SESSION_KINDS } from "@/lib/session/sessions";
 
@@ -20,13 +20,6 @@ export function parseFollowUpTab(params: URLSearchParams): FollowUpTab {
 export type FollowUpFilters = { sessionId: string; from: string; to: string };
 
 export const NO_FOLLOW_UP_FILTERS: FollowUpFilters = { sessionId: "", from: "", to: "" };
-
-/* A day that exists: "2026-02-30" would roll over into March, so it must round-trip.
-   Any year is kept, as a half-typed one ("0002-") must stay in the field. */
-function asDay(value: string | null): string {
-  const instant = value === null ? null : dueDayToInstant(value);
-  return value !== null && instant !== null && instantToDueDay(instant) === value ? value : "";
-}
 
 export function parseFollowUpFilters(params: URLSearchParams): FollowUpFilters {
   const session = params.get("sessionId");
