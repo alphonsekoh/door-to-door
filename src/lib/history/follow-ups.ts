@@ -26,6 +26,14 @@ export function dueDayToInstant(day: string): string | null {
   return new Date(Number(year), Number(month) - 1, Number(date)).toISOString();
 }
 
+/* The instant local midnight begins the day after "2026-10-14", month and year rolling over. */
+export function dayAfterToInstant(day: string): string | null {
+  const match = DAY.exec(day);
+  if (match === null) return null;
+  const [, year, month, date] = match;
+  return new Date(Number(year), Number(month) - 1, Number(date) + 1).toISOString();
+}
+
 /* The reverse, for filling a date input; "" clears it. */
 export function instantToDueDay(instant: string | null): string {
   if (instant === null) return "";
