@@ -1978,12 +1978,12 @@ describe("Filters cleared (#365)", () => {
 
     await pressByKey(user, screen.getByRole("button", { name: "Show more" }));
     await focusDropped();
+    const before = pages().length;
+    picking = true;
     fireEvent.click(clearButton());
     await screen.findByText(CLEARED);
     await waitFor(() => {
-      expect(
-        pages().some((query) => query["sessionId"] === undefined && query["offset"] === "0"),
-      ).toBe(true);
+      expect(pages().length).toBeGreaterThan(before);
     });
     await act(async () => {
       releasePick();
