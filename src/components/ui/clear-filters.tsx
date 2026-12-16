@@ -20,9 +20,9 @@ export function ClearFilters({
 }: {
   /* A filter is set: the button shows (D-246-6). */
   filtered: boolean;
-  /* The filters, term, toggle and tab shown, never the sort. */
+  /* The filters, term, toggle and tab shown. */
   view: string;
-  /* Clears, in the press's own handler. */
+  /* Clears, and makes `filtered` false in the same commit: a clear a render later erases the words and drops focus to the page. */
   onClear: () => void;
   /* The slot's layout, shared by the button and the words. */
   className?: string;

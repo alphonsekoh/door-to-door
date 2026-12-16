@@ -1953,14 +1953,26 @@ describe("Filters cleared (#365)", () => {
     search.value = "tab=review&sessionId=none";
     const server = serveRows(rows(30));
     let release: () => void = () => undefined;
-    server.hold = (query) =>
-      query["offset"] === "20"
-        ? new Promise((resolve) => {
-            release = () => {
-              resolve(undefined);
-            };
-          })
-        : Promise.resolve();
+    let releasePick: () => void = () => undefined;
+    let picking = false;
+    server.hold = (query) => {
+      if (query["offset"] === "20") {
+        return new Promise((resolve) => {
+          release = () => {
+            resolve(undefined);
+          };
+        });
+      }
+      /* The pick: the list's first page, once Clear filters is pressed. */
+      if (picking && query["limit"] === "20") {
+        return new Promise((resolve) => {
+          releasePick = () => {
+            resolve(undefined);
+          };
+        });
+      }
+      return Promise.resolve();
+    };
     render(<AdminFollowUps />);
     await screen.findByText("Note 1");
 
@@ -1968,6 +1980,15 @@ describe("Filters cleared (#365)", () => {
     await focusDropped();
     fireEvent.click(clearButton());
     await screen.findByText(CLEARED);
+    await waitFor(() => {
+      expect(
+        pages().some((query) => query["sessionId"] === undefined && query["offset"] === "0"),
+      ).toBe(true);
+    });
+    await act(async () => {
+      releasePick();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
     await act(async () => {
       release();
       await new Promise((resolve) => setTimeout(resolve, 0));

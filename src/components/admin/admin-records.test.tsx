@@ -2992,6 +2992,17 @@ describe("Filters cleared (#365)", () => {
     expect(screen.getByText(CLEARED)).toBeInTheDocument();
   });
 
+  it("keeps the words when only a leading space is typed", async () => {
+    const user = userEvent.setup();
+    await opened();
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    await screen.findByText(CLEARED);
+
+    await user.type(screen.getByLabelText("Search by unit, name or contact"), " ");
+
+    expect(screen.getByText(CLEARED)).toBeInTheDocument();
+  });
+
   it("gives way to the button when a block is picked, and goes when the search is typed in", async () => {
     const user = userEvent.setup();
     await opened();

@@ -647,6 +647,13 @@ test("an admin's screens fit at the largest text @wide", async ({ adminPage: pag
       .locator("visible=true")
       .first(),
   );
+  /* Clear filters shows only with a filter set, and "Filters cleared." that takes its place is wider (#365). */
+  await page.getByLabel("Filter by interest level").selectOption("high");
+  await expectFits(
+    page,
+    "All records with a filter set",
+    page.getByRole("button", { name: "Clear filters" }),
+  );
 
   await page.goto("/admin/attention");
   await atCap(page);

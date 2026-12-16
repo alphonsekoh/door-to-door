@@ -8,11 +8,10 @@ import { ClearFilters } from "./clear-filters";
 const WORDS = "Filters cleared.";
 const noop = vi.fn();
 
-/* A filter select, a tab inside the view, and a sort outside it. */
+/* A filter select and a tab inside the view. */
 function Harness({ onClear }: { onClear: () => void }) {
   const [filter, setFilter] = useState("a");
   const [tab, setTab] = useState("one");
-  const [sort, setSort] = useState("name");
   return (
     <div>
       <select
@@ -41,14 +40,6 @@ function Harness({ onClear }: { onClear: () => void }) {
           setFilter("");
         }}
       />
-      <button
-        type="button"
-        onClick={() => {
-          setSort(sort === "name" ? "date" : "name");
-        }}
-      >
-        Sort
-      </button>
     </div>
   );
 }
@@ -105,14 +96,12 @@ describe("ClearFilters", () => {
     expect(onClear).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps the words through a re-render of the same view and a sort", async () => {
+  it("keeps the words through a re-render of the same view", async () => {
     const user = userEvent.setup();
     const { rerender } = render(<Harness onClear={noop} />);
     await pressByKey(user, clearButton());
 
     rerender(<Harness onClear={noop} />);
-    expect(screen.getByText(WORDS)).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Sort" }));
     expect(screen.getByText(WORDS)).toBeInTheDocument();
   });
 

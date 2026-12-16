@@ -636,7 +636,7 @@ export function ConsolidatedHistory() {
             </div>
           </div>
 
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <button
               type="button"
               disabled={exporting}
@@ -647,7 +647,7 @@ export function ConsolidatedHistory() {
             </button>
             <ClearFilters
               filtered={hasHistoryFilter(filters)}
-              view={`${search}\n${q}`}
+              view={`${search}\n${q.trim()}`}
               className="rounded-lg px-3"
               onClear={() => {
                 forgetMore();

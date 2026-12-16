@@ -336,7 +336,7 @@ export function AttentionList() {
             and one tap already undoes it. */}
         <ClearFilters
           filtered={filtered}
-          view={`${toAttentionSearch({ ...filters, sort: DEFAULT_ATTENTION_SORT })}\n${q}`}
+          view={`${toAttentionSearch({ ...filters, sort: DEFAULT_ATTENTION_SORT })}\n${q.trim()}`}
           onClear={() => {
             forgetMore();
             leftRows.clear();

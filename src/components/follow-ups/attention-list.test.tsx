@@ -2029,6 +2029,17 @@ describe("Filters cleared (#365)", () => {
     expect(document.body).toHaveFocus();
   });
 
+  it("keeps the words when only a leading space is typed", async () => {
+    const user = userEvent.setup();
+    await opened(`blockId=${BLOCK_B}`);
+    await user.click(clearButton());
+    await screen.findByText(CLEARED);
+
+    await user.type(searchBox(), " ");
+
+    expect(screen.getByText(CLEARED)).toBeInTheDocument();
+  });
+
   it("goes with the toggle, and stays through a sort", async () => {
     const user = userEvent.setup();
     await opened(`blockId=${BLOCK_B}`);

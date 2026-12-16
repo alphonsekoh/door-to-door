@@ -2192,6 +2192,20 @@ describe("Filters cleared (#365)", () => {
     expect(document.body).toHaveFocus();
   });
 
+  it("keeps the words when only a leading space is typed", async () => {
+    const user = userEvent.setup();
+    at("religion=hindu");
+    serve([entry("h1")]);
+    render(<ConsolidatedHistory />);
+    await screen.findByText(door("Blk 123, #05-123"));
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    await screen.findByText(CLEARED);
+
+    await user.type(screen.getByLabelText("Search by unit, name or contact"), " ");
+
+    expect(screen.getByText(CLEARED)).toBeInTheDocument();
+  });
+
   it("goes with the next filter or search", async () => {
     const user = userEvent.setup();
     at("religion=hindu");

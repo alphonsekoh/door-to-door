@@ -595,7 +595,7 @@ export function AdminRecords() {
 
         <ClearFilters
           filtered={hasAnyFilter(filters)}
-          view={`${asked}\n${q}`}
+          view={`${asked}\n${q.trim()}`}
           onClear={() => {
             clearLeft();
             resent.current = null;
