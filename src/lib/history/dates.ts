@@ -23,3 +23,21 @@ export function formatDayTime(instant: Instant): string {
   const date = new Date(instant);
   return `${DAY.format(date)} at ${TIME.format(date)}`;
 }
+
+const pad = (value: number, width = 2) => String(value).padStart(width, "0");
+
+/*
+ * "2026-03-01T00:30:00+08:00": the instant on the viewer's own clock with its
+ * offset, so a file agrees with the From/To days they filtered by (D-364-1).
+ * Milliseconds are cut, not rounded, so a time never reads as the next second.
+ * getTimezoneOffset() is minutes behind UTC, the reverse of an ISO offset.
+ */
+export function instantToLocalIso(instant: string): string {
+  const date = new Date(instant);
+  const ahead = -date.getTimezoneOffset();
+  const sign = ahead < 0 ? "-" : "+";
+  const minutes = Math.abs(ahead);
+  const day = `${pad(date.getFullYear(), 4)}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  const time = `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+  return `${day}T${time}${sign}${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
+}
