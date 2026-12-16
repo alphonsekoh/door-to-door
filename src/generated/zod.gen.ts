@@ -1178,6 +1178,10 @@ export const zSyncVisitsResponse = zVisitSyncResponse;
 
 export const zListFollowUpsQuery = z.object({
     householdId: z.uuid().optional(),
+    sessionId: z.uuid().optional(),
+    fromSession: z.boolean().optional(),
+    createdSince: z.iso.datetime().optional(),
+    createdBefore: z.iso.datetime().optional(),
     authorId: z.uuid().optional(),
     status: zFollowUpStatus.optional(),
     outstanding: z.boolean().optional(),

@@ -1185,3 +1185,195 @@ describe("reading the removals an author is told about", () => {
     ).toBe(403);
   });
 });
+
+describe("filtering by session and date", () => {
+  const SECOND = "aceaceac-0000-4000-8002-000000000003";
+  const SECOND_VISIT = "01960000-0000-7000-8000-00000000ce02";
+  const GONE_VISIT = "01960000-0000-7000-8000-00000000ce03";
+  const UNKNOWN = "aceaceac-0000-4000-8002-0000000000ff";
+
+  const at = (id: string, instant: string) =>
+    pool.query(`UPDATE follow_ups SET created_at = $2 WHERE id = $1`, [id, instant]);
+  const notes = (body: { data: { note: string }[] }) => body.data.map((row) => row.note);
+  const addNote = async (note: string, householdId: string, visitId?: string) => {
+    asAdmin();
+    const response = await create({ householdId, note, ...(visitId ? { visitId } : {}) });
+    expect(response.status).toBe(201);
+    return (await read(response)).id;
+  };
+
+  /* One note from each session, one from no visit, and one whose visit was deleted. */
+  const seedNotes = async () => {
+    await pool.query(
+      `INSERT INTO outing_sessions (id, title, status, started_at, ended_at, created_by)
+       VALUES ($1,'April','ended', now() - interval '10 days', now() - interval '9 days', $2)`,
+      [SECOND, ADMIN],
+    );
+    await pool.query(
+      `INSERT INTO visits (id, household_id, session_id, member_id, interest_level)
+       VALUES ($1,$2,$3,$4,'low'), ($5,$2,$3,$4,'low')`,
+      [SECOND_VISIT, OTHER_HOUSEHOLD, SECOND, ALICE, GONE_VISIT],
+    );
+    const march = await addNote("From March", HOUSEHOLD, VISIT);
+    const april = await addNote("From April", OTHER_HOUSEHOLD, SECOND_VISIT);
+    const none = await addNote("From no visit", HOUSEHOLD);
+    const gone = await addNote("From a deleted visit", OTHER_HOUSEHOLD, GONE_VISIT);
+    await pool.query(`DELETE FROM visits WHERE id = $1`, [GONE_VISIT]);
+    await at(march, "2026-03-10T10:00:00Z");
+    await at(april, "2026-04-10T10:00:00Z");
+    await at(none, "2026-05-10T10:00:00Z");
+    await at(gone, "2026-06-10T10:00:00Z");
+    return { march, april, none, gone };
+  };
+
+  it("narrows to the notes written from a session's visits, and counts only those", async () => {
+    await seedNotes();
+    const { status, body } = await list(`?sessionId=${SECOND}&limit=1`);
+    expect(status).toBe(200);
+    expect(notes(body)).toEqual(["From April"]);
+    expect(body.pagination).toMatchObject({ total: 1, hasMore: false });
+  });
+
+  it("counts a note written later from an old visit under the old session", async () => {
+    await seedNotes();
+    await addNote("Written today from March's visit", HOUSEHOLD, VISIT);
+    expect(notes((await list(`?sessionId=${PAST}`)).body).sort()).toEqual([
+      "From March",
+      "Written today from March's visit",
+    ]);
+  });
+
+  it("returns the notes written from no visit for fromSession=false, a deleted visit's included", async () => {
+    await seedNotes();
+    const none = await list("?fromSession=false");
+    expect(notes(none.body).sort()).toEqual(["From a deleted visit", "From no visit"]);
+    expect(none.body.pagination.total).toBe(2);
+    expect(notes((await list("?fromSession=true")).body).sort()).toEqual([
+      "From April",
+      "From March",
+    ]);
+  });
+
+  it("treats fromSession=true with a session as the session alone", async () => {
+    await seedNotes();
+    const both = await list(`?sessionId=${SECOND}&fromSession=true`);
+    expect(notes(both.body)).toEqual(["From April"]);
+  });
+
+  it("refuses a session with fromSession=false as a bad request, before anyone is identified", async () => {
+    auth.mockResolvedValue(null);
+    const response = await GET(new Request(url(`?sessionId=${SECOND}&fromSession=false`)));
+    expect(response.status).toBe(400);
+    const body = (await response.json()) as {
+      error: { details: { path: string; message: string }[] };
+    };
+    expect(body.error.details).toEqual([
+      { path: "/sessionId", message: "Not with fromSession=false." },
+    ]);
+    asAlice();
+    expect((await list(`?sessionId=${SECOND}&fromSession=false`)).status).toBe(400);
+  });
+
+  it("answers an unknown session with an empty list, and a malformed option with 400", async () => {
+    await seedNotes();
+    asAdmin();
+    const unknown = await list(`?sessionId=${UNKNOWN}`);
+    expect(unknown.status).toBe(200);
+    expect(unknown.body.pagination.total).toBe(0);
+    for (const bad of ["sessionId=nope", "createdSince=yesterday", "fromSession=maybe"]) {
+      expect((await list(`?${bad}`)).status).toBe(400);
+    }
+  });
+
+  it("includes the exact instant of createdSince and excludes that of createdBefore", async () => {
+    await seedNotes();
+    asAdmin();
+    const since = await list(`?createdSince=${encodeURIComponent("2026-04-10T10:00:00Z")}`);
+    expect(notes(since.body).sort()).toEqual([
+      "From April",
+      "From a deleted visit",
+      "From no visit",
+    ]);
+    const before = await list(`?createdBefore=${encodeURIComponent("2026-04-10T10:00:00Z")}`);
+    expect(notes(before.body)).toEqual(["From March"]);
+  });
+
+  it("is empty, not an error, when the range ends before it starts", async () => {
+    await seedNotes();
+    asAdmin();
+    const since = encodeURIComponent("2026-05-01T00:00:00Z");
+    const before = encodeURIComponent("2026-04-01T00:00:00Z");
+    const backwards = await list(`?createdSince=${since}&createdBefore=${before}`);
+    expect(backwards.status).toBe(200);
+    expect(backwards.body.pagination.total).toBe(0);
+    const empty = await list(`?createdSince=${since}&createdBefore=${since}`);
+    expect(empty.body.pagination.total).toBe(0);
+  });
+
+  it("composes with the status filters, and the date range", async () => {
+    const ids = await seedNotes();
+    const third = "aceaceac-0000-4000-8003-000000000003";
+    await pool.query(
+      `INSERT INTO households (id, block_id, unit_number) VALUES ($1,$2,'#07-301')`,
+      [third, BLOCK],
+    );
+    const suggestion = await suggested(asAlice, "A suggestion", third);
+    await pool.query(`UPDATE follow_ups SET visit_id = $2, created_at = $3 WHERE id = $1`, [
+      suggestion,
+      SECOND_VISIT,
+      "2026-04-20T10:00:00Z",
+    ]);
+    asAdmin();
+    expect(notes((await list(`?status=suggested&sessionId=${SECOND}`)).body)).toEqual([
+      "A suggestion",
+    ]);
+    expect(notes((await list(`?status=listed&outstanding=true&sessionId=${SECOND}`)).body)).toEqual(
+      ["From April"],
+    );
+    const range = `createdSince=${encodeURIComponent("2026-04-01T00:00:00Z")}&createdBefore=${encodeURIComponent("2026-05-01T00:00:00Z")}`;
+    expect(notes((await list(`?${range}&sessionId=${SECOND}`)).body).sort()).toEqual([
+      "A suggestion",
+      "From April",
+    ]);
+    expect(notes((await list(`?${range}&fromSession=false`)).body)).toEqual([]);
+
+    asAdmin();
+    expect((await removeWith(ids.april, { reason: "Gone" })).status).toBe(204);
+    expect(notes((await list(`?deleted=true&sessionId=${SECOND}`)).body)).toEqual(["From April"]);
+    expect(notes((await list(`?sessionId=${SECOND}&status=listed`)).body)).toEqual([]);
+  });
+
+  it("counts the filtered set under limit and offset, in the unchanged order", async () => {
+    await seedNotes();
+    asAdmin();
+    const first = await list("?fromSession=true&limit=1");
+    expect(notes(first.body)).toEqual(["From March"]);
+    expect(first.body.pagination).toMatchObject({ total: 2, hasMore: true });
+    const second = await list("?fromSession=true&limit=1&offset=1");
+    expect(notes(second.body)).toEqual(["From April"]);
+    expect(second.body.pagination).toMatchObject({ total: 2, hasMore: false });
+  });
+
+  it("lets a member narrow, and gets only what they could already read", async () => {
+    await seedNotes();
+    asBen();
+    const { status, body } = await list(`?sessionId=${SECOND}`);
+    expect(status).toBe(200);
+    expect(notes(body)).toEqual(["From April"]);
+  });
+
+  it("keeps the removed-notes rule for a member, with these options too", async () => {
+    await seedNotes();
+    asAlice();
+    expect((await list(`?deleted=true&sessionId=${SECOND}`)).status).toBe(403);
+    const own = await list(`?deleted=true&sessionId=${SECOND}&authorId=${ALICE}`);
+    expect(own.status).toBe(200);
+    expect(own.body.pagination.total).toBe(0);
+  });
+
+  it("refuses an unauthenticated caller with valid options", async () => {
+    auth.mockResolvedValue(null);
+    const response = await GET(new Request(url(`?sessionId=${SECOND}&fromSession=true`)));
+    expect(response.status).toBe(401);
+  });
+});

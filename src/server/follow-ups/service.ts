@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, isNotNull, isNull, lt, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, ne, sql } from "drizzle-orm";
 import type { DbOrTx } from "@/db/client";
 import type { FollowUpStatus, Role } from "@/db/schema";
 import { followUps, households, visits } from "@/db/schema";
@@ -49,6 +49,12 @@ export type ListFollowUpOptions = {
   /* With `deleted` only: removed by someone else (true) or by the author (false). */
   removedByOthers?: boolean | undefined;
   deletedSince?: string | undefined;
+  /* The session of the visit the note was written from. */
+  sessionId?: string | undefined;
+  /* false: written from no visit; true: written from one. */
+  fromSession?: boolean | undefined;
+  createdSince?: string | undefined;
+  createdBefore?: string | undefined;
   limit: number;
   offset: number;
 };
@@ -74,6 +80,26 @@ export async function listFollowUps(
     ...(options.deletedSince === undefined
       ? []
       : [gte(followUps.deletedAt, new Date(options.deletedSince))]),
+    // The visit's session, not the note's age: a note written later from an old visit counts there.
+    ...(options.sessionId === undefined
+      ? []
+      : [
+          inArray(
+            followUps.visitId,
+            db
+              .select({ id: visits.id })
+              .from(visits)
+              .where(eq(visits.sessionId, options.sessionId)),
+          ),
+        ]),
+    ...(options.fromSession === true ? [isNotNull(followUps.visitId)] : []),
+    ...(options.fromSession === false ? [isNull(followUps.visitId)] : []),
+    ...(options.createdSince === undefined
+      ? []
+      : [gte(followUps.createdAt, new Date(options.createdSince))]),
+    ...(options.createdBefore === undefined
+      ? []
+      : [lt(followUps.createdAt, new Date(options.createdBefore))]),
   ];
   const filter = and(...conditions);
 

@@ -3410,10 +3410,46 @@ paths:
         on the server, so `total` counts exactly the removals an author is
         told about and paging never spends rows on their own withdrawals;
         either one without `deleted=true` is `400`.
+
+        `sessionId`, `fromSession`, `createdSince` and `createdBefore` narrow
+        any of these views, removed notes included, and compose with every
+        other filter. They only narrow what the caller may already read, so a
+        member may pass them too; they never open the removed-notes view
+        (`deleted=true` keeps its own rule). A note's session is its visit's,
+        even when the note was written later from that visit. A note written
+        without a visit, such as from a household's page, or whose visit has
+        since been deleted, belongs to no session.
       parameters:
         - name: householdId
           in: query
           schema: { type: string, format: uuid }
+        - name: sessionId
+          in: query
+          description: |
+            Notes written from a visit recorded in this session. An unknown
+            session matches nothing. With `fromSession=false`, `400`.
+          schema: { type: string, format: uuid }
+        - name: fromSession
+          in: query
+          description: |
+            `false` returns only notes written without a visit, which belong
+            to no session; `true` only notes written from one. Both when
+            omitted.
+          schema: { type: boolean }
+        - name: createdSince
+          in: query
+          description: |
+            Notes written at or after this instant. For a day picked on the
+            device, pass the start of that day in the caller's time zone.
+          schema: { type: string, format: date-time }
+        - name: createdBefore
+          in: query
+          description: |
+            Notes written strictly before this instant. For a range that ends
+            on a day, pass the start of the next day in the caller's time
+            zone, so the whole of that day is included. A range that ends
+            before it starts matches nothing.
+          schema: { type: string, format: date-time }
         - name: authorId
           in: query
           description: "**Requires: admin** to query another member's notes."
