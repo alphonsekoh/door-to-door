@@ -6,8 +6,11 @@ import { loadAllFollowUps } from "@/lib/follow-ups/pages";
  * Every note still owed on the follow-up list, so a block with listed
  * households is never missed because it fell on the second page.
  */
-export async function loadAllListed(pageSize = 100): Promise<FollowUp[]> {
-  return loadAllFollowUps({ status: "listed", outstanding: "true" }, pageSize);
+export async function loadAllListed({
+  pageSize = 100,
+  query = {},
+}: { pageSize?: number; query?: Readonly<Record<string, string>> } = {}): Promise<FollowUp[]> {
+  return loadAllFollowUps({ status: "listed", outstanding: "true", ...query }, pageSize);
 }
 
 export type ListedHousehold = {

@@ -104,7 +104,9 @@ schema or server change.
   kept.** _Why:_ Try again re-reads the failed read from the top; after Add to list the
   listed door leaves, which shifts every offset; a failed page is retried by Show more at
   its own offset. _New reason by D-301-6:_ a failed page no longer replaces the list (the
-  old reason, D-221-2, is superseded); the rule stands.
+  old reason, D-221-2, is superseded); the rule stands. _Refined by D-363-13 (#363):_
+  on the follow-up list's To review and Dismissed tabs a reload reads as many rows as were
+  drawn, not one page.
 
 ### Scope and tests
 
