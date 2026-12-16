@@ -309,7 +309,7 @@ describe("ConsolidatedHistory", () => {
 
     await waitFor(() => {
       expect(apiFetch).toHaveBeenCalledWith(
-        "/history?limit=100&offset=0&religion=buddhist&from=2026-03-01T00%3A00%3A00.000Z",
+        `/history?limit=100&offset=0&religion=buddhist&from=${encodeURIComponent(new Date(2026, 2, 1).toISOString())}`,
       );
     });
   });
@@ -393,7 +393,7 @@ describe("ConsolidatedHistory", () => {
     expect(address()).toBe("/admin/history?from=2026-03-01&to=2026-03-31");
     await waitFor(() => {
       expect(apiFetch).toHaveBeenCalledWith(
-        "/history?limit=100&offset=0&from=2026-03-01T00%3A00%3A00.000Z&to=2026-03-31T23%3A59%3A59.999Z",
+        `/history?limit=100&offset=0&from=${encodeURIComponent(new Date(2026, 2, 1).toISOString())}&to=${encodeURIComponent(new Date(2026, 3, 1, 0, 0, 0, -1).toISOString())}`,
       );
     });
   });

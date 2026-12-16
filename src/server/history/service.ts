@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, lte, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, lt, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { DbOrTx } from "@/db/client";
 import type { InterestLevel, Religion } from "@/db/schema";
@@ -26,6 +26,15 @@ export type HistoryEntryRow = {
 };
 
 const sessionCreator = alias(users, "session_creator");
+
+/*
+ * `to` is inclusive at the API's precision, a millisecond, but created_at keeps
+ * microseconds: `<= ...59.999` would drop a visit at 59.9994, which no day's
+ * range would then hold.
+ */
+function afterMillisecond(instant: string): Date {
+  return new Date(Date.parse(instant) + 1);
+}
 
 export type HistoryFilters = {
   memberId?: string | undefined;
@@ -75,7 +84,7 @@ export async function listHistory(
       : [eq(visits.interestLevel, filters.interestLevel)]),
     ...(filters.religion === undefined ? [] : [eq(households.religion, filters.religion)]),
     ...(filters.from === undefined ? [] : [gte(visits.createdAt, new Date(filters.from))]),
-    ...(filters.to === undefined ? [] : [lte(visits.createdAt, new Date(filters.to))]),
+    ...(filters.to === undefined ? [] : [lt(visits.createdAt, afterMillisecond(filters.to))]),
   ];
   /* Filters compose: every supplied one narrows the same set. */
   const filter = conditions.length > 0 ? and(...conditions) : undefined;
