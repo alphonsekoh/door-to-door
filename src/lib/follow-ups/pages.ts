@@ -13,17 +13,45 @@ export async function loadAllFollowUps(
   query: Readonly<Record<string, string>>,
   pageSize: number,
 ): Promise<FollowUp[]> {
+  return (await readFollowUps(query, { upTo: Infinity, pageSize })).notes;
+}
+
+/*
+ * The first `upTo` notes of a query, from offset 0, in pages of `pageSize`.
+ * A list that was drawn page by page is read again as one window, so it keeps
+ * its length. `total` is the server's count on the last page read.
+ */
+export async function readFollowUps(
+  query: Readonly<Record<string, string>>,
+  {
+    upTo,
+    pageSize = 100,
+    stale,
+  }: {
+    upTo: number;
+    pageSize?: number;
+    /* True once a newer read has overtaken this one: the pages still to come are not fetched. */
+    stale?: () => boolean;
+  },
+): Promise<{ notes: FollowUp[]; total: number }> {
   const notes = new Map<string, FollowUp>();
   let offset = 0;
   for (;;) {
     const params = new URLSearchParams({
       ...query,
-      limit: String(pageSize),
+      limit: String(Math.min(pageSize, upTo - offset)),
       offset: String(offset),
     });
     const page = await apiFetch<FollowUpList>(`/follow-ups?${params.toString()}`);
     for (const note of page.data) notes.set(note.id, note);
     offset += page.data.length;
-    if (!page.pagination.hasMore || page.data.length === 0) return [...notes.values()];
+    if (
+      offset >= upTo ||
+      !page.pagination.hasMore ||
+      page.data.length === 0 ||
+      stale?.() === true
+    ) {
+      return { notes: [...notes.values()], total: page.pagination.total };
+    }
   }
 }

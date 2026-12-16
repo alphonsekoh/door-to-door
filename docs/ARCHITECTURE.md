@@ -532,7 +532,7 @@ look for the same names. Only the plain-http runs, E2E and Compose, turn it off
   visits-and-resolved-notes timeline. Controls come only from `followUpRights`, which
   mirrors the server (D-117-25). `/follow-ups` has On the list, Waiting for review
   (`?view=review`) and Mine (`?view=mine`). Admins review at `/admin/follow-ups`
-  (`?tab=`), and `/admin/sessions` carries the review count and overdue cards.
+  (`?tab=`, `sessionId`, `from`, `to`; `src/lib/follow-ups/admin-filters.ts`, D-363-7), and `/admin/sessions` carries the review count and overdue cards.
   Removals go through one reason sheet (`src/lib/follow-ups/removal.ts`); listing a door
   offers "Also add to {session}" (`target-session.ts`, `add-to-list.ts`, D-117-46).
   Online-only, re-read from the server after each change; only a queued visit's own
@@ -557,7 +557,7 @@ look for the same names. Only the plain-http runs, E2E and Compose, turn it off
   approved people only, the API's default (D-249-7).
 - Whole follow-up lists (the removal notice, the household picker, Add households, On the
   list) load every page through `loadAllFollowUps()` (`src/lib/follow-ups/pages.ts`),
-  keeping each note once by id (D-117-52).
+  keeping each note once by id (D-117-52). `readFollowUps()` reads the first N notes from offset 0, so a reload keeps the rows drawn (D-363-13).
 - The block screen loads every page of `GET /households` through `loadAllHouseholds()`
   (`src/lib/households/pages.ts`), keeping each household once by id. A failed page ends
   the read with the pages before it: those are shown, but only a whole read is written

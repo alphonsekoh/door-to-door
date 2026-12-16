@@ -36,6 +36,12 @@ export const GET = withContract(
       }
     }
 
+    if (query.sessionId !== undefined && query.fromSession === false) {
+      throw new ValidationError("Invalid query parameters.", [
+        { path: "/sessionId", message: "Not with fromSession=false." },
+      ]);
+    }
+
     const session = await currentSession();
     const user = requireUser(session);
     const { limit, offset } = query;
@@ -70,6 +76,10 @@ export const GET = withContract(
       deleted: query.deleted,
       ...(query.removedByOthers === undefined ? {} : { removedByOthers: query.removedByOthers }),
       ...(query.deletedSince === undefined ? {} : { deletedSince: query.deletedSince }),
+      ...(query.sessionId === undefined ? {} : { sessionId: query.sessionId }),
+      ...(query.fromSession === undefined ? {} : { fromSession: query.fromSession }),
+      ...(query.createdSince === undefined ? {} : { createdSince: query.createdSince }),
+      ...(query.createdBefore === undefined ? {} : { createdBefore: query.createdBefore }),
     });
 
     return {

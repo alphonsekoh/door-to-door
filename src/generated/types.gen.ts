@@ -3769,6 +3769,33 @@ export type ListFollowUpsData = {
     query?: {
         householdId?: string;
         /**
+         * Notes written from a visit recorded in this session. An unknown
+         * session matches nothing. With `fromSession=false`, `400`.
+         *
+         */
+        sessionId?: string;
+        /**
+         * `false` returns only notes written without a visit, which belong
+         * to no session; `true` only notes written from one. Both when
+         * omitted.
+         *
+         */
+        fromSession?: boolean;
+        /**
+         * Notes written at or after this instant. For a day picked on the
+         * device, pass the start of that day in the caller's time zone.
+         *
+         */
+        createdSince?: string;
+        /**
+         * Notes written strictly before this instant. For a range that ends
+         * on a day, pass the start of the next day in the caller's time
+         * zone, so the whole of that day is included. A range that ends
+         * before it starts matches nothing.
+         *
+         */
+        createdBefore?: string;
+        /**
          * **Requires: admin** to query another member's notes.
          */
         authorId?: string;

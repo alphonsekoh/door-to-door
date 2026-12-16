@@ -621,10 +621,12 @@ test.describe("phone layout", () => {
           .toBeGreaterThanOrEqual(44);
       }
     }
-    for (const label of ["Recorded from", "Recorded to"]) {
+    for (const [label, id] of [
+      ["Recorded from", "history-from"],
+      ["Recorded to", "history-to"],
+    ] as const) {
       const date = adminPage.getByLabel(label);
       await expect(date, label).toHaveCSS("appearance", "none");
-      const id = label === "Recorded from" ? "history-from" : "history-to";
       const caption = adminPage.locator(`label[for="${id}"]`);
       await expect(caption, label).toBeVisible();
       /* An sr-only label is a 1x1 box, which toBeVisible accepts. */
@@ -632,6 +634,27 @@ test.describe("phone layout", () => {
       const dateBox = await date.boundingBox();
       expect(captionBox?.height ?? 0, label).toBeGreaterThanOrEqual(16);
       expect(captionBox?.width ?? 0, label).toBeGreaterThan(8);
+      expect((captionBox?.y ?? 0) + (captionBox?.height ?? 0), label).toBeLessThanOrEqual(
+        dateBox?.y ?? 0,
+      );
+      expect(dateBox?.height ?? 0, label).toBeGreaterThanOrEqual(44);
+    }
+    // The follow-up list has one select, and its own date fields.
+    await adminPage.goto("/admin/follow-ups");
+    const session = adminPage.locator("main select");
+    await expect(session).toHaveCount(1);
+    await expect
+      .poll(async () => (await session.boundingBox())?.height ?? 0)
+      .toBeGreaterThanOrEqual(44);
+    for (const [label, id] of [
+      ["Suggested or added from", "follow-ups-from"],
+      ["Suggested or added to", "follow-ups-to"],
+    ] as const) {
+      const date = adminPage.getByLabel(label);
+      await expect(date, label).toHaveCSS("appearance", "none");
+      const captionBox = await adminPage.locator(`label[for="${id}"]`).boundingBox();
+      const dateBox = await date.boundingBox();
+      expect(captionBox?.height ?? 0, label).toBeGreaterThanOrEqual(16);
       expect((captionBox?.y ?? 0) + (captionBox?.height ?? 0), label).toBeLessThanOrEqual(
         dateBox?.y ?? 0,
       );
