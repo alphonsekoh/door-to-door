@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import type { HistoryEntry } from "@/generated/types.gen";
 import { escapeCell, historyToCsv, toCsv } from "@/lib/csv";
 
@@ -319,5 +319,27 @@ describe("historyToCsv", () => {
     };
     const row = historyToCsv([entry({ team })]).split("\r\n")[1] ?? "";
     expect(row).toContain("Alice,North,Ben Lim;' =HYPERLINK(1),March outing");
+  });
+
+  describe("Recorded at (#369)", () => {
+    // Relies on vitest's forks pool: a threads pool ignores a runtime TZ change.
+    const zone = process.env["TZ"];
+    afterAll(() => {
+      if (zone === undefined) delete process.env["TZ"];
+      else process.env["TZ"] = zone;
+    });
+
+    it("is the viewer's local time with its offset, in the last column", () => {
+      process.env["TZ"] = "Asia/Singapore";
+      const rows = historyToCsv([entry({})]).split("\r\n");
+      expect(rows[0]?.endsWith(",Recorded at")).toBe(true);
+      expect(rows[1]?.endsWith(",March outing,2026-03-14T19:00:00+08:00")).toBe(true);
+    });
+
+    it("is not quoted or guarded, as it starts with a digit", () => {
+      process.env["TZ"] = "America/New_York";
+      const row = historyToCsv([entry({})]).split("\r\n")[1] ?? "";
+      expect(row.endsWith(",2026-03-14T07:00:00-04:00")).toBe(true);
+    });
   });
 });

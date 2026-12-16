@@ -46,6 +46,7 @@ import { useAddressFilters } from "@/lib/hooks/use-address-filters";
 import { useLeftRow } from "@/lib/hooks/use-left-row";
 import { type LeftRow, leftRowAttr } from "@/lib/lists/left-row";
 import { useOnline } from "@/lib/hooks/use-online";
+import { ClearFilters } from "@/components/ui/clear-filters";
 import { SCROLL_TOGETHER, usePressFocus } from "@/lib/hooks/use-press-focus";
 import { useSearchTerm } from "@/lib/hooks/use-search-term";
 import { loadAllUsers } from "@/lib/session/users";
@@ -592,20 +593,16 @@ export function AdminRecords() {
           </div>
         </div>
 
-        {hasAnyFilter(filters) ? (
-          <button
-            type="button"
-            onClick={() => {
-              clearLeft();
-              resent.current = null;
-              setQ("");
-              chooseFilters(toSearchParams({ ...EMPTY_FILTERS, sort: filters.sort }));
-            }}
-            className="min-h-11 text-body font-medium btn-text"
-          >
-            Clear filters
-          </button>
-        ) : null}
+        <ClearFilters
+          filtered={hasAnyFilter(filters)}
+          view={`${asked}\n${q.trim()}`}
+          onClear={() => {
+            clearLeft();
+            resent.current = null;
+            setQ("");
+            chooseFilters(toSearchParams({ ...EMPTY_FILTERS, sort: filters.sort }));
+          }}
+        />
       </div>
 
       <ListNote note={note} onRetry={() => load(filters, "retry")} alertRef={pickAlert} />

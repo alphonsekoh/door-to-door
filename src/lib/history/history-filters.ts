@@ -1,4 +1,5 @@
 import type { HistoryEntry, InterestLevel, Religion } from "@/generated/types.gen";
+import { asDay, dayAfterToInstant, dueDayToInstant } from "@/lib/history/follow-ups";
 import { asUuid } from "@/lib/history/record-filters";
 import { INTEREST_OUTCOMES } from "@/lib/visits/outcome-only";
 import { matchesHouseholdSearch } from "@/lib/households/search";
@@ -39,13 +40,6 @@ export const EMPTY_HISTORY_FILTERS: HistoryFilters = {
 const LEVELS = INTEREST_OUTCOMES.map((outcome) => outcome.value);
 const RELIGIONS: Religion[] = ["buddhist", "christian", "hindu", "freethinker", "others"];
 
-/* A date input gives YYYY-MM-DD; anything else in the URL is discarded. */
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
-
-function asDate(value: string | null): string {
-  return value !== null && DATE.test(value) ? value : "";
-}
-
 /*
  * A team only means something inside its outing - two outings can each have
  * an "Ann & Ben" - so the team filter is offered, and kept, only once an
@@ -66,8 +60,8 @@ export function parseHistoryFilters(params: URLSearchParams): HistoryFilters {
     teamId: sessionId === "" ? "" : asUuid(params.get("teamId")),
     interestLevel: LEVELS.find((level) => level === params.get("interestLevel")) ?? "",
     religion: RELIGIONS.find((religion) => religion === params.get("religion")) ?? "",
-    from: asDate(params.get("from")),
-    to: asDate(params.get("to")),
+    from: asDay(params.get("from")),
+    to: asDay(params.get("to")),
     q: "",
   };
 }
@@ -90,8 +84,11 @@ export function toHistorySearch(filters: HistoryFilters): string {
 }
 
 /*
- * The API takes instants; the inputs give days. `to` is pushed to the end of
- * its day, or a range of one day would match nothing recorded after midnight.
+ * The API takes instants; the inputs give days, read in the viewer's own time
+ * zone (D-363-6: a day is local midnight to local midnight, as on the
+ * Follow-up list). `from` is the start of its day. The API's `to` is inclusive,
+ * so `to` is the last millisecond before the next local midnight, or a range
+ * of one day would match nothing recorded after midnight.
  */
 export function toHistoryRequest(
   filters: HistoryFilters,
@@ -111,8 +108,10 @@ export function toHistoryRequest(
   ] as const) {
     if (filters[key] !== "") params.set(key, filters[key]);
   }
-  if (filters.from !== "") params.set("from", `${filters.from}T00:00:00.000Z`);
-  if (filters.to !== "") params.set("to", `${filters.to}T23:59:59.999Z`);
+  const from = dueDayToInstant(filters.from);
+  if (from !== null) params.set("from", from);
+  const after = dayAfterToInstant(filters.to);
+  if (after !== null) params.set("to", new Date(Date.parse(after) - 1).toISOString());
   return params.toString();
 }
 

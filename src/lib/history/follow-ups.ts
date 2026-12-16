@@ -42,6 +42,13 @@ export function dayAfterToInstant(day: string): string | null {
   return localMidnight(Number(year), Number(month), Number(date) + 1).toISOString();
 }
 
+/* A day that exists: "2026-02-30" would roll over into March, so it must round-trip.
+   Any year is kept, as a half-typed one ("0002-") must stay in the field. */
+export function asDay(value: string | null): string {
+  const instant = value === null ? null : dueDayToInstant(value);
+  return value !== null && instant !== null && instantToDueDay(instant) === value ? value : "";
+}
+
 /* The reverse, for filling a date input; "" clears it. */
 export function instantToDueDay(instant: string | null): string {
   if (instant === null) return "";

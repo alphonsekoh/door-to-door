@@ -1889,3 +1889,112 @@ describe("keeping the rows drawn after a change (#363)", () => {
     ]);
   });
 });
+
+describe("Filters cleared (#365)", () => {
+  const CLEARED = "Filters cleared.";
+  const clearedWords = () => screen.getByText(CLEARED).closest("[data-hold]");
+  const clearButton = () => screen.getByRole("button", { name: "Clear filters" });
+  const rows = (n: number) => Array.from({ length: n }, (_, i) => note(String(i + 1)));
+
+  it("by key, takes the button's focus and keeps the tab", async () => {
+    const user = userEvent.setup();
+    search.value = "tab=list&sessionId=none";
+    serveRows(rows(1));
+    render(<AdminFollowUps />);
+    await screen.findByText("Note 1");
+
+    await pressByKey(user, clearButton());
+
+    expect(lastAddress()).toBe("/admin/follow-ups?tab=list");
+    expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
+    expect(clearedWords()).toHaveFocus();
+    expect(screen.getByRole("button", { name: /^On the list/ })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+
+  it("draws the words after a tap that focused nothing, and takes no focus", async () => {
+    search.value = "tab=review&sessionId=none";
+    serveRows(rows(1));
+    render(<AdminFollowUps />);
+    await screen.findByText("Note 1");
+
+    fireEvent.click(clearButton());
+
+    expect(clearedWords()).not.toHaveFocus();
+    expect(document.body).toHaveFocus();
+  });
+
+  it("goes with a tab, and with the next filter", async () => {
+    search.value = "tab=review&sessionId=none";
+    serveRows(rows(1));
+    render(<AdminFollowUps />);
+    await screen.findByText("Note 1");
+    fireEvent.click(clearButton());
+    await screen.findByText(CLEARED);
+
+    fireEvent.click(screen.getByRole("button", { name: /^On the list/ }));
+    expect(screen.queryByText(CLEARED)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
+
+    fireEvent.change(screen.getByLabelText("Filter by session"), { target: { value: "none" } });
+    expect(screen.queryByText(CLEARED)).toBeNull();
+    fireEvent.click(clearButton());
+    await screen.findByText(CLEARED);
+    fireEvent.change(screen.getByLabelText("Suggested or added to"), {
+      target: { value: "2026-03-05" },
+    });
+    expect(screen.queryByText(CLEARED)).toBeNull();
+  });
+
+  it("forgets a Show more press, so its overtaken page does not take focus", async () => {
+    const user = userEvent.setup();
+    search.value = "tab=review&sessionId=none";
+    const server = serveRows(rows(30));
+    let release: () => void = () => undefined;
+    let releasePick: () => void = () => undefined;
+    let picking = false;
+    server.hold = (query) => {
+      if (query["offset"] === "20") {
+        return new Promise((resolve) => {
+          release = () => {
+            resolve(undefined);
+          };
+        });
+      }
+      /* The pick: the list's first page, once Clear filters is pressed. */
+      if (picking && query["limit"] === "20") {
+        return new Promise((resolve) => {
+          releasePick = () => {
+            resolve(undefined);
+          };
+        });
+      }
+      return Promise.resolve();
+    };
+    render(<AdminFollowUps />);
+    await screen.findByText("Note 1");
+
+    await pressByKey(user, screen.getByRole("button", { name: "Show more" }));
+    await focusDropped();
+    const before = pages().length;
+    picking = true;
+    fireEvent.click(clearButton());
+    await screen.findByText(CLEARED);
+    await waitFor(() => {
+      expect(pages().length).toBeGreaterThan(before);
+    });
+    await act(async () => {
+      releasePick();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await act(async () => {
+      release();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(screen.getByRole("button", { name: "Show more" })).toBeEnabled();
+    expect(document.body).toHaveFocus();
+  });
+});

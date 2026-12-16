@@ -309,7 +309,7 @@ describe("ConsolidatedHistory", () => {
 
     await waitFor(() => {
       expect(apiFetch).toHaveBeenCalledWith(
-        "/history?limit=100&offset=0&religion=buddhist&from=2026-03-01T00%3A00%3A00.000Z",
+        `/history?limit=100&offset=0&religion=buddhist&from=${encodeURIComponent(new Date(2026, 2, 1).toISOString())}`,
       );
     });
   });
@@ -393,7 +393,7 @@ describe("ConsolidatedHistory", () => {
     expect(address()).toBe("/admin/history?from=2026-03-01&to=2026-03-31");
     await waitFor(() => {
       expect(apiFetch).toHaveBeenCalledWith(
-        "/history?limit=100&offset=0&from=2026-03-01T00%3A00%3A00.000Z&to=2026-03-31T23%3A59%3A59.999Z",
+        `/history?limit=100&offset=0&from=${encodeURIComponent(new Date(2026, 2, 1).toISOString())}&to=${encodeURIComponent(new Date(2026, 3, 1, 0, 0, 0, -1).toISOString())}`,
       );
     });
   });
@@ -2158,5 +2158,91 @@ describe("a filter change caught by an amendment (#317)", () => {
     expect(line).toHaveFocus();
     expect(scrolled).toContain(line);
     vi.restoreAllMocks();
+  });
+});
+
+describe("Filters cleared (#365)", () => {
+  const CLEARED = "Filters cleared.";
+  const clearedWords = () => screen.getByText(CLEARED).closest("[data-hold]");
+
+  it("by key, takes the button's focus and leaves Export CSV in the row", async () => {
+    const user = userEvent.setup();
+    at("religion=hindu");
+    serve([entry("h1")]);
+    render(<ConsolidatedHistory />);
+    await screen.findByText(door("Blk 123, #05-123"));
+
+    await pressByKey(user, screen.getByRole("button", { name: "Clear filters" }));
+
+    expect(address()).toBe("/admin/history");
+    expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
+    expect(clearedWords()).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Export CSV" })).toBeInTheDocument();
+  });
+
+  it("draws the words after a tap that focused nothing, and takes no focus", async () => {
+    at("religion=hindu");
+    serve([entry("h1")]);
+    render(<ConsolidatedHistory />);
+    await screen.findByText(door("Blk 123, #05-123"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+
+    expect(clearedWords()).not.toHaveFocus();
+    expect(document.body).toHaveFocus();
+  });
+
+  it("keeps the words when only a leading space is typed", async () => {
+    const user = userEvent.setup();
+    at("religion=hindu");
+    serve([entry("h1")]);
+    render(<ConsolidatedHistory />);
+    await screen.findByText(door("Blk 123, #05-123"));
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    await screen.findByText(CLEARED);
+
+    await user.type(screen.getByLabelText("Search by unit, name or contact"), " ");
+
+    expect(screen.getByText(CLEARED)).toBeInTheDocument();
+  });
+
+  it("goes with the next filter or search", async () => {
+    const user = userEvent.setup();
+    at("religion=hindu");
+    serve([entry("h1")]);
+    render(<ConsolidatedHistory />);
+    await screen.findByText(door("Blk 123, #05-123"));
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    await screen.findByText(CLEARED);
+
+    await user.selectOptions(screen.getByLabelText("Filter by religion"), "hindu");
+    expect(screen.queryByText(CLEARED)).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    await screen.findByText(CLEARED);
+    await user.type(screen.getByLabelText("Search by unit, name or contact"), "1");
+    expect(screen.queryByText(CLEARED)).toBeNull();
+  });
+
+  it("forgets a Show more press, so its page landing later does not take focus", async () => {
+    const user = userEvent.setup();
+    at("religion=hindu");
+    const held = holdHistory((path) => {
+      const query = new URLSearchParams(path.split("?")[1]);
+      return `${query.get("religion") ?? "any"}@${query.get("offset") ?? ""}`;
+    });
+    render(<ConsolidatedHistory />);
+    await held.answer("hindu@0", list([entry("h1")], 3));
+    await card("Blk 123, #05-123");
+    await pressByKey(user, screen.getByRole("button", { name: /Show more/ }));
+    await held.waiting("hindu@1");
+    await focusDropped();
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    await held.answer("any@0", list([entry("h2", { unitNumber: "#05-124" })], 3));
+    await card("Blk 123, #05-124");
+
+    expect(screen.getByRole("button", { name: /Show more/ })).toBeEnabled();
+    expect(document.body).toHaveFocus();
   });
 });

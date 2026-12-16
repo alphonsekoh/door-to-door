@@ -40,6 +40,7 @@ import {
 import { asHouseholdSummary } from "@/lib/history/history";
 import { useAddressFilters } from "@/lib/hooks/use-address-filters";
 import { useLeftRow } from "@/lib/hooks/use-left-row";
+import { ClearFilters } from "@/components/ui/clear-filters";
 import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import { leftRowAttr } from "@/lib/lists/left-row";
 import { useSearchTerm } from "@/lib/hooks/use-search-term";
@@ -111,7 +112,7 @@ export function ConsolidatedHistory() {
   const [exporting, setExporting] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const exportFocus = usePressFocus();
-  const { notePress: notePressMore, giveBack: giveBackMore } = usePressFocus();
+  const { notePress: notePressMore, forget: forgetMore, giveBack: giveBackMore } = usePressFocus();
   /* Replaces Show more on the last page, and takes its focus with no scroll:
      the records just read sit above it (D-300-8). */
   const endLine = useRef<HTMLParagraphElement>(null);
@@ -635,7 +636,7 @@ export function ConsolidatedHistory() {
             </div>
           </div>
 
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <button
               type="button"
               disabled={exporting}
@@ -644,20 +645,18 @@ export function ConsolidatedHistory() {
             >
               <BusyLabel busy={exporting} label="Export CSV" busyLabel="Exporting…" />
             </button>
-            {hasHistoryFilter(filters) ? (
-              <button
-                type="button"
-                onClick={() => {
-                  clearLeft();
-                  resent.current = null;
-                  setQ("");
-                  chooseFilters("");
-                }}
-                className="min-h-11 rounded-lg px-3 text-body font-medium btn-text"
-              >
-                Clear filters
-              </button>
-            ) : null}
+            <ClearFilters
+              filtered={hasHistoryFilter(filters)}
+              view={`${search}\n${q.trim()}`}
+              className="rounded-lg px-3"
+              onClear={() => {
+                forgetMore();
+                clearLeft();
+                resent.current = null;
+                setQ("");
+                chooseFilters("");
+              }}
+            />
           </div>
 
           {notice === null ? null : (

@@ -36,6 +36,7 @@ import { answered, failed as failedRead, type Held, pickFailed, type Read } from
 import { type LeftRow, leftRowAttr } from "@/lib/lists/left-row";
 import { useAddressFilters } from "@/lib/hooks/use-address-filters";
 import { useLeftRow } from "@/lib/hooks/use-left-row";
+import { ClearFilters } from "@/components/ui/clear-filters";
 import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import { useSearchTerm } from "@/lib/hooks/use-search-term";
 import { matchesHouseholdSearch } from "@/lib/households/search";
@@ -333,19 +334,16 @@ export function AttentionList() {
 
         {/* The toggle stays: it widens the list rather than narrowing it,
             and one tap already undoes it. */}
-        {filtered ? (
-          <button
-            type="button"
-            onClick={() => {
-              leftRows.clear();
-              setQ("");
-              if (filters.blockId !== "") show({ ...filters, blockId: "" });
-            }}
-            className="min-h-11 text-body font-medium btn-text"
-          >
-            Clear filters
-          </button>
-        ) : null}
+        <ClearFilters
+          filtered={filtered}
+          view={`${toAttentionSearch({ ...filters, sort: DEFAULT_ATTENTION_SORT })}\n${q.trim()}`}
+          onClear={() => {
+            forgetMore();
+            leftRows.clear();
+            setQ("");
+            if (filters.blockId !== "") show({ ...filters, blockId: "" });
+          }}
+        />
       </div>
 
       <ListNote note={note} onRetry={() => load(filters, 0, "retry")} />
