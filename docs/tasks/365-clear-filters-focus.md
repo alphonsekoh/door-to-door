@@ -89,7 +89,7 @@ Verifier, Pixel 5 / iPhone 13 / desktop / iPad:
 - What VoiceOver and TalkBack announce was not checked on a real device (D-300-9).
 - A plain iPhone tap focuses no button, so it gets no focus and is silent (D-365-6).
 - Pre-existing, same on dev: while the clear's read is out, Records and All records briefly
-  show their "nothing recorded" line under "Filters cleared."
+  show their "nothing recorded" line under "Filters cleared." **Resolved by #371** (D-371-1).
 - After a sort the words can stay a long time; they are still true.
 - On Records, if the clear's read finds no running session, "No session is running." replaces
   the screen and focus falls to the page, as for any pick.

@@ -49,7 +49,8 @@ schema or server change.
   already undoes it.
 - **D-246-7 · "Nothing is waiting." only with no block and no search (the toggle alone
   is neither); otherwise "Nothing here matches those filters."** _Why:_ an empty
-  filtered list says nothing about the doors outside it.
+  filtered list says nothing about the doors outside it. _Refined by D-371-1:_ while a read
+  is out, the line follows what the held rows were read for.
 - **D-246-8 · Only the newest read lands, failures included.** A filter change reads
   from the first page and keeps the term. A page or failure for filters just left, or a
   Show more overtaken by a reload, sets nothing, and only the newest read ends the busy

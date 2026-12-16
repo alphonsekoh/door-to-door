@@ -24,6 +24,7 @@ import type {
 } from "@/generated/types.gen";
 import { ApiRequestError, apiFetch } from "@/lib/api-client";
 import { answered, failed, type Held, patched, pickFailed, type Read } from "@/lib/lists/held";
+import { wholeListEmpty } from "@/lib/lists/whole-list-empty";
 import { failureLine } from "@/lib/failure-line";
 import {
   UNDO_READY,
@@ -89,6 +90,8 @@ type Records = {
   teams: Team[] | null;
   entries: HistoryEntry[];
   total: number;
+  /* Whether the rows were read with a filter, not whether one is chosen now (#371). */
+  filtered: boolean;
 };
 
 /*
@@ -211,7 +214,13 @@ export function AdminRecords() {
           if (row === null) giveBackRow();
           else leaveRow({ ...row, replaced: true }, sent.words);
         }
-        const data = { session, teams, entries: page.data, total: page.pagination.total };
+        const data = {
+          session,
+          teams,
+          entries: page.data,
+          total: page.pagination.total,
+          filtered: hasServerFilter(current),
+        };
         setState((previous) => answered(previous, data, read));
         setPolled(read === "poll" ? data : null);
       } catch (error) {
@@ -423,7 +432,7 @@ export function AdminRecords() {
     if (newest) undoFocus.giveBack(markedWords);
   }
 
-  const { session, entries, total } = state.data;
+  const { session, entries, total, filtered: readFiltered } = state.data;
   const teams = state.data.teams ?? [];
   const { note } = state;
   const visible = sortRecords(
@@ -613,7 +622,7 @@ export function AdminRecords() {
             <EmptyUnderLine>
               {gone === null ? null : <LeftLine rows={leftRows} left={gone.left} as="div" />}
               <p className="rounded-xl border border-dashed border-border bg-surface-muted p-5 text-body text-foreground-muted">
-                {entries.length === 0 && !hasServerFilter(filters)
+                {entries.length === 0 && wholeListEmpty(readFiltered, hasServerFilter(filters))
                   ? "Nothing has been recorded in this session yet."
                   : "Nothing here matches those filters."}
               </p>

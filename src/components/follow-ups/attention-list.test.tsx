@@ -2073,3 +2073,67 @@ describe("Filters cleared (#365)", () => {
     expect(document.body).toHaveFocus();
   });
 });
+
+describe("The empty line while a read is out (#371)", () => {
+  const WAITING = "Nothing is waiting.";
+  const MATCHES = "Nothing here matches those filters.";
+
+  /* A read for a block answers empty at once; one for none waits. */
+  function blockEmptyUnfilteredHeld() {
+    const unfiltered = held();
+    serve((query) => (query.get("blockId") === null ? unfiltered.promise : page([])));
+    return unfiltered;
+  }
+
+  it("keeps the matches line after Clear filters until the new rows land", async () => {
+    const user = userEvent.setup();
+    searchParams.value = new URLSearchParams(`blockId=${BLOCK_B}`);
+    const unfiltered = blockEmptyUnfilteredHeld();
+    render(<AttentionList />);
+    expect(await screen.findByText(MATCHES)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    await waitFor(() => {
+      expect(listRequests()).toHaveLength(2);
+    });
+    expect(screen.getByText(MATCHES)).toBeInTheDocument();
+    expect(screen.queryByText(WAITING)).toBeNull();
+
+    await unfiltered.answer(page([row("#05-12")]));
+    expect(await screen.findByText(door("Blk 123, #05-12"))).toBeInTheDocument();
+    expect(screen.queryByText(MATCHES)).toBeNull();
+  });
+
+  it("keeps the matches line on picking All blocks, then says nothing is waiting once an unfiltered read lands empty", async () => {
+    const user = userEvent.setup();
+    searchParams.value = new URLSearchParams(`blockId=${BLOCK_B}`);
+    const unfiltered = blockEmptyUnfilteredHeld();
+    render(<AttentionList />);
+    await screen.findByText(MATCHES);
+    await blocksListed();
+
+    await user.selectOptions(blockPicker(), "");
+    await waitFor(() => {
+      expect(listRequests()).toHaveLength(2);
+    });
+    expect(screen.queryByText(WAITING)).toBeNull();
+    expect(screen.getByText(MATCHES)).toBeInTheDocument();
+
+    await unfiltered.answer(page([]));
+    expect(await screen.findByText(WAITING)).toBeInTheDocument();
+    expect(screen.queryByText(MATCHES)).toBeNull();
+  });
+
+  it("says nothing matches at once when an unfiltered read came back empty", async () => {
+    const user = userEvent.setup();
+    serve((query) => (query.get("blockId") === null ? page([]) : held().promise));
+    render(<AttentionList />);
+    expect(await screen.findByText(WAITING)).toBeInTheDocument();
+    await blocksListed();
+
+    await user.selectOptions(blockPicker(), BLOCK_B);
+
+    expect(screen.getByText(MATCHES)).toBeInTheDocument();
+    expect(screen.queryByText(WAITING)).toBeNull();
+  });
+});

@@ -1998,3 +1998,139 @@ describe("Filters cleared (#365)", () => {
     expect(document.body).toHaveFocus();
   });
 });
+
+describe("The empty line while a read is out (#371)", () => {
+  const MATCHES = "Nothing here matches those filters.";
+  const WHOLE = "No suggestions to review.";
+
+  /* A read with the "no session" filter answers at once; one without waits for the test. */
+  function holdUnfiltered(server: Server) {
+    const waiting: (() => void)[] = [];
+    server.hold = (query) =>
+      query["fromSession"] === undefined
+        ? new Promise((resolve) => {
+            waiting.push(resolve);
+          })
+        : Promise.resolve();
+    return async () => {
+      await act(async () => {
+        for (const resolve of waiting) resolve();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    };
+  }
+
+  async function filteredEmpty() {
+    search.value = "tab=review&sessionId=none";
+    const server = serveRows([]);
+    const release = holdUnfiltered(server);
+    render(<AdminFollowUps />);
+    expect(await screen.findByText(MATCHES)).toBeInTheDocument();
+    return { server, release };
+  }
+
+  it("keeps the matches line after Clear filters until the new rows land", async () => {
+    const { server, release } = await filteredEmpty();
+    server.rows = [note("1")];
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    await waitFor(() => {
+      expect(pages()).toHaveLength(2);
+    });
+    expect(screen.getByText(MATCHES)).toBeInTheDocument();
+    expect(screen.queryByText(WHOLE)).toBeNull();
+
+    await release();
+    expect(await screen.findByText("Note 1")).toBeInTheDocument();
+    expect(screen.queryByText(MATCHES)).toBeNull();
+  });
+
+  it("keeps the matches line on picking Any session, then says To review's words once an unfiltered read lands empty", async () => {
+    const { release } = await filteredEmpty();
+
+    fireEvent.change(screen.getByLabelText("Filter by session"), { target: { value: "" } });
+    await waitFor(() => {
+      expect(pages()).toHaveLength(2);
+    });
+    expect(screen.queryByText(WHOLE)).toBeNull();
+    expect(screen.getByText(MATCHES)).toBeInTheDocument();
+
+    await release();
+    expect(await screen.findByText(WHOLE)).toBeInTheDocument();
+    expect(screen.queryByText(MATCHES)).toBeNull();
+  });
+
+  it("keeps the matches line on the list tab too, whose read is the whole list", async () => {
+    search.value = "tab=list&sessionId=none";
+    const server = serveRows([]);
+    const release = holdUnfiltered(server);
+    render(<AdminFollowUps />);
+    expect(await screen.findByText(MATCHES)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    await waitFor(() => {
+      expect(listReads()).toHaveLength(2);
+    });
+    expect(screen.getByText(MATCHES)).toBeInTheDocument();
+    expect(screen.queryByText("The follow-up list is empty.")).toBeNull();
+
+    await release();
+    expect(await screen.findByText("The follow-up list is empty.")).toBeInTheDocument();
+  });
+
+  it("says nothing matches at once when an unfiltered read came back empty", async () => {
+    search.value = "tab=review";
+    serveRows([]);
+    render(<AdminFollowUps />);
+    expect(await screen.findByText(WHOLE)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Suggested or added to"), {
+      target: { value: "2026-03-05" },
+    });
+
+    expect(screen.getByText(MATCHES)).toBeInTheDocument();
+    expect(screen.queryByText(WHOLE)).toBeNull();
+  });
+
+  /* Back to another tab keeps the rows of the one left until its read lands (D-301-15); they say nothing for it. */
+  async function backTo(from: string, to: string, left: string, reached: string, words: string) {
+    search.value = `tab=${from}`;
+    const server = serveRows([]);
+    const { rerender } = render(<AdminFollowUps />);
+    await screen.findByText(left);
+
+    const before = pages().length + listReads().filter((q) => q["limit"] === "100").length;
+    const open = gate(server);
+    search.value = `tab=${to}`;
+    rerender(<AdminFollowUps />);
+    await waitFor(() => {
+      expect(
+        pages().length + listReads().filter((q) => q["limit"] === "100").length,
+      ).toBeGreaterThan(before);
+    });
+
+    expect(screen.queryByText(left)).toBeNull();
+    expect(screen.queryByText(reached)).toBeNull();
+    expect(screen.queryByText(MATCHES)).toBeNull();
+
+    await act(async () => {
+      open();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(await screen.findByText(words)).toBeInTheDocument();
+  }
+
+  it("shows no line under the tab reached by Back until its read lands", async () => {
+    await backTo(
+      "review",
+      "list",
+      WHOLE,
+      "The follow-up list is empty.",
+      "The follow-up list is empty.",
+    );
+  });
+
+  it("shows no line between two empty tabs reached by Back until the read lands", async () => {
+    await backTo("dismissed", "review", "Nothing has been dismissed.", WHOLE, WHOLE);
+  });
+});
