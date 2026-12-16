@@ -124,5 +124,6 @@ Not decided here; each could be its own issue.
   **Answered by #364** (D-364-1).
 - **Focus after Clear filters** falls to the page on all three filtered screens, as Clear
   filters hides itself. Sweep it in its own issue?
+  **Answered by #365** (D-365-1).
 - Words open to the owner: "Not from a session"; the option label "title · day · kind"; the
   date names "Suggested or added from/to" (visible "From" and "To").
