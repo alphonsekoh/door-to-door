@@ -123,3 +123,19 @@ describe("loadAllListedHouseholds", () => {
     await expect(loadAllListedHouseholds(1)).rejects.toThrow("offline");
   });
 });
+
+describe("loadAllListed with filters", () => {
+  it("passes the extra query on to every page", async () => {
+    apiFetch.mockResolvedValueOnce(page(["a"], false));
+    await loadAllListed(2, { sessionId: "s1", createdSince: "2026-01-01T00:00:00.000Z" });
+    const path = String(apiFetch.mock.calls[0]?.[0]);
+    expect(Object.fromEntries(new URLSearchParams(path.split("?")[1]))).toEqual({
+      status: "listed",
+      outstanding: "true",
+      sessionId: "s1",
+      createdSince: "2026-01-01T00:00:00.000Z",
+      limit: "2",
+      offset: "0",
+    });
+  });
+});

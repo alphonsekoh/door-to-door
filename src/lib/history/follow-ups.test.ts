@@ -6,6 +6,7 @@ import {
   buildTimeline,
   describeFollowUpFailure,
   doneByline,
+  dayAfterToInstant,
   dueDayToInstant,
   instantToDueDay,
   isOverdue,
@@ -66,6 +67,13 @@ describe("due days", () => {
   it("reads a blank or malformed day as no due date", () => {
     expect(dueDayToInstant("")).toBeNull();
     expect(dueDayToInstant("14/10/2026")).toBeNull();
+  });
+
+  it("starts the day after at local midnight, rolling over month and year", () => {
+    expect(dayAfterToInstant("2026-10-14")).toBe(local(2026, 10, 15).toISOString());
+    expect(dayAfterToInstant("2026-02-28")).toBe(local(2026, 3, 1).toISOString());
+    expect(dayAfterToInstant("2026-12-31")).toBe(local(2027, 1, 1).toISOString());
+    expect(dayAfterToInstant("")).toBeNull();
   });
 
   it("round-trips through the date input", () => {
