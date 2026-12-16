@@ -1,4 +1,5 @@
 import type { HistoryEntry, InterestLevel, Religion } from "@/generated/types.gen";
+import { dayAfterToInstant, dueDayToInstant } from "@/lib/history/follow-ups";
 import { asUuid } from "@/lib/history/record-filters";
 import { INTEREST_OUTCOMES } from "@/lib/visits/outcome-only";
 import { matchesHouseholdSearch } from "@/lib/households/search";
@@ -90,8 +91,11 @@ export function toHistorySearch(filters: HistoryFilters): string {
 }
 
 /*
- * The API takes instants; the inputs give days. `to` is pushed to the end of
- * its day, or a range of one day would match nothing recorded after midnight.
+ * The API takes instants; the inputs give days, read in the viewer's own time
+ * zone (D-363-6: a day is local midnight to local midnight, as in Needs a
+ * return visit). `from` is the start of its day. The API's `to` is inclusive,
+ * so `to` is the last millisecond before the next local midnight, or a range
+ * of one day would match nothing recorded after midnight.
  */
 export function toHistoryRequest(
   filters: HistoryFilters,
@@ -111,8 +115,10 @@ export function toHistoryRequest(
   ] as const) {
     if (filters[key] !== "") params.set(key, filters[key]);
   }
-  if (filters.from !== "") params.set("from", `${filters.from}T00:00:00.000Z`);
-  if (filters.to !== "") params.set("to", `${filters.to}T23:59:59.999Z`);
+  const from = dueDayToInstant(filters.from);
+  if (from !== null) params.set("from", from);
+  const after = dayAfterToInstant(filters.to);
+  if (after !== null) params.set("to", new Date(Date.parse(after) - 1).toISOString());
   return params.toString();
 }
 
