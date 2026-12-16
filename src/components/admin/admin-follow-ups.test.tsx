@@ -1325,18 +1325,20 @@ function serveRows(rows: FollowUp[]): Server {
       if (server.sessions === "fails") throw new TypeError("offline");
       return { data: server.sessions };
     }
-    await server.hold?.(query);
-    if (server.failing && query["limit"] !== "1") throw new TypeError("offline");
+    // What the list held when asked, whatever it holds when the answer is let go.
     const limit = Number(query["limit"]);
     const offset = Number(query["offset"] ?? 0);
     const data = server.rows.slice(offset, offset + limit);
+    const total = server.rows.length;
+    await server.hold?.(query);
+    if (server.failing && query["limit"] !== "1") throw new TypeError("offline");
     return {
       data,
       pagination: {
         limit,
         offset,
-        total: server.rows.length,
-        hasMore: offset + data.length < server.rows.length,
+        total,
+        hasMore: offset + data.length < total,
       },
     };
   });
@@ -1652,11 +1654,7 @@ describe("filters on the follow-up list (#363)", () => {
       vi.useRealTimers();
     });
     const server = serveRows(rows(1));
-    let settle: () => void = () => undefined;
-    server.hold = () =>
-      new Promise((resolve) => {
-        settle = resolve;
-      });
+    const settle = gate(server);
     server.rows = [note("9")];
     const { rerender } = render(<AdminFollowUps />);
     await act(async () => {
@@ -1665,11 +1663,10 @@ describe("filters on the follow-up list (#363)", () => {
     // The first read is out. Change the filter, and settle it before the new read's timer fires.
     search.value = "tab=review&sessionId=none";
     rerender(<AdminFollowUps />);
-    server.hold = null;
     await act(async () => {
       settle();
-      await Promise.resolve();
-      await Promise.resolve();
+      // Far more ticks than the read needs to land, none of them the timer's.
+      for (let tick = 0; tick < 20; tick += 1) await Promise.resolve();
     });
     expect(screen.queryByText("Note 9")).toBeNull();
     expect(screen.getByText("Loading…")).toBeInTheDocument();
