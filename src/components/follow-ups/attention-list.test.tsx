@@ -1978,3 +1978,98 @@ describe("Longest waiting first on cards (#351)", () => {
     expect(screen.getByText(SAID)).toBeInTheDocument();
   });
 });
+
+describe("Filters cleared (#365)", () => {
+  const CLEARED = "Filters cleared.";
+  const clearedWords = () => screen.getByText(CLEARED).closest("[data-hold]");
+  const clearButton = () => screen.getByRole("button", { name: "Clear filters" });
+  const head = (name: string) =>
+    within(screen.getByRole("columnheader", { name: new RegExp(name) })).getByRole("button");
+
+  async function opened(query: string) {
+    searchParams.value = new URLSearchParams(query);
+    window.history.replaceState(NEXT, "", `/admin/attention?${query}`);
+    serveRows([row("#05-12"), row("#07-34")]);
+    render(<AttentionList />);
+    await screen.findByText(door("Blk 123, #05-12"));
+  }
+
+  it("with only a search term, takes focus by key and sends nothing", async () => {
+    const user = userEvent.setup();
+    await opened("");
+    await user.type(searchBox(), "0734");
+    replaceState.mockClear();
+    apiFetch.mockClear();
+
+    await pressByKey(user, clearButton());
+
+    expect(clearedWords()).toHaveFocus();
+    expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
+    expect(listRequests()).toEqual([]);
+    expect(replaceState).not.toHaveBeenCalled();
+  });
+
+  it("with a block set, keeps the toggle pressed and takes focus", async () => {
+    const user = userEvent.setup();
+    await opened(`blockId=${BLOCK_B}&minimumInterest=medium`);
+
+    await pressByKey(user, clearButton());
+
+    expect(address()).toBe("/admin/attention?minimumInterest=medium");
+    expect(clearedWords()).toHaveFocus();
+    expect(screen.getByRole("button", { name: "High interest only" })).toBeInTheDocument();
+  });
+
+  it("draws the words after a tap that focused nothing, and takes no focus", async () => {
+    await opened(`blockId=${BLOCK_B}`);
+
+    fireEvent.click(clearButton());
+
+    expect(clearedWords()).not.toHaveFocus();
+    expect(document.body).toHaveFocus();
+  });
+
+  it("keeps the words when only a leading space is typed", async () => {
+    const user = userEvent.setup();
+    await opened(`blockId=${BLOCK_B}`);
+    await user.click(clearButton());
+    await screen.findByText(CLEARED);
+
+    await user.type(searchBox(), " ");
+
+    expect(screen.getByText(CLEARED)).toBeInTheDocument();
+  });
+
+  it("goes with the toggle, and stays through a sort", async () => {
+    const user = userEvent.setup();
+    await opened(`blockId=${BLOCK_B}`);
+    await user.click(clearButton());
+    await screen.findByText(CLEARED);
+
+    await user.click(head("Door"));
+    expect(screen.getByText(CLEARED)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Include medium interest" }));
+    expect(screen.queryByText(CLEARED)).toBeNull();
+  });
+
+  it("forgets a Show more press, so its overtaken page does not take focus", async () => {
+    const user = userEvent.setup();
+    const late = held();
+    searchParams.value = new URLSearchParams(`blockId=${BLOCK_B}`);
+    window.history.replaceState(NEXT, "", `/admin/attention?blockId=${BLOCK_B}`);
+    serve((query) => (query.get("offset") === "0" ? page([row("#01-01")], 3) : late.promise));
+    render(<AttentionList />);
+    await screen.findByText(door("Blk 123, #01-01"));
+
+    await pressByKey(user, screen.getByRole("button", { name: "Show more (1 of 3)" }));
+    await waitFor(() => {
+      expect(listRequests()).toHaveLength(2);
+    });
+    await focusDropped();
+    fireEvent.click(clearButton());
+
+    expect(await screen.findByRole("button", { name: "Show more (1 of 3)" })).toBeEnabled();
+    expect(document.body).toHaveFocus();
+  });
+});

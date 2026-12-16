@@ -29,6 +29,7 @@ import { removedByline } from "@/lib/history/follow-ups";
 import { useLeftRow } from "@/lib/hooks/use-left-row";
 import { answered, failed as failedRead, type Held, pickFailed, type Read } from "@/lib/lists/held";
 import { leftRowAttr } from "@/lib/lists/left-row";
+import { ClearFilters } from "@/components/ui/clear-filters";
 import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import { useAddressFilters } from "@/lib/hooks/use-address-filters";
 import { formatDay } from "@/lib/history/dates";
@@ -373,17 +374,14 @@ export function AdminFollowUps() {
             />
           </div>
         </div>
-        {narrowed ? (
-          <button
-            type="button"
-            onClick={() => {
-              choose(toFollowUpSearch(tab, NO_FOLLOW_UP_FILTERS));
-            }}
-            className="min-h-11 text-body font-medium btn-text"
-          >
-            Clear filters
-          </button>
-        ) : null}
+        <ClearFilters
+          filtered={narrowed}
+          view={search}
+          onClear={() => {
+            forget();
+            choose(toFollowUpSearch(tab, NO_FOLLOW_UP_FILTERS));
+          }}
+        />
       </div>
 
       {state.status === "loading" ? (

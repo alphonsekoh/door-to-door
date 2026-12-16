@@ -2949,3 +2949,73 @@ describe("a sort reads nothing (#352)", () => {
     });
   });
 });
+
+describe("Filters cleared (#365)", () => {
+  const CLEARED = "Filters cleared.";
+  const clearedWords = () => screen.getByText(CLEARED).closest("[data-hold]");
+
+  async function opened(query = "sort=member&blockId=b1") {
+    searchParams.value = new URLSearchParams(query);
+    openAt(`/admin/records?${query}`);
+    serve([entry("#05-1"), entry("#05-2")]);
+    render(<AdminRecords />);
+    await screen.findByText("#05-1");
+  }
+
+  it("by key, takes the button's focus and keeps the sort", async () => {
+    const user = userEvent.setup();
+    await opened();
+    await pressByKey(user, screen.getByRole("button", { name: "Clear filters" }));
+
+    expect(address()).toBe("/admin/records?sort=member");
+    expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
+    expect(clearedWords()).toHaveFocus();
+  });
+
+  it("draws the words after a tap that focused nothing, and takes no focus", async () => {
+    await opened();
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+
+    expect(clearedWords()).not.toHaveFocus();
+    expect(document.body).toHaveFocus();
+  });
+
+  it("keeps the words through a sort", async () => {
+    const user = userEvent.setup();
+    await opened();
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    await screen.findByText(CLEARED);
+
+    await user.click(screen.getByRole("button", { name: "Newest first" }));
+
+    expect(address()).toBe("/admin/records");
+    expect(screen.getByText(CLEARED)).toBeInTheDocument();
+  });
+
+  it("keeps the words when only a leading space is typed", async () => {
+    const user = userEvent.setup();
+    await opened();
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    await screen.findByText(CLEARED);
+
+    await user.type(screen.getByLabelText("Search by unit, name or contact"), " ");
+
+    expect(screen.getByText(CLEARED)).toBeInTheDocument();
+  });
+
+  it("gives way to the button when a block is picked, and goes when the search is typed in", async () => {
+    const user = userEvent.setup();
+    await opened();
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    await screen.findByText(CLEARED);
+
+    await user.selectOptions(screen.getByLabelText("Filter by block"), "b1");
+    expect(screen.queryByText(CLEARED)).toBeNull();
+    expect(screen.getByRole("button", { name: "Clear filters" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    await screen.findByText(CLEARED);
+    await user.type(screen.getByLabelText("Search by unit, name or contact"), "1");
+    expect(screen.queryByText(CLEARED)).toBeNull();
+  });
+});
