@@ -1,4 +1,5 @@
 import type { HistoryEntry } from "@/generated/types.gen";
+import { instantToLocalIso } from "@/lib/history/dates";
 import { teamName, teammateNames } from "@/lib/teams/team-label";
 import { displayName } from "@/lib/teams/team-ui";
 
@@ -79,7 +80,7 @@ export function historyToCsv(entries: HistoryEntry[]): string {
     teamName(entry.visit) ?? "",
     teammateNames(entry.visit).join("; "),
     entry.session.title,
-    entry.visit.createdAt,
+    instantToLocalIso(entry.visit.createdAt),
   ]);
   return toCsv([HEADERS, ...rows]);
 }

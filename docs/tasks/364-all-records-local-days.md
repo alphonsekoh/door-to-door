@@ -37,9 +37,10 @@ D-29-4, D-30-5 (refined), D-35-4, D-363-6, D-363-7.
 ## Known limits
 
 - The CSV's "Recorded at" column is still a UTC instant: a 1 March export in Singapore can
-  start with rows that read `2026-02-28T16:30:00.000Z`.
+  start with rows that read `2026-02-28T16:30:00.000Z`. **Resolved by #369** (D-369-1).
 - On a clock-change day a local day is 23 to 25 hours long.
 
 ## Open questions
 
 - Should the CSV's "Recorded at" be local time with an offset? Owner decision; not made here.
+  **Answered by #369** (D-369-1).
