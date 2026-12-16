@@ -33,6 +33,7 @@ import {
 } from "@/lib/follow-ups/attention-filters";
 import { formatDay } from "@/lib/history/dates";
 import { answered, failed as failedRead, type Held, pickFailed, type Read } from "@/lib/lists/held";
+import { wholeListEmpty } from "@/lib/lists/whole-list-empty";
 import { type LeftRow, leftRowAttr } from "@/lib/lists/left-row";
 import { useAddressFilters } from "@/lib/hooks/use-address-filters";
 import { useLeftRow } from "@/lib/hooks/use-left-row";
@@ -54,7 +55,8 @@ const SORTED_BY: Record<AttentionSort, string> = {
 };
 
 /* `sort` is the order the rows were drawn in: the address changes at the press, the rows at the answer. */
-type Page = { rows: HouseholdAttention[]; total: number; sort: AttentionSort };
+/* `filtered` is whether the rows were read with a filter, not whether one is chosen now (#371). */
+type Page = { rows: HouseholdAttention[]; total: number; sort: AttentionSort; filtered: boolean };
 
 /* Whole days, rounded down: "3 days ago" for anything inside the fourth day. */
 export function daysSince(iso: string, now: Date): number {
@@ -171,6 +173,7 @@ export function AttentionList() {
                   : page.data,
               total: page.pagination.total,
               sort: current.sort,
+              filtered: hasAttentionFilter(current, ""),
             },
             read,
           ),
@@ -557,7 +560,7 @@ export function AttentionList() {
                 </tbody>
               </table>
             </div>
-          ) : filtered ? (
+          ) : !wholeListEmpty(state.data.filtered, filtered) ? (
             <p className="rounded-xl border border-dashed border-border bg-surface-muted p-5 text-body text-foreground-muted">
               Nothing here matches those filters.
             </p>

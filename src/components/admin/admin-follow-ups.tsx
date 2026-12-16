@@ -28,6 +28,7 @@ import { readFollowUps } from "@/lib/follow-ups/pages";
 import { removedByline } from "@/lib/history/follow-ups";
 import { useLeftRow } from "@/lib/hooks/use-left-row";
 import { answered, failed as failedRead, type Held, pickFailed, type Read } from "@/lib/lists/held";
+import { wholeListEmpty } from "@/lib/lists/whole-list-empty";
 import { leftRowAttr } from "@/lib/lists/left-row";
 import { ClearFilters } from "@/components/ui/clear-filters";
 import { usePressFocus } from "@/lib/hooks/use-press-focus";
@@ -59,7 +60,15 @@ const EMPTY: Record<FollowUpTab, { title: string; detail: string | null }> = {
 /* With any filter set, none of the tabs' own words is true. */
 const NO_MATCH = "Nothing here matches those filters.";
 
-type Notes = { notes: FollowUp[]; total: number };
+/* `tab` and `filtered` are what the notes were read for, not what is chosen now (#371). */
+type Notes = { notes: FollowUp[]; total: number; tab: FollowUpTab; filtered: boolean };
+
+/* The held rows' own line: another tab's rows, kept across Back or Forward, never speak for this one. */
+function emptyLine(data: Notes, narrowed: boolean): { title: string; detail: string | null } {
+  return wholeListEmpty(data.filtered, narrowed)
+    ? EMPTY[data.tab]
+    : { title: NO_MATCH, detail: null };
+}
 
 const FAILED = "Could not load the list. Check your connection.";
 
@@ -154,7 +163,13 @@ export function AdminFollowUps() {
         if (tab === "list") {
           const notes = await loadAllListed({ query: followUpFilterQuery(narrowing) });
           if (mine !== generation.current) return;
-          setState((current) => answered(current, { notes, total: notes.length }, read));
+          setState((current) =>
+            answered(
+              current,
+              { notes, total: notes.length, tab, filtered: hasFollowUpFilter(narrowing) },
+              read,
+            ),
+          );
           const groups = groupListedByHousehold(notes);
           setCounts((current) => ({ ...current, list: groups.length }));
           fresh();
@@ -192,6 +207,8 @@ export function AdminFollowUps() {
                   ? result.notes
                   : [...current.data.notes, ...result.notes],
               total: result.total,
+              tab,
+              filtered: hasFollowUpFilter(narrowing),
             },
             read,
           ),
@@ -268,7 +285,6 @@ export function AdminFollowUps() {
     value === "dismissed" ? null : counts[value];
 
   const narrowed = hasFollowUpFilter({ sessionId, from, to });
-  const empty = narrowed ? { title: NO_MATCH, detail: null } : EMPTY[tab];
   const notes = state.status === "ready" ? state.data.notes : [];
   const groups = tab === "list" ? groupListedByHousehold(notes) : [];
   const gone = rows.placed(
@@ -404,9 +420,11 @@ export function AdminFollowUps() {
             <>
               {gone === null ? null : <LeftLine rows={rows} left={gone.left} as="div" />}
               <div className="rounded-xl border border-dashed border-border bg-surface-muted p-5">
-                <p className="text-body font-medium">{empty.title}</p>
-                {empty.detail === null ? null : (
-                  <p className="mt-1 text-body text-foreground-muted">{empty.detail}</p>
+                <p className="text-body font-medium">{emptyLine(state.data, narrowed).title}</p>
+                {emptyLine(state.data, narrowed).detail === null ? null : (
+                  <p className="mt-1 text-body text-foreground-muted">
+                    {emptyLine(state.data, narrowed).detail}
+                  </p>
                 )}
               </div>
             </>

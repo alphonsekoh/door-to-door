@@ -3019,3 +3019,58 @@ describe("Filters cleared (#365)", () => {
     expect(screen.queryByText(CLEARED)).toBeNull();
   });
 });
+
+describe("The empty line while a read is out (#371)", () => {
+  const WHOLE = "Nothing has been recorded in this session yet.";
+  const MATCHES = "Nothing here matches those filters.";
+
+  async function filteredEmpty() {
+    openAt("/admin/records?interestLevel=high");
+    const reads = holdRecords();
+    render(<AdminRecords />);
+    await reads.answer("high", page([]));
+    expect(await screen.findByText(MATCHES)).toBeInTheDocument();
+    return reads;
+  }
+
+  it("keeps the matches line after Clear filters until the new rows land", async () => {
+    const user = userEvent.setup();
+    const reads = await filteredEmpty();
+
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    await reads.waiting("any");
+    expect(screen.getByText(MATCHES)).toBeInTheDocument();
+    expect(screen.queryByText(WHOLE)).toBeNull();
+
+    await reads.answer("any", page([entry("#05-123")]));
+    expect(await screen.findByText("#05-123")).toBeInTheDocument();
+    expect(screen.queryByText(MATCHES)).toBeNull();
+  });
+
+  it("keeps the matches line on picking Any interest, then says the whole session is empty once an unfiltered read lands empty", async () => {
+    const user = userEvent.setup();
+    const reads = await filteredEmpty();
+
+    await user.selectOptions(screen.getByLabelText("Filter by interest level"), "");
+    await reads.waiting("any");
+    expect(screen.queryByText(WHOLE)).toBeNull();
+    expect(screen.getByText(MATCHES)).toBeInTheDocument();
+
+    await reads.answer("any", page([]));
+    expect(await screen.findByText(WHOLE)).toBeInTheDocument();
+    expect(screen.queryByText(MATCHES)).toBeNull();
+  });
+
+  it("says nothing matches at once when an unfiltered read came back empty", async () => {
+    const user = userEvent.setup();
+    const reads = holdRecords();
+    render(<AdminRecords />);
+    await reads.answer("any", page([]));
+    expect(await screen.findByText(WHOLE)).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText("Filter by interest level"), "high");
+
+    expect(screen.getByText(MATCHES)).toBeInTheDocument();
+    expect(screen.queryByText(WHOLE)).toBeNull();
+  });
+});
