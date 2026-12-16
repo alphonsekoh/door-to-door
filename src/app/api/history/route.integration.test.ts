@@ -170,6 +170,29 @@ describe("filters", () => {
     expect(data[0]?.visit.member.name).toBe("Ben");
   });
 
+  it.each([
+    ["the consolidated view", all, asAdmin],
+    ["a member's own", mine, asAlice],
+  ])(
+    "holds a visit at a sub-millisecond instant in %s range up to its millisecond",
+    async (_n, ask, as) => {
+      const id = "01960000-0000-7000-8000-00000000d0ff";
+      await pool.query(
+        `INSERT INTO visits (id, household_id, session_id, member_id, interest_level, created_at)
+       VALUES ($1,$2,$3,$4,'low','2026-07-01T15:59:59.999400Z')`,
+        [id, H_A, JUNE, ALICE],
+      );
+      try {
+        as();
+        const day = "from=2026-07-01T00:00:00.000Z";
+        expect(await entries(await ask(`?${day}&to=2026-07-01T15:59:59.999Z`))).toHaveLength(1);
+        expect(await entries(await ask(`?from=2026-07-01T16:00:00.000Z`))).toHaveLength(0);
+      } finally {
+        await pool.query("DELETE FROM visits WHERE id = $1", [id]);
+      }
+    },
+  );
+
   it("rejects an interest level outside the contract", async () => {
     expect((await all("?interestLevel=maybe")).status).toBe(400);
   });
