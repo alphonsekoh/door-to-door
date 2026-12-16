@@ -180,13 +180,13 @@ describe("toHistoryRequest", () => {
   });
 
   describe("in Singapore, UTC+8 (D-364)", () => {
-    const zone = process.env.TZ;
+    const zone = process.env["TZ"];
     beforeAll(() => {
-      process.env.TZ = "Asia/Singapore";
+      process.env["TZ"] = "Asia/Singapore";
     });
     afterAll(() => {
-      if (zone === undefined) delete process.env.TZ;
-      else process.env.TZ = zone;
+      if (zone === undefined) delete process.env["TZ"];
+      else process.env["TZ"] = zone;
     });
 
     function range(from: string, to: string): { from: number; to: number } {
