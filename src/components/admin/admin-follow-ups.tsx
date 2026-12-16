@@ -63,8 +63,13 @@ const NO_MATCH = "Nothing here matches those filters.";
 /* `tab` and `filtered` are what the notes were read for, not what is chosen now (#371). */
 type Notes = { notes: FollowUp[]; total: number; tab: FollowUpTab; filtered: boolean };
 
-/* The held rows' own line: another tab's rows, kept across Back or Forward, never speak for this one. */
-function emptyLine(data: Notes, narrowed: boolean): { title: string; detail: string | null } {
+/* Another tab's rows, kept across Back or Forward, say nothing for this one (D-301-15): no line until its read lands. */
+function emptyLine(
+  data: Notes,
+  tab: FollowUpTab,
+  narrowed: boolean,
+): { title: string; detail: string | null } | null {
+  if (data.tab !== tab) return null;
   return wholeListEmpty(data.filtered, narrowed)
     ? EMPTY[data.tab]
     : { title: NO_MATCH, detail: null };
@@ -286,6 +291,7 @@ export function AdminFollowUps() {
 
   const narrowed = hasFollowUpFilter({ sessionId, from, to });
   const notes = state.status === "ready" ? state.data.notes : [];
+  const line = state.status === "ready" ? emptyLine(state.data, tab, narrowed) : null;
   const groups = tab === "list" ? groupListedByHousehold(notes) : [];
   const gone = rows.placed(
     tab,
@@ -419,14 +425,14 @@ export function AdminFollowUps() {
           {pickFailed(state.note) ? null : state.data.notes.length === 0 ? (
             <>
               {gone === null ? null : <LeftLine rows={rows} left={gone.left} as="div" />}
-              <div className="rounded-xl border border-dashed border-border bg-surface-muted p-5">
-                <p className="text-body font-medium">{emptyLine(state.data, narrowed).title}</p>
-                {emptyLine(state.data, narrowed).detail === null ? null : (
-                  <p className="mt-1 text-body text-foreground-muted">
-                    {emptyLine(state.data, narrowed).detail}
-                  </p>
-                )}
-              </div>
+              {line === null ? null : (
+                <div className="rounded-xl border border-dashed border-border bg-surface-muted p-5">
+                  <p className="text-body font-medium">{line.title}</p>
+                  {line.detail === null ? null : (
+                    <p className="mt-1 text-body text-foreground-muted">{line.detail}</p>
+                  )}
+                </div>
+              )}
             </>
           ) : tab === "list" ? (
             <ul className="space-y-4">

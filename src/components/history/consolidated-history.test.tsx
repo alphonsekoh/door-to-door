@@ -2312,6 +2312,15 @@ describe("The empty line while a read is out (#371)", () => {
     expect(screen.queryByText(MATCHES)).toBeNull();
   });
 
+  it("counts an address value the filters drop as no filter", async () => {
+    at("from=20261-03-05");
+    serve([]);
+    render(<ConsolidatedHistory />);
+
+    expect(await screen.findByText(WHOLE)).toBeInTheDocument();
+    expect(screen.queryByText(MATCHES)).toBeNull();
+  });
+
   it("says no filter matches at once when an unfiltered read came back empty", async () => {
     const user = userEvent.setup();
     at("");

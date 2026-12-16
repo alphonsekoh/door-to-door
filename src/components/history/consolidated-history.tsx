@@ -683,7 +683,8 @@ export function ConsolidatedHistory() {
                     <LeftLine rows={leftRows} left={goneHousehold.left} as="div" />
                   )}
                   <p className="rounded-xl border border-dashed border-border bg-surface-muted p-5 text-body text-foreground-muted">
-                    {entries.length === 0 && wholeListEmpty(readFiltered, search !== "")
+                    {entries.length === 0 &&
+                    wholeListEmpty(readFiltered, toHistorySearch(filters) !== "")
                       ? "Nothing has been recorded yet."
                       : "Nothing here matches those filters."}
                   </p>

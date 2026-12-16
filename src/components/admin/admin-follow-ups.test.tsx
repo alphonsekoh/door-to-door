@@ -2045,7 +2045,7 @@ describe("The empty line while a read is out (#371)", () => {
     expect(screen.queryByText(MATCHES)).toBeNull();
   });
 
-  it("keeps the matches line on picking Any session, then says each tab's words once an unfiltered read lands empty", async () => {
+  it("keeps the matches line on picking Any session, then says To review's words once an unfiltered read lands empty", async () => {
     const { release } = await filteredEmpty();
 
     fireEvent.change(screen.getByLabelText("Filter by session"), { target: { value: "" } });
@@ -2092,20 +2092,45 @@ describe("The empty line while a read is out (#371)", () => {
     expect(screen.queryByText(WHOLE)).toBeNull();
   });
 
-  it("does not let the rows of the tab left speak for the one reached by Back", async () => {
-    search.value = "tab=review";
+  /* Back to another tab keeps the rows of the one left until its read lands (D-301-15); they say nothing for it. */
+  async function backTo(from: string, to: string, left: string, reached: string, words: string) {
+    search.value = `tab=${from}`;
     const server = serveRows([]);
     const { rerender } = render(<AdminFollowUps />);
-    await screen.findByText(WHOLE);
+    await screen.findByText(left);
 
-    gate(server);
-    search.value = "tab=list";
+    const before = pages().length + listReads().filter((q) => q["limit"] === "100").length;
+    const open = gate(server);
+    search.value = `tab=${to}`;
     rerender(<AdminFollowUps />);
     await waitFor(() => {
-      expect(listReads().length).toBeGreaterThan(0);
+      expect(
+        pages().length + listReads().filter((q) => q["limit"] === "100").length,
+      ).toBeGreaterThan(before);
     });
 
-    expect(screen.getByText(WHOLE)).toBeInTheDocument();
-    expect(screen.queryByText("The follow-up list is empty.")).toBeNull();
+    expect(screen.queryByText(left)).toBeNull();
+    expect(screen.queryByText(reached)).toBeNull();
+    expect(screen.queryByText(MATCHES)).toBeNull();
+
+    await act(async () => {
+      open();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(await screen.findByText(words)).toBeInTheDocument();
+  }
+
+  it("shows no line under the tab reached by Back until its read lands", async () => {
+    await backTo(
+      "review",
+      "list",
+      WHOLE,
+      "The follow-up list is empty.",
+      "The follow-up list is empty.",
+    );
+  });
+
+  it("shows no line between two empty tabs reached by Back until the read lands", async () => {
+    await backTo("dismissed", "review", "Nothing has been dismissed.", WHOLE, WHOLE);
   });
 });
