@@ -26,6 +26,7 @@ import type {
 } from "@/generated/types.gen";
 import { apiFetch } from "@/lib/api-client";
 import { answered, failed, type Held, patched, pickFailed, type Read } from "@/lib/lists/held";
+import { wholeListEmpty } from "@/lib/lists/whole-list-empty";
 import { failureLine } from "@/lib/failure-line";
 import { historyToCsv } from "@/lib/csv";
 import {
@@ -74,7 +75,8 @@ const RELIGIONS: { value: Religion; label: string }[] = [
   { value: "others", label: "Others" },
 ];
 
-type Records = { entries: HistoryEntry[]; total: number };
+/* `filtered` is whether the rows were read with a filter, not whether one is chosen now (#371). */
+type Records = { entries: HistoryEntry[]; total: number; filtered: boolean };
 
 export function ConsolidatedHistory() {
   const params = useSearchParams();
@@ -176,6 +178,10 @@ export function ConsolidatedHistory() {
                   ? page.data
                   : [...previous.data.entries, ...page.data],
               total: page.pagination.total,
+              filtered:
+                at === 0 || previous.status !== "ready"
+                  ? toHistorySearch(current) !== ""
+                  : previous.data.filtered,
             },
             read,
           ),
@@ -372,7 +378,7 @@ export function ConsolidatedHistory() {
       generation.current += 1;
       setBusy(false);
       setState((previous) =>
-        patched(previous, () => ({ entries: next.entries, total: next.total })),
+        patched(previous, (data) => ({ ...data, entries: next.entries, total: next.total })),
       );
       if (pageOut.current) void load(filters, next.entries.length, "more");
       if (next.gone) {
@@ -433,7 +439,7 @@ export function ConsolidatedHistory() {
     );
   }
 
-  const { entries, total } = state.data;
+  const { entries, total, filtered: readFiltered } = state.data;
   const { note } = state;
   const visible = entries.filter((entry) => matchesHistorySearch(entry, filters.q));
   const groups = groupByHousehold(visible);
@@ -677,7 +683,8 @@ export function ConsolidatedHistory() {
                     <LeftLine rows={leftRows} left={goneHousehold.left} as="div" />
                   )}
                   <p className="rounded-xl border border-dashed border-border bg-surface-muted p-5 text-body text-foreground-muted">
-                    {entries.length === 0 && search === ""
+                    {entries.length === 0 &&
+                    wholeListEmpty(readFiltered, toHistorySearch(filters) !== "")
                       ? "Nothing has been recorded yet."
                       : "Nothing here matches those filters."}
                   </p>

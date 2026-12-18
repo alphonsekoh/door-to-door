@@ -2246,3 +2246,86 @@ describe("Filters cleared (#365)", () => {
     expect(document.body).toHaveFocus();
   });
 });
+
+describe("The empty line while a read is out (#371)", () => {
+  const WHOLE = "Nothing has been recorded yet.";
+  const MATCHES = "Nothing here matches those filters.";
+
+  /* A read with a religion is answered empty at once; one without waits. */
+  function serveEmptyFiltered() {
+    const unfiltered: Held[] = [];
+    apiFetch.mockImplementation((path: string) => {
+      if (path.startsWith("/blocks")) return Promise.resolve(pickers.blocks);
+      if (path.startsWith("/sessions")) return Promise.resolve(pickers.sessions);
+      if (path.startsWith("/users")) return Promise.resolve(pickers.users);
+      if (new URLSearchParams(path.split("?")[1]).get("religion") !== null) {
+        return Promise.resolve(list([]));
+      }
+      return new Promise((resolve, reject) => {
+        unfiltered.push({ resolve, reject });
+      });
+    });
+    return unfiltered;
+  }
+  const land = async (read: Held | undefined, value: unknown) => {
+    await act(async () => {
+      read?.resolve(value);
+      await Promise.resolve();
+    });
+  };
+
+  it("keeps the matches line after Clear filters until the new rows land", async () => {
+    const user = userEvent.setup();
+    at("religion=hindu");
+    const reads = serveEmptyFiltered();
+    render(<ConsolidatedHistory />);
+    expect(await screen.findByText(MATCHES)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    await waitFor(() => {
+      expect(reads).toHaveLength(1);
+    });
+    expect(screen.getByText(MATCHES)).toBeInTheDocument();
+    expect(screen.queryByText(WHOLE)).toBeNull();
+
+    await land(reads[0], list([entry("h1")]));
+    expect(await card("Blk 123, #05-123")).toBeInTheDocument();
+    expect(screen.queryByText(MATCHES)).toBeNull();
+  });
+
+  it("keeps the matches line on picking Any religion, then says the whole list is empty once an unfiltered read lands empty", async () => {
+    const user = userEvent.setup();
+    at("religion=hindu");
+    const reads = serveEmptyFiltered();
+    render(<ConsolidatedHistory />);
+    await screen.findByText(MATCHES);
+
+    await user.selectOptions(screen.getByLabelText("Filter by religion"), "");
+    await waitFor(() => {
+      expect(reads).toHaveLength(1);
+    });
+    expect(screen.queryByText(WHOLE)).toBeNull();
+    expect(screen.getByText(MATCHES)).toBeInTheDocument();
+
+    await land(reads[0], list([]));
+    expect(await screen.findByText(WHOLE)).toBeInTheDocument();
+    expect(screen.queryByText(MATCHES)).toBeNull();
+  });
+
+  it("says no filter matches at once when an unfiltered read came back empty", async () => {
+    const user = userEvent.setup();
+    at("");
+    serve([]);
+    render(<ConsolidatedHistory />);
+    expect(await screen.findByText(WHOLE)).toBeInTheDocument();
+
+    apiFetch.mockImplementation((path: string) => {
+      if (path.startsWith("/history")) return new Promise(() => undefined);
+      return Promise.resolve(pickers.blocks);
+    });
+    await user.selectOptions(screen.getByLabelText("Filter by religion"), "hindu");
+
+    expect(screen.getByText(MATCHES)).toBeInTheDocument();
+    expect(screen.queryByText(WHOLE)).toBeNull();
+  });
+});

@@ -28,6 +28,7 @@ import { readFollowUps } from "@/lib/follow-ups/pages";
 import { removedByline } from "@/lib/history/follow-ups";
 import { useLeftRow } from "@/lib/hooks/use-left-row";
 import { answered, failed as failedRead, type Held, pickFailed, type Read } from "@/lib/lists/held";
+import { wholeListEmpty } from "@/lib/lists/whole-list-empty";
 import { leftRowAttr } from "@/lib/lists/left-row";
 import { ClearFilters } from "@/components/ui/clear-filters";
 import { usePressFocus } from "@/lib/hooks/use-press-focus";
@@ -59,7 +60,20 @@ const EMPTY: Record<FollowUpTab, { title: string; detail: string | null }> = {
 /* With any filter set, none of the tabs' own words is true. */
 const NO_MATCH = "Nothing here matches those filters.";
 
-type Notes = { notes: FollowUp[]; total: number };
+/* `tab` and `filtered` are what the notes were read for, not what is chosen now (#371). */
+type Notes = { notes: FollowUp[]; total: number; tab: FollowUpTab; filtered: boolean };
+
+/* Another tab's rows, kept across Back or Forward, say nothing for this one (D-301-15): no line until its read lands. */
+function emptyLine(
+  data: Notes,
+  tab: FollowUpTab,
+  narrowed: boolean,
+): { title: string; detail: string | null } | null {
+  if (data.tab !== tab) return null;
+  return wholeListEmpty(data.filtered, narrowed)
+    ? EMPTY[data.tab]
+    : { title: NO_MATCH, detail: null };
+}
 
 const FAILED = "Could not load the list. Check your connection.";
 
@@ -154,7 +168,13 @@ export function AdminFollowUps() {
         if (tab === "list") {
           const notes = await loadAllListed({ query: followUpFilterQuery(narrowing) });
           if (mine !== generation.current) return;
-          setState((current) => answered(current, { notes, total: notes.length }, read));
+          setState((current) =>
+            answered(
+              current,
+              { notes, total: notes.length, tab, filtered: hasFollowUpFilter(narrowing) },
+              read,
+            ),
+          );
           const groups = groupListedByHousehold(notes);
           setCounts((current) => ({ ...current, list: groups.length }));
           fresh();
@@ -192,6 +212,8 @@ export function AdminFollowUps() {
                   ? result.notes
                   : [...current.data.notes, ...result.notes],
               total: result.total,
+              tab,
+              filtered: hasFollowUpFilter(narrowing),
             },
             read,
           ),
@@ -268,8 +290,8 @@ export function AdminFollowUps() {
     value === "dismissed" ? null : counts[value];
 
   const narrowed = hasFollowUpFilter({ sessionId, from, to });
-  const empty = narrowed ? { title: NO_MATCH, detail: null } : EMPTY[tab];
   const notes = state.status === "ready" ? state.data.notes : [];
+  const line = state.status === "ready" ? emptyLine(state.data, tab, narrowed) : null;
   const groups = tab === "list" ? groupListedByHousehold(notes) : [];
   const gone = rows.placed(
     tab,
@@ -403,12 +425,14 @@ export function AdminFollowUps() {
           {pickFailed(state.note) ? null : state.data.notes.length === 0 ? (
             <>
               {gone === null ? null : <LeftLine rows={rows} left={gone.left} as="div" />}
-              <div className="rounded-xl border border-dashed border-border bg-surface-muted p-5">
-                <p className="text-body font-medium">{empty.title}</p>
-                {empty.detail === null ? null : (
-                  <p className="mt-1 text-body text-foreground-muted">{empty.detail}</p>
-                )}
-              </div>
+              {line === null ? null : (
+                <div className="rounded-xl border border-dashed border-border bg-surface-muted p-5">
+                  <p className="text-body font-medium">{line.title}</p>
+                  {line.detail === null ? null : (
+                    <p className="mt-1 text-body text-foreground-muted">{line.detail}</p>
+                  )}
+                </div>
+              )}
             </>
           ) : tab === "list" ? (
             <ul className="space-y-4">
