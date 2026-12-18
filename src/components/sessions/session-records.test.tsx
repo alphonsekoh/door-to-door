@@ -280,6 +280,161 @@ describe("SessionRecords", () => {
 const BEN = { id: "u2", name: "Ben Lim" };
 const PAIR = { id: "t1", name: "Alice & Ben", members: [{ id: "u1", name: "Alice", image: null }] };
 
+describe("the empty line while a read is out (#376)", () => {
+  const NONE = "You recorded nothing in this session.";
+  const TEAM_NONE = "Neither you nor your team recorded anything in this session.";
+  const MATCH = "Nothing here matches those filters.";
+  const held: { resolve: (value: unknown) => void }[] = [];
+
+  /* The next read waits until a test answers it. */
+  function hold() {
+    apiFetch.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          held.push({ resolve });
+        }),
+    );
+  }
+  const answerHeld = async (index: number, value: unknown) => {
+    await act(async () => {
+      held[index]?.resolve(value);
+      await Promise.resolve();
+    });
+  };
+  const interest = () => screen.getByLabelText("Filter by interest level");
+  const blockPick = () => screen.getByLabelText("Filter by block");
+
+  it("keeps the matches line under Any interest until the read lands", async () => {
+    const user = userEvent.setup();
+    held.length = 0;
+    apiFetch.mockResolvedValueOnce(page([entry("#05-123")]));
+    hold();
+    render(<SessionRecords sessionId="s1" />);
+    await screen.findByText("#05-123");
+
+    await user.selectOptions(interest(), "high");
+    await answerHeld(0, page([]));
+    expect(await screen.findByText(MATCH)).toBeInTheDocument();
+
+    hold();
+    await user.selectOptions(interest(), "");
+    await waitFor(() => {
+      expect(held).toHaveLength(2);
+    });
+    expect(screen.getByText(MATCH)).toBeInTheDocument();
+    expect(screen.queryByText(NONE)).not.toBeInTheDocument();
+
+    await answerHeld(1, page([entry("#05-9")]));
+    expect(screen.getByText("#05-9")).toBeInTheDocument();
+    expect(screen.queryByText(MATCH)).not.toBeInTheDocument();
+  });
+
+  it("keeps the matches line under All blocks, and says the whole-list line once an unfiltered read lands empty", async () => {
+    const user = userEvent.setup();
+    held.length = 0;
+    apiFetch.mockResolvedValueOnce(page([entry("#05-123")]));
+    hold();
+    render(<SessionRecords sessionId="s1" />);
+    await screen.findByText("#05-123");
+
+    await user.selectOptions(blockPick(), "b1");
+    await answerHeld(0, page([]));
+    expect(await screen.findByText(MATCH)).toBeInTheDocument();
+
+    hold();
+    await user.selectOptions(blockPick(), "");
+    expect(screen.getByText(MATCH)).toBeInTheDocument();
+    expect(screen.queryByText(NONE)).not.toBeInTheDocument();
+
+    await answerHeld(1, page([]));
+    expect(screen.getByText(NONE)).toBeInTheDocument();
+    expect(screen.queryByText(MATCH)).not.toBeInTheDocument();
+  });
+
+  it("says the matches line at once when a filter is set on an unfiltered empty list", async () => {
+    const user = userEvent.setup();
+    apiFetch.mockResolvedValueOnce(page([]));
+    render(<SessionRecords sessionId="s1" />);
+    await screen.findByText(NONE);
+
+    held.length = 0;
+    hold();
+    await user.selectOptions(interest(), "high");
+    expect(screen.getByText(MATCH)).toBeInTheDocument();
+    expect(screen.queryByText(NONE)).not.toBeInTheDocument();
+  });
+
+  it("draws no line when the toggle moves an empty own list to the team until that read lands", async () => {
+    const user = userEvent.setup();
+    held.length = 0;
+    apiFetch.mockResolvedValueOnce(page([]));
+    render(<SessionRecords sessionId="s1" />);
+    await screen.findByText(NONE);
+
+    hold();
+    await user.click(screen.getByRole("button", { name: "My team" }));
+    await waitFor(() => {
+      expect(held).toHaveLength(1);
+    });
+    expect(screen.queryByText(NONE)).not.toBeInTheDocument();
+    expect(screen.queryByText(TEAM_NONE)).not.toBeInTheDocument();
+    expect(screen.queryByText(MATCH)).not.toBeInTheDocument();
+
+    await answerHeld(0, page([]));
+    expect(screen.getByText(TEAM_NONE)).toBeInTheDocument();
+  });
+
+  it("draws no line when the toggle moves an empty team list to own until that read lands", async () => {
+    const user = userEvent.setup();
+    held.length = 0;
+    searchParams.value = new URLSearchParams("view=team");
+    apiFetch.mockResolvedValueOnce(page([]));
+    render(<SessionRecords sessionId="s1" />);
+    await screen.findByText(TEAM_NONE);
+
+    hold();
+    await user.click(screen.getByRole("button", { name: "Me" }));
+    await waitFor(() => {
+      expect(held).toHaveLength(1);
+    });
+    expect(screen.queryByText(NONE)).not.toBeInTheDocument();
+    expect(screen.queryByText(TEAM_NONE)).not.toBeInTheDocument();
+
+    await answerHeld(0, page([]));
+    expect(screen.getByText(NONE)).toBeInTheDocument();
+  });
+
+  it("keeps what the rows were read for when an amendment changes them", async () => {
+    const user = userEvent.setup();
+    const row = entry("#05-1", { status: "active", interestLevel: "high" });
+    held.length = 0;
+    apiFetch.mockImplementation((_path: string, init?: { method?: string }) => {
+      if (init?.method === "PATCH") {
+        return Promise.resolve({ ...row.visit, interestLevel: "medium" });
+      }
+      return Promise.resolve(page([row]));
+    });
+    render(<SessionRecords sessionId="s1" />);
+    await screen.findByText("#05-1");
+    await user.selectOptions(interest(), "high");
+    await screen.findByText("#05-1");
+
+    const opener = await screen.findByRole("button", { name: "Amend #05-1" });
+    await pressByKey(user, opener);
+    await user.click(screen.getByRole("radio", { name: "Medium" }));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    expect(screen.getByText(MATCH)).toBeInTheDocument();
+
+    hold();
+    await user.selectOptions(interest(), "");
+    expect(screen.getByText(MATCH)).toBeInTheDocument();
+    expect(screen.queryByText(NONE)).not.toBeInTheDocument();
+  });
+});
+
 describe("Me or My team", () => {
   it("starts on Me and asks for own records only", async () => {
     apiFetch.mockResolvedValue(page([]));
