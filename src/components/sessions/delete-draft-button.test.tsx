@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AdminSessions } from "@/components/admin/admin-sessions";
@@ -105,7 +105,11 @@ describe("Delete draft", () => {
     const before = listReads();
     await pressByKey(user, button);
     const confirm = confirmButton();
-    await user.dblClick(confirm);
+    // Both taps land before React draws the busy button (D-74-44).
+    act(() => {
+      confirm.click();
+      confirm.click();
+    });
 
     const line = await screen.findByText("Draft deleted.");
     await dialogGone();
