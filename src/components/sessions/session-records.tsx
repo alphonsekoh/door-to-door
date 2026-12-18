@@ -14,6 +14,7 @@ import { useAddressFilters } from "@/lib/hooks/use-address-filters";
 import { afterAmend, leftAfterRead, resentWords, type ResentAmend } from "@/lib/history/amended";
 import { useLeftRow } from "@/lib/hooks/use-left-row";
 import { answered, failed, type Held, patched, pickFailed, type Read } from "@/lib/lists/held";
+import { wholeListEmpty } from "@/lib/lists/whole-list-empty";
 import {
   ownHistoryRequest,
   parseScope,
@@ -23,7 +24,19 @@ import {
 
 const PAGE_SIZE = 50;
 
-type Records = { entries: HistoryEntry[]; total: number };
+/* `scope` and `filtered` are what the rows were read for, not what is chosen now (#376). */
+type Records = { entries: HistoryEntry[]; total: number; scope: RecordScope; filtered: boolean };
+
+const NO_MATCH = "Nothing here matches those filters.";
+
+/* Rows kept from the other scope say nothing for this one (D-371-4): no line until its read lands. */
+function emptyLine(data: Records, scope: RecordScope, narrowed: boolean): string | null {
+  if (data.scope !== scope) return null;
+  if (!wholeListEmpty(data.filtered, narrowed)) return NO_MATCH;
+  return data.scope === "team"
+    ? "Neither you nor your team recorded anything in this session."
+    : "You recorded nothing in this session.";
+}
 
 /* Derived from the records themselves rather than fetched: the only blocks
    worth offering are the ones this member actually worked that evening. */
@@ -90,7 +103,16 @@ export function SessionRecords({ sessionId }: { sessionId: string }) {
           else leaveRow({ ...row, replaced: true }, sent.words);
         }
         setState((previous) =>
-          answered(previous, { entries: page.data, total: page.pagination.total }, read),
+          answered(
+            previous,
+            {
+              entries: page.data,
+              total: page.pagination.total,
+              scope: view,
+              filtered: filters.blockId !== "" || filters.interestLevel !== "",
+            },
+            read,
+          ),
         );
         /* Only an unfiltered load can see every block; a filtered one would
            narrow the picker to whatever is already selected. */
@@ -167,6 +189,7 @@ export function SessionRecords({ sessionId }: { sessionId: string }) {
 
   const { entries, total } = state.data;
   const { note } = state;
+  const line = emptyLine(state.data, scope, blockId !== "" || interestLevel !== "");
   const gone = rows.placed("records", []);
 
   return (
@@ -231,13 +254,11 @@ export function SessionRecords({ sessionId }: { sessionId: string }) {
             /* A list left empty says what happened above its empty line. */
             <EmptyUnderLine>
               {gone === null ? null : <LeftLine rows={rows} left={gone.left} as="div" />}
-              <p className="rounded-xl border border-dashed border-border bg-surface-muted p-5 text-body text-foreground-muted">
-                {blockId !== "" || interestLevel !== ""
-                  ? "Nothing here matches those filters."
-                  : scope === "team"
-                    ? "Neither you nor your team recorded anything in this session."
-                    : "You recorded nothing in this session."}
-              </p>
+              {line === null ? null : (
+                <p className="rounded-xl border border-dashed border-border bg-surface-muted p-5 text-body text-foreground-muted">
+                  {line}
+                </p>
+              )}
             </EmptyUnderLine>
           ) : (
             <OwnRecords
@@ -276,7 +297,7 @@ export function SessionRecords({ sessionId }: { sessionId: string }) {
                       taken: (entry) => !left || entry.visit.id !== amended.visit.id,
                       shown: () => true,
                     });
-                    return { entries: kept, total: remaining };
+                    return { ...data, entries: kept, total: remaining };
                   }),
                 );
                 return left;
