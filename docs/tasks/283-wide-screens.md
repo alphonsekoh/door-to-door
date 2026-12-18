@@ -265,7 +265,7 @@ Slice 2 (fix round 3, d3bf879): coverage thresholds met; native E2E on five proj
 passed, 35 project skips. Device checks rounds 1 and 2 (`scratchpad/board/verify-283s2-r1.md`,
 `-r2.md`) and two review rounds. The planner E2E seeds its own blocks `P{C|W}{n}` on
 "Planner Test Street" through sync and the follow-ups API and leaves a draft session
-(sessions cannot be deleted; blocks are not cleaned up; the E2E database is reset per run,
+(sessions could not be deleted until #382, which deletes it, D-382-16; blocks are not cleaned up; the E2E database is reset per run,
 D-37-4, D-37-7). The integration helper is `test/listed-page.ts`.
 
 Slice 1:

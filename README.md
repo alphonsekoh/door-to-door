@@ -217,7 +217,8 @@ IndexedDB queue ── POST /visits/sync ─► src/db             Drizzle schem
   follow-up is on the list (`listed`, an admin's call) or `suggested` by a member, and
   removing one is a soft delete with a reason.
 - **Sessions** (`outing_sessions` in the schema, `/sessions` in the API) go
-  `draft → active → ended` and can be reopened. At most one is active app-wide, enforced
+  `draft → active → ended` and can be reopened. An admin can delete a draft; a session
+  ever started never is. At most one is active app-wide, enforced
   by the database. A session is door-to-door or follow-up, fixed when it is created. A
   follow-up session goes back to households an admin picked from the follow-up list,
   and its blocks follow them; anyone records at any unit in those blocks, and only a
