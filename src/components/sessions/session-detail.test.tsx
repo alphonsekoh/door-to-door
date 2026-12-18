@@ -334,10 +334,124 @@ describe("SessionDetail", () => {
 
   it("shows the server's sentence when it refuses the session", async () => {
     apiFetch.mockRejectedValue(
+      new ApiRequestError(403, { error: { code: "forbidden", message: "Admins only." } }),
+    );
+    render(<SessionDetail sessionId="s1" />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Admins only.");
+  });
+
+  it("says the session is gone, with no Try again, when its first read answers 404", async () => {
+    apiFetch.mockRejectedValue(
       new ApiRequestError(404, { error: { code: "not_found", message: "No such session." } }),
     );
     render(<SessionDetail sessionId="s1" />);
-    expect(await screen.findByRole("alert")).toHaveTextContent("No such session.");
+
+    expect(
+      await screen.findByText("No such session. It may have been a draft that was deleted."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("No such session.");
+    expect(screen.getByRole("heading", { name: "Session" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Sessions/ })).toHaveAttribute(
+      "href",
+      "/admin/sessions",
+    );
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+  });
+
+  describe("when the draft is deleted while the page is open", () => {
+    const NOT_FOUND = new ApiRequestError(404, {
+      error: { code: "not_found", message: "No such session." },
+    });
+    const goneSoon = () => {
+      let deleted = false;
+      apiFetch.mockImplementation((path: string, init?: RequestInit) => {
+        if (init?.method === "POST") {
+          deleted = true;
+          return Promise.reject(NOT_FOUND);
+        }
+        if (deleted) return Promise.reject(NOT_FOUND);
+        if (path === "/blocks?limit=50") {
+          return Promise.resolve({
+            data: [{ id: "b1", name: "123", street: "Test Ave", postalCode: null, createdAt: AT }],
+            pagination: { limit: 50, offset: 0, total: 1, hasMore: false },
+          });
+        }
+        return Promise.resolve(path.endsWith("/blocks") ? [] : session("draft"));
+      });
+    };
+
+    it("says it is gone as soon as Start answers 404, not at the next poll", async () => {
+      const user = userEvent.setup();
+      goneSoon();
+      render(<SessionDetail sessionId="s1" />);
+      await user.click(await screen.findByRole("button", { name: "Start session" }));
+
+      expect(
+        await screen.findByText("No such session. It may have been a draft that was deleted."),
+      ).toBeInTheDocument();
+      expect(screen.queryByText("June outing")).not.toBeInTheDocument();
+    });
+
+    it("says it is gone as soon as attaching blocks answers 404", async () => {
+      const user = userEvent.setup();
+      goneSoon();
+      render(<SessionDetail sessionId="s1" />);
+      await user.click(await screen.findByRole("button", { name: "Add blocks" }));
+      await user.click(await screen.findByRole("button", { name: /Blk 123/ }));
+      await user.click(screen.getByRole("button", { name: "Attach 1 block" }));
+
+      expect(
+        await screen.findByText("No such session. It may have been a draft that was deleted."),
+      ).toBeInTheDocument();
+    });
+
+    it("says it is gone on the poll that answers 404, and reads no more", async () => {
+      vi.useFakeTimers({ ...FAKE_CLOCK, shouldAdvanceTime: true });
+      let deleted = false;
+      apiFetch.mockImplementation((path: string) =>
+        deleted
+          ? Promise.reject(
+              new ApiRequestError(404, {
+                error: { code: "not_found", message: "No such session." },
+              }),
+            )
+          : Promise.resolve(path.endsWith("/blocks") ? [] : session("draft")),
+      );
+      render(<SessionDetail sessionId="s1" />);
+      await screen.findByText("June outing");
+
+      deleted = true;
+      await poll();
+      expect(
+        screen.getByText("No such session. It may have been a draft that was deleted."),
+      ).toBeInTheDocument();
+      expect(screen.queryByText("June outing")).not.toBeInTheDocument();
+      expect(screen.queryByText(/Teams panel/)).not.toBeInTheDocument();
+
+      const reads = apiFetch.mock.calls.length;
+      await poll();
+      expect(apiFetch).toHaveBeenCalledTimes(reads);
+    });
+
+    it("says nothing, and keeps the page, when a poll fails otherwise", async () => {
+      vi.useFakeTimers({ ...FAKE_CLOCK, shouldAdvanceTime: true });
+      let failing = false;
+      apiFetch.mockImplementation((path: string) =>
+        failing
+          ? Promise.reject(
+              new ApiRequestError(500, { error: { code: "internal", message: "Broke." } }),
+            )
+          : Promise.resolve(path.endsWith("/blocks") ? [] : session("draft")),
+      );
+      render(<SessionDetail sessionId="s1" />);
+      await screen.findByText("June outing");
+
+      failing = true;
+      await poll();
+      expect(screen.getByText("June outing")).toBeInTheDocument();
+      expect(screen.queryByText(/No such session/)).not.toBeInTheDocument();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
   });
 
   it("copes with a non-Error load failure", async () => {

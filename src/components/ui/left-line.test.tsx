@@ -90,4 +90,22 @@ describe("LeftLine", () => {
     );
     expect(screen.getByRole("row")).toContainElement(screen.getByRole("status"));
   });
+
+  it("is a row of the Sessions table, which is one from 46rem, as a wide tr", () => {
+    render(
+      <table>
+        <tbody>
+          <LeftLine rows={rows()} left={left} as="tr" colSpan={7} table="wide" />
+        </tbody>
+      </table>,
+    );
+    expect(screen.getByRole("cell")).toHaveAttribute("colspan", "7");
+    expect(screen.getByRole("cell")).toHaveClass("wide-table:table-cell", "wide-table:px-3");
+    expect(screen.getByRole("cell")).not.toHaveClass("list-table:table-cell");
+    expect(screen.getByRole("row")).toHaveClass("wide-table:table-row", "wide-table:border-b");
+    expect(screen.getByRole("row")).not.toHaveClass("list-table:table-row");
+    // No sticky head to clear in that table.
+    expect(screen.getByRole("status")).toHaveClass("scroll-clear-sentence");
+    expect(screen.getByRole("status")).not.toHaveClass("scroll-clear-list-head");
+  });
 });

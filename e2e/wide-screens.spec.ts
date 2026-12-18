@@ -445,6 +445,7 @@ test.describe("the session planner", () => {
     onlyOn(info, ["desktop-chromium", "tablet-webkit"]);
     const { door, notes } = await seedList(adminApi, info);
     const title = `Planner ${door.high}`;
+    let draft: string | undefined;
     try {
       await page.goto("/admin/sessions");
       const sessions = page.getByRole("table", { name: "Sessions" });
@@ -512,10 +513,15 @@ test.describe("the session planner", () => {
         .first()
         .click();
       await expect(page.getByRole("heading", { name: /Households to revisit/ })).toBeVisible();
+      draft = new URL(page.url()).pathname.split("/").pop();
       await expect(page.getByText(door.high, { exact: true })).toBeVisible();
       await expect(page.getByText(door.medium, { exact: true })).toBeVisible();
       await expect(page.getByText(door.low, { exact: true })).toBeHidden();
     } finally {
+      // The draft would stay in the list for good; it can be deleted now (#382).
+      if (draft !== undefined) {
+        expect.soft((await adminApi.delete(`/api/sessions/${draft}`)).status()).toBe(204);
+      }
       await cleanUp(adminApi, notes);
     }
   });
@@ -820,39 +826,49 @@ test.describe("the Sessions table at large text", () => {
   }, info) => {
     onlyOn(info, ["desktop-chromium", "tablet-webkit"]);
     await withSession(adminApi);
-    const root = info.project.name === "desktop-chromium" ? "24px" : "28px";
-    if (info.project.name === "desktop-chromium") {
-      await page.setViewportSize({ width: 1024, height: 768 });
-    }
-    await page.goto("/admin/sessions");
-    const sessions = page.getByRole("table", { name: "Sessions" });
-    await expect(sessions.getByRole("row").nth(1)).toBeVisible();
+    // A draft among the first rows, so its stacked Delete draft is measured too (#382).
+    const made = await adminApi.post("/api/sessions", {
+      data: { title: `Large text ${Date.now().toString()}` },
+    });
+    expect(made.status()).toBe(201);
+    const draft = ((await made.json()) as { id: string }).id;
+    try {
+      const root = info.project.name === "desktop-chromium" ? "24px" : "28px";
+      if (info.project.name === "desktop-chromium") {
+        await page.setViewportSize({ width: 1024, height: 768 });
+      }
+      await page.goto("/admin/sessions");
+      const sessions = page.getByRole("table", { name: "Sessions" });
+      await expect(sessions.getByRole("row").nth(1)).toBeVisible();
 
-    for (const size of ["16px", "20px", root, "32px"]) {
+      for (const size of ["16px", "20px", root, "32px"]) {
+        await page.evaluate((value) => {
+          document.documentElement.style.fontSize = value;
+        }, size);
+        const end = sessions.getByRole("button", { name: /End session/ }).first();
+        await expect(end, `End session at ${size}`).toBeVisible();
+        const { overflow, edge } = await page.evaluate(() => ({
+          overflow: document.documentElement.scrollWidth - window.innerWidth,
+          edge: Math.max(
+            ...[...document.querySelectorAll('table[aria-label="Sessions"] button')].map(
+              (button) => button.getBoundingClientRect().right,
+            ),
+          ),
+        }));
+        expect(overflow, `scrolls sideways at ${size}`).toBeLessThanOrEqual(0);
+        expect(edge, `an action is cut off at ${size}`).toBeLessThanOrEqual(
+          (await viewport(page)).width,
+        );
+      }
+
+      /* At this size it has gone to cards: no header row, the status under the title. */
       await page.evaluate((value) => {
         document.documentElement.style.fontSize = value;
-      }, size);
-      const end = sessions.getByRole("button", { name: /End session/ }).first();
-      await expect(end, `End session at ${size}`).toBeVisible();
-      const { overflow, edge } = await page.evaluate(() => ({
-        overflow: document.documentElement.scrollWidth - window.innerWidth,
-        edge: Math.max(
-          ...[...document.querySelectorAll('table[aria-label="Sessions"] button')].map(
-            (button) => button.getBoundingClientRect().right,
-          ),
-        ),
-      }));
-      expect(overflow, `scrolls sideways at ${size}`).toBeLessThanOrEqual(0);
-      expect(edge, `an action is cut off at ${size}`).toBeLessThanOrEqual(
-        (await viewport(page)).width,
-      );
+      }, root);
+      await expect(sessions.getByRole("columnheader", { name: "Dates" })).toBeHidden();
+    } finally {
+      expect.soft((await adminApi.delete(`/api/sessions/${draft}`)).status()).toBe(204);
     }
-
-    /* At this size it has gone to cards: no header row, the status under the title. */
-    await page.evaluate((value) => {
-      document.documentElement.style.fontSize = value;
-    }, root);
-    await expect(sessions.getByRole("columnheader", { name: "Dates" })).toBeHidden();
   });
 });
 

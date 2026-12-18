@@ -33,7 +33,7 @@ reviews and two device checks added (D-301-13 on).
 - **D-301-3 · A failed poll says nothing** _(orchestrator's choice; the owner can
   override)_. The next poll, Refresh or change reads again. _Why:_ D-74-45's team card
   already does; a line appearing unasked shifts rows under a thumb, and WebKit has no
-  scroll anchoring; the shell says sign-in failures (#85).
+  scroll anchoring; the shell says sign-in failures (#85). _Refined by D-382-15:_ a 404 on a session's page, poll included, says the session is gone.
 - **D-301-4 · The reload line.** Above the rows, under the controls: `role="status"`,
   caption, "<the screen's sentence> What is shown may be out of date.", then Try again. It
   does not scroll and takes no focus _(except a failed pick's message that an amendment sent

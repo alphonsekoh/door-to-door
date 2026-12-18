@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { sessionAction, sessionDates, statusLabel } from "@/lib/session/sessions";
+import {
+  deletable,
+  deleteDraftConfirm,
+  sessionAction,
+  sessionDates,
+  statusLabel,
+} from "@/lib/session/sessions";
 
 describe("sessionAction", () => {
   it("marks only ending as destructive", () => {
@@ -86,6 +92,27 @@ describe("sessionDates", () => {
     );
     expect(sessionDates({ ...session, status: "ended", startedAt: null, endedAt: null })).toBe(
       "1 Oct 2026",
+    );
+  });
+});
+
+describe("deletable", () => {
+  it("is true for a draft only, whatever a session did since", () => {
+    expect(deletable("draft")).toBe(true);
+    expect(deletable("active")).toBe(false);
+    expect(deletable("ended")).toBe(false);
+  });
+});
+
+describe("deleteDraftConfirm", () => {
+  it("names the draft and says what stays, by kind", () => {
+    const regular = deleteDraftConfirm({ title: "Sunday", kind: "regular" });
+    expect(regular.title).toBe("Delete Sunday?");
+    expect(regular.detail).toBe(
+      "It never started, so no records are lost. Any teams formed for it are deleted too; its blocks stay. This can't be undone.",
+    );
+    expect(deleteDraftConfirm({ title: "Sunday", kind: "follow_up" }).detail).toContain(
+      "its households stay on the follow-up list. This can't be undone.",
     );
   });
 });

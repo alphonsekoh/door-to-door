@@ -7,6 +7,7 @@ import { ConflictError, NotFoundError } from "@/server/http/errors";
 import {
   attachBlocks,
   createSession,
+  deleteDraftSession,
   findActiveSession,
   getSession,
   listSessionBlocks,
@@ -388,5 +389,151 @@ describe("block progress", () => {
     const rows = await listSessionBlocks(db, session.id);
     expect(rows.find((r) => r.blockId === BLOCK_A)?.visitCount).toBe(1);
     expect(rows.find((r) => r.blockId === BLOCK_B)?.visitCount).toBe(0);
+  });
+});
+
+describe("deleteDraftSession", () => {
+  const HOUSEHOLD = "dddddddd-0000-4000-8003-000000000001";
+
+  const count = async (table: string, where = "true", params: unknown[] = []) =>
+    Number(
+      (await pool.query<{ n: string }>(`SELECT count(*) AS n FROM ${table} WHERE ${where}`, params))
+        .rows[0]?.n,
+    );
+
+  /* A draft with blocks, two participants and a team of one, which is what an admin can build. */
+  async function furnished(title = "Outing") {
+    const session = await createSession(db, {
+      title,
+      kind: "regular",
+      blockIds: [BLOCK_A, BLOCK_B],
+      createdBy: ADMIN,
+    });
+    await pool.query(
+      `INSERT INTO session_participants (session_id, user_id) VALUES ($1,$2), ($1,$3)`,
+      [session.id, ADMIN, MEMBER],
+    );
+    const team = await pool.query<{ id: string }>(
+      `INSERT INTO session_teams (session_id, name, created_by) VALUES ($1,'Pair',$2) RETURNING id`,
+      [session.id, MEMBER],
+    );
+    await pool.query(
+      `INSERT INTO session_team_members (team_id, session_id, user_id) VALUES ($1,$2,$3)`,
+      [team.rows[0]?.id, session.id, MEMBER],
+    );
+    return session;
+  }
+
+  const intact = async (id: string) => ({
+    session: await count("outing_sessions", "id = $1", [id]),
+    blocks: await count("session_blocks", "session_id = $1", [id]),
+    participants: await count("session_participants", "session_id = $1", [id]),
+    teams: await count("session_teams", "session_id = $1", [id]),
+    members: await count("session_team_members", "session_id = $1", [id]),
+  });
+
+  it("deletes a draft and what hangs off it, and keeps the blocks and people", async () => {
+    const session = await furnished();
+    await deleteDraftSession(db, session.id);
+
+    expect(await intact(session.id)).toEqual({
+      session: 0,
+      blocks: 0,
+      participants: 0,
+      teams: 0,
+      members: 0,
+    });
+    expect(await count("blocks")).toBe(2);
+    expect(await count("users")).toBe(2);
+  });
+
+  it("deletes a follow-up draft's picks and leaves the households and their notes", async () => {
+    await pool.query(`INSERT INTO households (id, block_id, unit_number) VALUES ($1,$2,'#01-01')`, [
+      HOUSEHOLD,
+      BLOCK_A,
+    ]);
+    await pool.query(
+      `INSERT INTO follow_ups (household_id, author_id, note, status, listed_at, listed_by)
+       VALUES ($1,$2,'Bring the flyer','listed', now(), $2)`,
+      [HOUSEHOLD, ADMIN],
+    );
+    const session = await createSession(db, {
+      title: "Return",
+      kind: "follow_up",
+      householdIds: [HOUSEHOLD],
+      createdBy: ADMIN,
+    });
+    expect(await count("session_households", "session_id = $1", [session.id])).toBe(1);
+
+    await deleteDraftSession(db, session.id);
+
+    expect(await count("session_households")).toBe(0);
+    expect(await count("households")).toBe(1);
+    expect(await count("follow_ups", "status = 'listed' AND deleted_at IS NULL")).toBe(1);
+  });
+
+  it("leaves another draft, and another session's teams, alone", async () => {
+    const mine = await furnished("Mine");
+    const other = await furnished("Other");
+    await deleteDraftSession(db, mine.id);
+
+    expect(await intact(other.id)).toEqual({
+      session: 1,
+      blocks: 2,
+      participants: 2,
+      teams: 1,
+      members: 1,
+    });
+  });
+
+  it.each(["active", "ended", "reopened"] as const)(
+    "refuses a session that is %s, and changes nothing",
+    async (state) => {
+      const session = await furnished();
+      await transitionSession(db, session.id, "start");
+      if (state !== "active") await transitionSession(db, session.id, "end");
+      if (state === "reopened") await transitionSession(db, session.id, "reopen");
+      const before = await intact(session.id);
+
+      await expect(deleteDraftSession(db, session.id)).rejects.toMatchObject({
+        code: "conflict",
+        message: expect.stringContaining("has started") as string,
+      });
+      expect(await intact(session.id)).toEqual(before);
+      expect(before.session).toBe(1);
+      expect(before.teams).toBe(1);
+    },
+  );
+
+  it("refuses a draft with a visit, soft-deleted ones too, before it takes the teams", async () => {
+    const session = await furnished();
+    await pool.query(`INSERT INTO households (id, block_id, unit_number) VALUES ($1,$2,'#01-01')`, [
+      HOUSEHOLD,
+      BLOCK_A,
+    ]);
+    // On the team, so only the visit check stands before the team delete (restrict).
+    const team = await pool.query<{ id: string }>(
+      `SELECT id FROM session_teams WHERE session_id = $1`,
+      [session.id],
+    );
+    await pool.query(
+      `INSERT INTO visits (id, household_id, session_id, member_id, team_id, interest_level, deleted_at)
+       VALUES (gen_random_uuid(), $1,$2,$3,$4,'low', now())`,
+      [HOUSEHOLD, session.id, MEMBER, team.rows[0]?.id],
+    );
+    const before = await intact(session.id);
+
+    await expect(deleteDraftSession(db, session.id)).rejects.toThrow(ConflictError);
+    await expect(deleteDraftSession(db, session.id)).rejects.toMatchObject({
+      message: "This draft has records, so it stays.",
+    });
+    expect(await intact(session.id)).toEqual(before);
+    expect(before.teams).toBe(1);
+  });
+
+  it("says an unknown session is not found", async () => {
+    await expect(deleteDraftSession(db, "dddddddd-0000-4000-8002-00000000ffff")).rejects.toThrow(
+      NotFoundError,
+    );
   });
 });

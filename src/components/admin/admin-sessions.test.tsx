@@ -77,6 +77,28 @@ describe("AdminSessions", () => {
     expect(screen.getByRole("button", { name: "End session" })).toBeInTheDocument();
   });
 
+  it("offers Delete draft on a draft row, and on no other", async () => {
+    apiFetch.mockResolvedValue(
+      page([
+        session("s1", "Draft outing", "draft"),
+        session("s2", "Live outing", "active"),
+        session("s3", "Old outing", "ended"),
+      ]),
+    );
+    render(<AdminSessions />);
+    await screen.findByText("Draft outing");
+
+    const buttons = screen.getAllByRole("button", { name: /^Delete draft/ });
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0]).toHaveAccessibleName("Delete draft Draft outing");
+    expect(buttons[0]).toHaveTextContent("Delete draft");
+    expect(rowOf("Draft outing")).toContainElement(buttons[0] ?? null);
+    // Stacked under the row's action, so the table's column keeps its width.
+    expect(buttons[0]?.previousElementSibling).toBe(
+      within(rowOf("Draft outing")).getByRole("button", { name: "Start session" }),
+    );
+  });
+
   it("links each outing to its detail screen", async () => {
     apiFetch.mockResolvedValue(page([session("s1", "June outing", "active")]));
     render(<AdminSessions />);
@@ -134,6 +156,8 @@ describe("AdminSessions", () => {
 
       const alert = await screen.findByRole("alert");
       expect(alert).toHaveTextContent(clash);
+      // The cell's own gap spaces it: a margin too would double the 8px.
+      expect(alert).not.toHaveClass("mt-2");
       const row = screen.getByText("Draft outing").closest("tr");
       if (row === null) throw new Error("no row for Draft outing");
       expect(row).toContainElement(alert);
@@ -274,7 +298,9 @@ describe("AdminSessions", () => {
                 ]),
               ),
         );
-        await user.click(within(rowOf("Draft outing")).getByRole("button"));
+        await user.click(
+          within(rowOf("Draft outing")).getByRole("button", { name: "Start session" }),
+        );
         // Its re-read, with one another admin made since: still a draft.
         expect(await screen.findByText("July outing")).toBeInTheDocument();
         const draft = rowOf("Draft outing");

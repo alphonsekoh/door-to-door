@@ -12,7 +12,7 @@ export default async function AdminSessionsPage() {
   await requireAdminPage();
   return (
     <>
-      <PageHeader title="Sessions" subtitle="Create, start, end and reopen." />
+      <PageHeader title="Sessions" subtitle="Create, start, end and reopen, or delete a draft." />
       {/* The admin landing page, so the place to see what waits for a
           decision and what is overdue, under New session. Each hides itself
           when there is none. */}

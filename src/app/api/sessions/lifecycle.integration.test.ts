@@ -7,7 +7,7 @@ vi.mock("@/auth", () => ({ auth }));
 
 const { POST: createSessionRoute } = await import("./route");
 const { GET: getActive } = await import("./active/route");
-const { GET: getOne } = await import("./[id]/route");
+const { GET: getOne, DELETE: deleteOne } = await import("./[id]/route");
 const { POST: start } = await import("./[id]/start/route");
 const { POST: end } = await import("./[id]/end/route");
 const { POST: reopen } = await import("./[id]/reopen/route");
@@ -199,4 +199,56 @@ describe("GET /api/sessions/{id}", () => {
     asMember();
     expect((await getOne(new Request(url(`/${id}`)), ctx(id))).status).toBe(403);
   });
+});
+
+describe("DELETE /api/sessions/{id}", () => {
+  const remove = (id: string) =>
+    deleteOne(new Request(url(`/${id}`), { method: "DELETE" }), ctx(id));
+
+  it("deletes a draft for an admin, with an empty body, and it is gone", async () => {
+    const id = await newDraft("Mistake", [BLOCK]);
+    asAdmin();
+    const response = await remove(id);
+    expect(response.status).toBe(204);
+    expect(await response.text()).toBe("");
+    expect((await getOne(new Request(url(`/${id}`)), ctx(id))).status).toBe(404);
+    const { rows } = await pool.query(`SELECT 1 FROM session_blocks`);
+    expect(rows).toHaveLength(0);
+  });
+
+  it("refuses a member, and the draft stays for an admin", async () => {
+    const id = await newDraft();
+    asMember();
+    expect((await remove(id)).status).toBe(403);
+    asAdmin();
+    expect((await getOne(new Request(url(`/${id}`)), ctx(id))).status).toBe(200);
+  });
+
+  it("refuses an unauthenticated caller", async () => {
+    const id = await newDraft();
+    auth.mockResolvedValue(null);
+    expect((await remove(id)).status).toBe(401);
+  });
+
+  it("answers 404 for an unknown session and 400 for a malformed id", async () => {
+    asAdmin();
+    expect((await remove("ffffffff-0000-4000-8002-00000000ffff")).status).toBe(404);
+    expect((await remove("not-a-uuid")).status).toBe(400);
+  });
+
+  it.each(["active", "ended"] as const)(
+    "refuses a session that is %s with a conflict",
+    async (state) => {
+      const id = await newDraft();
+      asAdmin();
+      await start(post(`/${id}/start`), ctx(id));
+      if (state === "ended") await end(post(`/${id}/end`), ctx(id));
+
+      const response = await remove(id);
+      expect(response.status).toBe(409);
+      const body = (await response.json()) as { error: { code: string } };
+      expect(body.error.code).toBe("conflict");
+      expect((await getOne(new Request(url(`/${id}`)), ctx(id))).status).toBe(200);
+    },
+  );
 });

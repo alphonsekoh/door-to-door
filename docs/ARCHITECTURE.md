@@ -90,7 +90,8 @@ users ─< sign_ins (one per device signed in; cascade on delete)
   list, count and check (D-117-4, D-117-33).
   `dueDate` is a day (local midnight); overdue once that day has passed. Who may change
   a note is D-117-12; the first resolution sticks.
-- **Session** (`outing_sessions`): `draft → active → ended`, reopenable. At most one
+- **Session** (`outing_sessions`): `draft → active → ended`, reopenable. An admin can delete a draft (`deleteDraftSession`, a
+  hard delete under the row lock); one ever started never is (D-382-2, D-382-3). At most one
   `active`, by partial unique index, whatever its `kind`: `regular` (door-to-door) or
   `follow_up`, fixed at creation. A follow-up session has households an admin picked
   (`session_households`, at least one) and its blocks are exactly theirs, kept in step

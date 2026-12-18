@@ -31,8 +31,10 @@ export function SessionActionButton({
   read,
   primary = true,
   blocked = null,
+  stacked = false,
   onDone,
   onStale,
+  onGone,
 }: {
   sessionId: string;
   spec: ActionSpec;
@@ -43,8 +45,12 @@ export function SessionActionButton({
   primary?: boolean;
   /* Why the server would refuse it now, said beside it instead of offered. */
   blocked?: string | null;
+  /* Set in a column that spaces its children itself, so a line adds no margin of its own. */
+  stacked?: boolean;
   onDone: (session: OutingSession) => void;
   onStale: () => void;
+  /* Only a page that shows the session itself: a 404 says it was deleted, and the page reads it again to say so. */
+  onGone?: () => void;
 }) {
   const blockedId = useId();
   const [confirming, setConfirming] = useState(false);
@@ -120,6 +126,7 @@ export function SessionActionButton({
       setAwaitsRead(stale);
       setConfirming(false);
       if (stale) onStale();
+      if (error instanceof ApiRequestError && error.status === 404) onGone?.();
     } finally {
       setBusy(false);
       giveBack();
@@ -157,7 +164,11 @@ export function SessionActionButton({
       )}
       {/* A row of its own when the button sits beside a title. */}
       {failure === null ? null : (
-        <p ref={said} role="alert" className="mt-2 basis-full scroll-clear-nav notice-danger">
+        <p
+          ref={said}
+          role="alert"
+          className={`${stacked ? "" : "mt-2"} basis-full scroll-clear-nav notice-danger`}
+        >
           {failure}
         </p>
       )}
