@@ -29,13 +29,28 @@ type Records = { entries: HistoryEntry[]; total: number; scope: RecordScope; fil
 
 const NO_MATCH = "Nothing here matches those filters.";
 
-/* Rows kept from the other scope say nothing for this one (D-371-4): no line until its read lands. */
-function emptyLine(data: Records, scope: RecordScope, narrowed: boolean): string | null {
-  if (data.scope !== scope) return null;
-  if (!wholeListEmpty(data.filtered, narrowed)) return NO_MATCH;
-  return data.scope === "team"
-    ? "Neither you nor your team recorded anything in this session."
-    : "You recorded nothing in this session.";
+type Filters = { blockId: string; interestLevel: InterestLevel | "" };
+
+/* One test for "filtered", for what the rows were read for and for what is chosen now, so they cannot drift (#376). */
+const narrowedBy = (filters: Filters) => filters.blockId !== "" || filters.interestLevel !== "";
+
+/* Rows kept from the other scope say nothing for this one (#376, as D-371-4): no line is seen or
+   read until its read lands. The box stays, hidden, so the page does not shrink and move the
+   toggle that was just tapped. */
+function emptyLine(
+  data: Records,
+  scope: RecordScope,
+  narrowed: boolean,
+): { text: string; hidden: boolean } {
+  const hidden = data.scope !== scope;
+  if (!wholeListEmpty(data.filtered, narrowed)) return { text: NO_MATCH, hidden };
+  return {
+    text:
+      data.scope === "team"
+        ? "Neither you nor your team recorded anything in this session."
+        : "You recorded nothing in this session.",
+    hidden,
+  };
 }
 
 /* Derived from the records themselves rather than fetched: the only blocks
@@ -109,14 +124,14 @@ export function SessionRecords({ sessionId }: { sessionId: string }) {
               entries: page.data,
               total: page.pagination.total,
               scope: view,
-              filtered: filters.blockId !== "" || filters.interestLevel !== "",
+              filtered: narrowedBy(filters),
             },
             read,
           ),
         );
         /* Only an unfiltered load can see every block; a filtered one would
            narrow the picker to whatever is already selected. */
-        if (filters.blockId === "" && filters.interestLevel === "") {
+        if (!narrowedBy(filters)) {
           setBlocks(blocksIn(page.data));
         }
       } catch (error) {
@@ -189,7 +204,7 @@ export function SessionRecords({ sessionId }: { sessionId: string }) {
 
   const { entries, total } = state.data;
   const { note } = state;
-  const line = emptyLine(state.data, scope, blockId !== "" || interestLevel !== "");
+  const line = emptyLine(state.data, scope, narrowedBy({ blockId, interestLevel }));
   const gone = rows.placed("records", []);
 
   return (
@@ -254,11 +269,12 @@ export function SessionRecords({ sessionId }: { sessionId: string }) {
             /* A list left empty says what happened above its empty line. */
             <EmptyUnderLine>
               {gone === null ? null : <LeftLine rows={rows} left={gone.left} as="div" />}
-              {line === null ? null : (
-                <p className="rounded-xl border border-dashed border-border bg-surface-muted p-5 text-body text-foreground-muted">
-                  {line}
-                </p>
-              )}
+              <p
+                aria-hidden={line.hidden ? true : undefined}
+                className={`rounded-xl border border-dashed border-border bg-surface-muted p-5 text-body text-foreground-muted ${line.hidden ? "invisible" : ""}`}
+              >
+                {line.text}
+              </p>
             </EmptyUnderLine>
           ) : (
             <OwnRecords
