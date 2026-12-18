@@ -812,6 +812,15 @@ export const zCreateSessionResponse = zOutingSession;
  */
 export const zGetActiveSessionResponse = zActiveSession;
 
+export const zDeleteSessionPath = z.object({
+    id: z.uuid()
+});
+
+/**
+ * Deleted, with everything that hung off it.
+ */
+export const zDeleteSessionResponse = z.void();
+
 export const zGetSessionPath = z.object({
     id: z.uuid()
 });

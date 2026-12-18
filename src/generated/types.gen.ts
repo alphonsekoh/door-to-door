@@ -1621,6 +1621,60 @@ export type GetActiveSessionResponses = {
 
 export type GetActiveSessionResponse = GetActiveSessionResponses[keyof GetActiveSessionResponses];
 
+export type DeleteSessionData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/sessions/{id}';
+};
+
+export type DeleteSessionErrors = {
+    /**
+     * No valid session. Also returned for a valid token whose account no
+     * longer exists, or whose sign-in has ended (signed out, ended by an
+     * admin, or ended by a deactivation since reversed): the account and
+     * the sign-in are looked up on every request, so such a cookie is
+     * treated as signed out.
+     *
+     */
+    401: Error;
+    /**
+     * Authenticated, but not permitted. Returned to members calling
+     * admin-only operations, to members amending another member's record,
+     * to any account deactivated after its session was issued
+     * (`account_deactivated`), and to an account waiting for approval
+     * (`account_pending`) or rejected (`account_blocked`; see "Approval").
+     * Also returned to a write sent from another origin (see "Same origin
+     * only").
+     *
+     */
+    403: Error;
+    /**
+     * No such resource, or not visible to this user.
+     */
+    404: Error;
+    /**
+     * `conflict`: the session is not a draft (it has started, and may
+     * have ended since), or visits are recorded in it. Nothing was
+     * deleted. The message says which, in words an admin can be shown.
+     *
+     */
+    409: Error;
+};
+
+export type DeleteSessionError = DeleteSessionErrors[keyof DeleteSessionErrors];
+
+export type DeleteSessionResponses = {
+    /**
+     * Deleted, with everything that hung off it.
+     */
+    204: void;
+};
+
+export type DeleteSessionResponse = DeleteSessionResponses[keyof DeleteSessionResponses];
+
 export type GetSessionData = {
     body?: never;
     path: {
