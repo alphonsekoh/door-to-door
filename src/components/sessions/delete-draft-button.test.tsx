@@ -312,6 +312,27 @@ describe("Delete draft", () => {
       });
     });
 
+    it("when another draft's delete is refused as the list changed", async () => {
+      const user = userEvent.setup();
+      render(<AdminSessions />);
+      await deleteSecond(user);
+
+      const words = "This session has started, so it stays. Only a draft can be deleted.";
+      apiFetch.mockImplementation((path: string, init?: RequestInit) =>
+        init?.method === "DELETE"
+          ? Promise.reject(refusal(409, words))
+          : Promise.resolve(page(rows)),
+      );
+      await pressByKey(user, await opener("Third"));
+      await user.click(confirmButton());
+
+      expect(await screen.findByText(words)).toBeInTheDocument();
+      await waitFor(() => {
+        expect(screen.queryByText("Draft deleted.")).not.toBeInTheDocument();
+      });
+      expect(screen.getByText(words)).toBeInTheDocument();
+    });
+
     it("when a new session is created", async () => {
       const user = userEvent.setup();
       render(<AdminSessions />);

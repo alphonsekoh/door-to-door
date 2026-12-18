@@ -280,7 +280,7 @@ function SessionRows({
                       at={index}
                       left={left}
                       onDeleted={onDeleted}
-                      onStale={onDeleted}
+                      onStale={onChanged}
                     />
                   </div>
                 </td>
