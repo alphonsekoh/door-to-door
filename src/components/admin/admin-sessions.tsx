@@ -4,10 +4,14 @@ import Link from "next/link";
 import { type ReactNode, startTransition, useCallback, useEffect, useRef, useState } from "react";
 import { CreateSessionForm } from "@/components/sessions/create-session-form";
 import { KindBadge } from "@/components/sessions/kind-badge";
+import { DeleteDraftButton } from "@/components/sessions/delete-draft-button";
 import { SessionActionButton } from "@/components/sessions/session-action-button";
 import type { SessionList, SessionListEntry, SessionStatus } from "@/generated/types.gen";
 import { apiFetch } from "@/lib/api-client";
 import { failureLine } from "@/lib/failure-line";
+import { LeftLine, withLeftLine } from "@/components/ui/left-line";
+import { type LeftRows, useLeftRow } from "@/lib/hooks/use-left-row";
+import { leftRowAttr } from "@/lib/lists/left-row";
 import { sessionAction, sessionDates, statusLabel } from "@/lib/session/sessions";
 
 const PAGE_SIZE = 25;
@@ -49,6 +53,8 @@ export function AdminSessions({ notices }: { notices?: ReactNode }) {
      only the newest answer may land (D-28-7). An older one drew "Running
      now" over a session read since as ended. */
   const generation = useRef(0);
+  const left = useLeftRow();
+  const { failed } = left;
 
   /* A transition: it draws New session's form again, and set urgently inside
      the input event of a name being typed it put the name back (#171). The
@@ -67,11 +73,12 @@ export function AdminSessions({ notices }: { notices?: ReactNode }) {
     }
     /* Before the transition, so a dropped answer counts no read either. */
     if (mine !== generation.current) return;
+    if (next.status === "error") failed();
     startTransition(() => {
       setState(next);
       setReads((count) => count + 1);
     });
-  }, []);
+  }, [failed]);
 
   useEffect(() => {
     const timer = setTimeout(() => void load(), 0);
@@ -116,7 +123,12 @@ export function AdminSessions({ notices }: { notices?: ReactNode }) {
           </button>
         </div>
       ) : (
-        <SessionRows sessions={state.sessions} read={reads} onChanged={() => void load()} />
+        <SessionRows
+          sessions={state.sessions}
+          read={reads}
+          left={left}
+          onChanged={() => void load()}
+        />
       )}
     </div>
   );
@@ -131,19 +143,28 @@ const HEAD_CELL =
 function SessionRows({
   sessions,
   read,
+  left,
   onChanged,
 }: {
   sessions: SessionListEntry[];
   read: number;
+  left: LeftRows;
   onChanged: () => void;
 }) {
+  const gone = left.placed(
+    "sessions",
+    sessions.map((session) => session.id),
+  );
   return sessions.length === 0 ? (
-    <div className="rounded-xl border border-dashed border-border bg-surface-muted p-5">
-      <p className="text-body font-medium">No sessions yet.</p>
-      <p className="mt-1 text-body text-foreground-muted">
-        Create one, attach the blocks, then start it when everyone is ready.
-      </p>
-    </div>
+    <>
+      {gone === null ? null : <LeftLine rows={left} left={gone.left} as="div" />}
+      <div className="rounded-xl border border-dashed border-border bg-surface-muted p-5">
+        <p className="text-body font-medium">No sessions yet.</p>
+        <p className="mt-1 text-body text-foreground-muted">
+          Create one, attach the blocks, then start it when everyone is ready.
+        </p>
+      </div>
+    </>
   ) : (
     /* A real table with its roles said outright, a table only where there is
        room for one, and the cards below that (D-283-14). */
@@ -169,55 +190,59 @@ function SessionRows({
           role="rowgroup"
           className="block space-y-2 wide-table:table-row-group wide-table:space-y-0"
         >
-          {sessions.map((session) => (
-            /* At large text the action drops under the title rather than
+          {withLeftLine(
+            sessions,
+            gone,
+            (session) => session.id,
+            (session, index) => (
+              /* At large text the action drops under the title rather than
                squeeze it to a sliver that paints over the button. */
-            <tr
-              key={session.id}
-              role="row"
-              className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2 rounded-xl border border-border bg-surface p-4 wide-table:table-row wide-table:rounded-none wide-table:border-0 wide-table:border-b wide-table:p-0"
-            >
-              <th
-                role="rowheader"
-                scope="row"
-                className="block min-w-0 flex-[1_1_12ch] text-start font-normal wide-table:table-cell wide-table:px-3 wide-table:py-3 wide-table:align-middle"
+              <tr
+                {...leftRowAttr("sessions", session.id)}
+                role="row"
+                className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2 rounded-xl border border-border bg-surface p-4 wide-table:table-row wide-table:rounded-none wide-table:border-0 wide-table:border-b wide-table:p-0"
               >
-                <Link href={`/admin/sessions/${session.id}`} className="block min-w-0">
-                  <span className="block text-title font-semibold wrap-anywhere">
-                    {session.title}
-                  </span>
-                  {/* The table has these as columns of their own. */}
-                  <span className="mt-1 flex flex-wrap gap-2 wide-table:hidden">
-                    <StatusChip status={session.status} />
-                    <KindBadge kind={session.kind} />
-                  </span>
-                </Link>
-              </th>
-              {/* Said by the badge under the title until the table has its column. */}
-              <td
-                role="cell"
-                className="hidden wide-table:table-cell wide-table:px-3 wide-table:align-middle wide-table:whitespace-nowrap"
-              >
-                {session.kind === "follow_up" ? <KindBadge kind="follow_up" /> : "Door-to-door"}
-              </td>
-              <td
-                role="cell"
-                className="hidden wide-table:table-cell wide-table:px-3 wide-table:align-middle"
-              >
-                <StatusChip status={session.status} />
-              </td>
-              <td role="cell" className={NEW_COLUMN}>
-                {sessionDates(session)}
-              </td>
-              <td role="cell" className={`${NEW_COLUMN} wide-table:tabular-nums`}>
-                <span className="wide-table:hidden">Blocks: </span>
-                {session.blockCount}
-              </td>
-              <td role="cell" className={`${NEW_COLUMN} wide-table:tabular-nums`}>
-                <span className="wide-table:hidden">Visits: </span>
-                {session.visitCount}
-              </td>
-              {/*
+                <th
+                  role="rowheader"
+                  scope="row"
+                  className="block min-w-0 flex-[1_1_12ch] text-start font-normal wide-table:table-cell wide-table:px-3 wide-table:py-3 wide-table:align-middle"
+                >
+                  <Link href={`/admin/sessions/${session.id}`} className="block min-w-0">
+                    <span className="block text-title font-semibold wrap-anywhere">
+                      {session.title}
+                    </span>
+                    {/* The table has these as columns of their own. */}
+                    <span className="mt-1 flex flex-wrap gap-2 wide-table:hidden">
+                      <StatusChip status={session.status} />
+                      <KindBadge kind={session.kind} />
+                    </span>
+                  </Link>
+                </th>
+                {/* Said by the badge under the title until the table has its column. */}
+                <td
+                  role="cell"
+                  className="hidden wide-table:table-cell wide-table:px-3 wide-table:align-middle wide-table:whitespace-nowrap"
+                >
+                  {session.kind === "follow_up" ? <KindBadge kind="follow_up" /> : "Door-to-door"}
+                </td>
+                <td
+                  role="cell"
+                  className="hidden wide-table:table-cell wide-table:px-3 wide-table:align-middle"
+                >
+                  <StatusChip status={session.status} />
+                </td>
+                <td role="cell" className={NEW_COLUMN}>
+                  {sessionDates(session)}
+                </td>
+                <td role="cell" className={`${NEW_COLUMN} wide-table:tabular-nums`}>
+                  <span className="wide-table:hidden">Blocks: </span>
+                  {session.blockCount}
+                </td>
+                <td role="cell" className={`${NEW_COLUMN} wide-table:tabular-nums`}>
+                  <span className="wide-table:hidden">Visits: </span>
+                  {session.visitCount}
+                </td>
+                {/*
                 The action sits on the row, not behind the detail screen.
                 Reopening a session ended by mistake has to be two taps from
                 here, because a member mid-amendment is locked out until it is.
@@ -225,21 +250,35 @@ function SessionRows({
                 refused End reads the session back as ended, the same button
                 turns into Reopen, keeping its failure and its focus.
               */}
-              <td
-                role="cell"
-                className="order-1 block wide-table:table-cell wide-table:px-3 wide-table:py-2 wide-table:align-middle"
-              >
-                <SessionActionButton
-                  sessionId={session.id}
-                  spec={sessionAction(session.status)}
-                  read={read}
-                  primary={false}
-                  onDone={onChanged}
-                  onStale={onChanged}
-                />
-              </td>
-            </tr>
-          ))}
+                <td
+                  role="cell"
+                  className="order-1 block wide-table:table-cell wide-table:px-3 wide-table:py-2 wide-table:align-middle"
+                >
+                  <div className="flex flex-col items-start gap-2">
+                    <SessionActionButton
+                      sessionId={session.id}
+                      spec={sessionAction(session.status)}
+                      read={read}
+                      primary={false}
+                      onDone={onChanged}
+                      onStale={onChanged}
+                    />
+                    <DeleteDraftButton
+                      session={session}
+                      read={read}
+                      at={index}
+                      left={left}
+                      onDeleted={onChanged}
+                      onStale={onChanged}
+                    />
+                  </div>
+                </td>
+              </tr>
+            ),
+            (line) => (
+              <LeftLine rows={left} left={line} as="tr" colSpan={7} table="wide" />
+            ),
+          )}
         </tbody>
       </table>
     </div>

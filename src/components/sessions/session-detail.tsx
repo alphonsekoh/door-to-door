@@ -10,7 +10,7 @@ import { KindBadge } from "@/components/sessions/kind-badge";
 import { SessionActionButton } from "@/components/sessions/session-action-button";
 import { SessionHouseholds } from "@/components/sessions/session-households";
 import type { OutingSession, SessionBlock } from "@/generated/types.gen";
-import { apiFetch } from "@/lib/api-client";
+import { ApiRequestError, apiFetch } from "@/lib/api-client";
 import { failureLine } from "@/lib/failure-line";
 import { startBlocker } from "@/lib/follow-ups/session-households";
 import { answered, failed, type Held, type Read } from "@/lib/lists/held";
@@ -38,6 +38,8 @@ export function SessionDetail({ sessionId }: { sessionId: string }) {
   /* Every read of the session drawn, counted with what it read: the action
      button tells by it that a read since its refusal has landed. */
   const [reads, setReads] = useState(0);
+  /* A read answered 404: the draft was deleted, here or elsewhere (D-382-15). */
+  const [gone, setGone] = useState(false);
   /* The poll, a refusal's re-read and each change's reload can cross; only
      the newest answer may land (D-28-7). An older one drew "Running now"
      over a session read since as ended. */
@@ -61,6 +63,10 @@ export function SessionDetail({ sessionId }: { sessionId: string }) {
         setReads((count) => count + 1);
       } catch (error) {
         if (mine !== generation.current) return;
+        if (error instanceof ApiRequestError && error.status === 404) {
+          setGone(true);
+          return;
+        }
         setState((previous) =>
           failed(previous, read, failureLine(error, "Could not load this session.")),
         );
@@ -73,15 +79,22 @@ export function SessionDetail({ sessionId }: { sessionId: string }) {
 
   useEffect(() => {
     const initial = setTimeout(() => void load("first"), 0);
+    return () => {
+      clearTimeout(initial);
+    };
+  }, [load]);
+
+  /* Stops once the session is gone: nothing more to read. */
+  useEffect(() => {
+    if (gone) return;
     const timer = setInterval(() => {
       void load("poll");
       setTick((current) => current + 1);
     }, POLL_INTERVAL_MS);
     return () => {
-      clearTimeout(initial);
       clearInterval(timer);
     };
-  }, [load]);
+  }, [load, gone]);
 
   async function attach(blockIds: string[]): Promise<void> {
     await apiFetch(`/sessions/${sessionId}/blocks`, {
@@ -117,6 +130,15 @@ export function SessionDetail({ sessionId }: { sessionId: string }) {
     } finally {
       setBusy(false);
     }
+  }
+
+  if (gone) {
+    return (
+      <>
+        <PageHeader title="Session" back={BACK} />
+        <p className="text-body">No such session. It may have been a draft that was deleted.</p>
+      </>
+    );
   }
 
   if (state.status === "loading") {

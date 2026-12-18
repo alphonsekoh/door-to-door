@@ -445,6 +445,7 @@ test.describe("the session planner", () => {
     onlyOn(info, ["desktop-chromium", "tablet-webkit"]);
     const { door, notes } = await seedList(adminApi, info);
     const title = `Planner ${door.high}`;
+    let draft: string | undefined;
     try {
       await page.goto("/admin/sessions");
       const sessions = page.getByRole("table", { name: "Sessions" });
@@ -512,10 +513,13 @@ test.describe("the session planner", () => {
         .first()
         .click();
       await expect(page.getByRole("heading", { name: /Households to revisit/ })).toBeVisible();
+      draft = new URL(page.url()).pathname.split("/").pop();
       await expect(page.getByText(door.high, { exact: true })).toBeVisible();
       await expect(page.getByText(door.medium, { exact: true })).toBeVisible();
       await expect(page.getByText(door.low, { exact: true })).toBeHidden();
     } finally {
+      // The draft would stay in the list for good; it can be deleted now (#382).
+      if (draft !== undefined) await adminApi.delete(`/api/sessions/${draft}`);
       await cleanUp(adminApi, notes);
     }
   });

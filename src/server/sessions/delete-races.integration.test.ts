@@ -92,7 +92,7 @@ async function inOrder(
 const remove = () => deleteDraftSession(db, SESSION);
 const start = () => transitionSession(db, SESSION, "start");
 
-const rows = async (sql: string) => (await pool.query(sql)).rows;
+const rows = async (sql: string): Promise<unknown[]> => (await pool.query(sql)).rows as unknown[];
 const state = async () => ({
   sessions: await rows(`SELECT status FROM outing_sessions WHERE id = '${SESSION}'`),
   teams: (await rows(`SELECT 1 FROM session_teams`)).length,

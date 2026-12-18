@@ -13,6 +13,20 @@ const CLEAR = {
   chrome: "scroll-clear-chrome",
 };
 
+/* Whole class strings, so Tailwind finds them. */
+const TABLE = {
+  list: {
+    row: "block border-b border-border last:border-b-0 list-table:table-row",
+    cell: "block px-4 py-3 list-table:table-cell list-table:px-3 list-table:py-2",
+    line: "scroll-clear-list-head scroll-clear-sentence-bottom",
+  },
+  wide: {
+    row: "block wide-table:table-row wide-table:border-b wide-table:border-border",
+    cell: "block wide-table:table-cell wide-table:px-3 wide-table:py-2",
+    line: "scroll-clear-sentence",
+  },
+};
+
 /*
  * The sentence that replaces a row which left its list (D-300-2). Only a
  * line, never a control, so Enter on it does nothing. Polite, and a new node
@@ -30,6 +44,7 @@ export function LeftLine({
   colSpan = 1,
   tone = "success",
   clear = "nav",
+  table = "list",
 }: {
   rows: LeftRows;
   left: LeftRow;
@@ -37,6 +52,8 @@ export function LeftLine({
   colSpan?: number;
   tone?: "success" | "info";
   clear?: "nav" | "chrome";
+  /* Which table a `tr` sits in: the Sessions table turns to one at 46rem and has no sticky head (D-382-14). */
+  table?: "list" | "wide";
 }) {
   const { arrived, line: place } = rows;
   const held = useRef<HTMLElement | null>(null);
@@ -54,7 +71,7 @@ export function LeftLine({
       tabIndex={-1}
       data-left-line=""
       role="status"
-      className={`${as === "tr" ? "scroll-clear-list-head scroll-clear-sentence-bottom" : CLEAR[clear]} ${(left.tone ?? tone) === "info" ? "notice-info" : "notice-success"}`}
+      className={`${as === "tr" ? TABLE[table].line : CLEAR[clear]} ${(left.tone ?? tone) === "info" ? "notice-info" : "notice-success"}`}
     >
       {left.words}
     </p>
@@ -63,16 +80,8 @@ export function LeftLine({
     return (
       /* Drawn as the list's own rows are: a block under the cards a phone
          has, and a row of one spanning cell where the list is a table. */
-      <tr
-        ref={hold}
-        role="row"
-        className="block border-b border-border last:border-b-0 list-table:table-row"
-      >
-        <td
-          role="cell"
-          colSpan={colSpan}
-          className="block px-4 py-3 list-table:table-cell list-table:px-3 list-table:py-2"
-        >
+      <tr ref={hold} role="row" className={TABLE[table].row}>
+        <td role="cell" colSpan={colSpan} className={TABLE[table].cell}>
           {line}
         </td>
       </tr>

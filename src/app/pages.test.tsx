@@ -262,7 +262,8 @@ describe("admin screens", () => {
     );
     expect(requireAdminPage).toHaveBeenCalled();
     expect(screen.getByRole("heading", { level: 1, name: "Session" })).toBeInTheDocument();
-    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    // The stubbed API answers 404 to everything.
+    expect(await screen.findByText(/No such session/)).toBeInTheDocument();
   });
 });
 

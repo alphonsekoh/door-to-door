@@ -37,6 +37,31 @@ export function sessionAction(status: SessionStatus): ActionSpec {
   return SPECS[status];
 }
 
+/* Only a draft can be deleted: a session ever started keeps its records (D-382-2). */
+export function deletable(status: SessionStatus): boolean {
+  return status === "draft";
+}
+
+export const DRAFT_DELETED = "Draft deleted.";
+export const DRAFT_ALREADY_GONE = "This draft was already deleted.";
+export const DELETE_FAILED = "Could not delete this draft.";
+
+/* What a follow-up draft's delete leaves behind differs: its households are on the list. */
+const WHAT_STAYS: Record<SessionKind, string> = {
+  regular: "its blocks stay",
+  follow_up: "its households stay on the follow-up list",
+};
+
+export function deleteDraftConfirm(session: { title: string; kind: SessionKind }): {
+  title: string;
+  detail: string;
+} {
+  return {
+    title: `Delete ${session.title}?`,
+    detail: `It never started, so no records are lost. Any teams formed for it are deleted too; ${WHAT_STAYS[session.kind]}. This can't be undone.`,
+  };
+}
+
 const LABELS: Record<SessionStatus, string> = {
   draft: "Draft",
   active: "Running now",

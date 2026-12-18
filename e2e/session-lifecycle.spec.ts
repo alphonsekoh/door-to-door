@@ -224,3 +224,49 @@ test("an End refused because the session ended elsewhere shows it ended, and reo
   await expect(row).toContainText("Running now");
   await expect(row.getByRole("alert")).toHaveCount(0);
 });
+
+/*
+ * Delete draft (#382): the sentence takes the row's place, as a row of the
+ * Sessions table where that is a table and a block where it is cards, with
+ * focus on it and clear of the nav. jsdom cannot see either.
+ */
+test("an admin deletes a draft from the list, and its sentence takes the row's place @wide", async ({
+  adminPage,
+  adminApi,
+}) => {
+  const title = `E2E delete ${Date.now().toString()}`;
+  const made = await adminApi.post("/api/sessions", { data: { title } });
+  expect(made.status()).toBe(201);
+
+  await adminPage.goto("/admin/sessions");
+  const row = adminPage.getByRole("row").filter({ hasText: title });
+  await row.getByRole("button", { name: `Delete draft ${title}` }).press("Enter");
+  await adminPage
+    .getByRole("alertdialog", { name: `Delete ${title}?` })
+    .getByRole("button", { name: "Delete draft" })
+    .press("Enter");
+
+  await expect(adminPage.getByText(title)).toHaveCount(0);
+  const line = adminPage.getByRole("status").filter({ hasText: "Draft deleted." });
+  await expect(line).toBeFocused();
+  const at = await line.boundingBox();
+  if (at === null) throw new Error("the sentence is not drawn");
+  expect(at.y).toBeGreaterThanOrEqual(0);
+  expect(at.y + at.height).toBeLessThanOrEqual(await footTop(adminPage));
+
+  /* A table row of one spanning cell where the table is drawn, else a block. */
+  const table = adminPage.getByRole("table", { name: "Sessions" });
+  const isTable = await table
+    .locator("thead")
+    .evaluate((head) => getComputedStyle(head).display !== "none");
+  const sentenceRow = line.locator("xpath=ancestor::tr");
+  expect(await sentenceRow.evaluate((tr) => getComputedStyle(tr).display)).toBe(
+    isTable ? "table-row" : "block",
+  );
+  if (isTable) {
+    const cell = line.locator("xpath=ancestor::td");
+    const tableBox = await table.boundingBox();
+    const cellBox = await cell.boundingBox();
+    expect(Math.abs((cellBox?.width ?? 0) - (tableBox?.width ?? -1))).toBeLessThan(2);
+  }
+});
