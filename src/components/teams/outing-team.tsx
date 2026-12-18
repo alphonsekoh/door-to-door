@@ -16,7 +16,7 @@ import {
   pickerCandidates,
 } from "@/lib/teams/team-ui";
 import { useOnline } from "@/lib/hooks/use-online";
-import { useRefusalFocus } from "@/lib/hooks/use-refusal-focus";
+import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import { loadCurrentUser, sharedCurrentUser } from "@/lib/session/users";
 import { ConfirmDialog, SheetPresence } from "@/components/ui/sheet";
 
@@ -60,7 +60,13 @@ export function OutingTeam({ sessionId, tick }: { sessionId: string; tick: numbe
   /* Join, and Leave, which is noted on the card, never on its confirm: a
      refusal ends on it, where D-90-9 returns focus too. A sheet's refusal
      keeps the sheet open, and the sheet gives focus back itself. */
-  const { notePress, refused } = useRefusalFocus();
+  const { notePress, giveBack } = usePressFocus();
+  /* Join becomes this sentence, which takes its focus (D-233-6). */
+  const joinedLine = useRef<HTMLParagraphElement>(null);
+  /* Leave and Pair up go as their outcome is drawn: the sheet or confirm that
+     opened from them names these as where focus goes (D-300-6, D-300-7). */
+  const teamLine = useRef<HTMLParagraphElement>(null);
+  const noTeamLine = useRef<HTMLParagraphElement>(null);
 
   const load = useCallback(async () => {
     const mine = ++generation.current;
@@ -180,7 +186,7 @@ export function OutingTeam({ sessionId, tick }: { sessionId: string; tick: numbe
       await change(() => apiFetch<Team>(`/teams/${teamId}/members/${me.id}`, { method: "DELETE" }));
     } catch {
       /* change() has already put the reason on screen. */
-      refused();
+      giveBack();
     }
     setLeaving(false);
   }
@@ -188,9 +194,10 @@ export function OutingTeam({ sessionId, tick }: { sessionId: string; tick: numbe
   async function join(): Promise<void> {
     try {
       await change(() => apiFetch<Participant>(`/sessions/${sessionId}/join`, { method: "POST" }));
+      giveBack(joinedLine);
     } catch {
       /* change() has already put the reason on screen. */
-      refused();
+      giveBack();
     }
   }
 
@@ -200,7 +207,9 @@ export function OutingTeam({ sessionId, tick }: { sessionId: string; tick: numbe
       className="space-y-3 rounded-xl border border-border bg-surface p-4"
     >
       {joined ? (
-        <p className="text-body font-medium">You&apos;ve joined this session</p>
+        <p ref={joinedLine} tabIndex={-1} className="scroll-clear-nav text-body font-medium">
+          You&apos;ve joined this session
+        </p>
       ) : (
         <div>
           <button
@@ -220,7 +229,13 @@ export function OutingTeam({ sessionId, tick }: { sessionId: string; tick: numbe
       {team ? (
         <div className="space-y-2">
           <p className="text-caption font-medium text-foreground-muted uppercase">Your team</p>
-          <p className="text-title font-semibold break-words">{team.name}</p>
+          <p
+            ref={teamLine}
+            tabIndex={-1}
+            className="scroll-clear-nav text-title font-semibold break-words"
+          >
+            {team.name}
+          </p>
           <ul className="flex flex-wrap gap-2">
             {team.members.map((member) => (
               <li
@@ -268,7 +283,13 @@ export function OutingTeam({ sessionId, tick }: { sessionId: string; tick: numbe
         </div>
       ) : (
         <div className="space-y-2">
-          <p className="text-body text-foreground-muted">You are not on a team yet.</p>
+          <p
+            ref={noTeamLine}
+            tabIndex={-1}
+            className="scroll-clear-nav text-body text-foreground-muted"
+          >
+            You are not on a team yet.
+          </p>
           <button
             type="button"
             disabled={busy || !canChange}
@@ -309,6 +330,7 @@ export function OutingTeam({ sessionId, tick }: { sessionId: string; tick: numbe
             initialName={team?.name ?? ""}
             candidates={candidates}
             canChange={canChange}
+            returnFocus={sheet.mode === "create" ? teamLine : undefined}
             onSubmit={(value) => submit(sheet, value)}
             onClose={() => {
               setSheet(null);
@@ -325,6 +347,7 @@ export function OutingTeam({ sessionId, tick }: { sessionId: string; tick: numbe
             detail="Your teammates keep access to what you recorded. You lose access to theirs."
             confirmLabel="Leave team"
             busy={busy}
+            returnFocus={noTeamLine}
             onConfirm={() => void leave(team.id)}
             onCancel={() => {
               setLeaving(false);

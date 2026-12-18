@@ -1,21 +1,36 @@
 "use client";
 
+import { BusyLabel } from "@/components/ui/busy-label";
 import { signIn, signOut } from "next-auth/react";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps } from "react";
 import { destinationAfterSignIn, goTo } from "@/lib/session/navigate";
 import { finishSignOut } from "@/lib/session/sign-out";
 import { GOOGLE_UNFINISHED, googleSignInMessage } from "@/lib/session/sign-in-errors";
-import { PAGE_EXPIRED, signInWithPassword } from "@/lib/session/password-sign-in";
+import {
+  PAGE_EXPIRED,
+  SIGN_IN_UNFINISHED,
+  signInWithPassword,
+  type PasswordSignIn,
+} from "@/lib/session/password-sign-in";
 import { clearLocalCopy } from "@/lib/offline/local-copy-store";
 import { clearServiceWorkerCaches } from "@/lib/pwa/sw-client";
 import { useLive } from "@/lib/hooks/use-live";
-import { useRefusalFocus } from "@/lib/hooks/use-refusal-focus";
+import { usePressFocus } from "@/lib/hooks/use-press-focus";
 
 /* Derived from the JSX prop: React 19 deprecates the standalone FormEvent type. */
 type SubmitEvent = Parameters<NonNullable<ComponentProps<"form">["onSubmit"]>>[0];
 
 const GENERIC_FAILURE = "Email or password is incorrect.";
+
+// Never distinguish unknown email from wrong password. An expired page is the
+// CSRF check alone, which reads no credentials; "unfinished" is the
+// connection, so it says nothing about the account.
+const FAILURE_TEXT = {
+  refused: GENERIC_FAILURE,
+  expired: PAGE_EXPIRED,
+  unfinished: SIGN_IN_UNFINISHED,
+} satisfies Record<Exclude<PasswordSignIn, "signed-in">, string>;
 
 type FieldErrors = { email?: string; password?: string };
 
@@ -57,7 +72,7 @@ export function SignInForm({ googleDomains = null }: { googleDomains?: readonly 
   const finishing = useRef<Promise<void>>(Promise.resolve());
   const failureNotice = useRef<HTMLParagraphElement>(null);
   /* Both buttons are disabled until the answer comes (D-208-2). */
-  const { notePress, refused } = useRefusalFocus();
+  const { notePress, giveBack } = usePressFocus();
 
   /* A sign-out that just brought the member here is checked once more, as the
      answer to a request the page before sent can have signed them back in. */
@@ -102,7 +117,7 @@ export function SignInForm({ googleDomains = null }: { googleDomains?: readonly 
     } catch {
       setLeaving(false);
       setFailure(GOOGLE_UNFINISHED);
-      refused();
+      giveBack();
     }
   }
 
@@ -120,14 +135,12 @@ export function SignInForm({ googleDomains = null }: { googleDomains?: readonly 
     setSubmitting(true);
     /* So that check's own sign-out cannot land after this sign-in. */
     await finishing.current;
-    const outcome = await signInWithPassword(signIn, email, password);
+    const outcome = await signInWithPassword(signIn, email, password, navigator.onLine);
 
     if (outcome !== "signed-in") {
       setSubmitting(false);
-      // Never distinguish unknown email from wrong password. An expired page
-      // is the CSRF check alone, which reads no credentials.
-      setFailure(outcome === "expired" ? PAGE_EXPIRED : GENERIC_FAILURE);
-      refused();
+      setFailure(FAILURE_TEXT[outcome]);
+      giveBack();
       return;
     }
     /* A second member signing in on a shared phone must not read the first
@@ -176,7 +189,7 @@ export function SignInForm({ googleDomains = null }: { googleDomains?: readonly 
         >
           {/* Google's light button: its G on our surface, outlined (D-14-26). */}
           <span aria-hidden="true" className="size-5 shrink-0 google-mark" />
-          {leaving ? "Opening Google…" : "Sign in with Google"}
+          <BusyLabel busy={leaving} label="Sign in with Google" busyLabel="Opening Google…" />
         </button>
       )}
 
@@ -253,7 +266,7 @@ export function SignInForm({ googleDomains = null }: { googleDomains?: readonly 
                 googleDomains === null ? "btn-primary" : "btn-secondary"
               }`}
             >
-              {submitting ? "Signing in…" : "Sign in"}
+              <BusyLabel busy={submitting} label="Sign in" busyLabel="Signing in…" />
             </button>
           </form>
         </>

@@ -1,5 +1,5 @@
 import type { NextAuthConfig } from "next-auth";
-import type { Database } from "@/db/client";
+import type { DbOrTx } from "@/db/client";
 import { asUuid, endSignIn } from "@/server/auth/sign-ins";
 
 /*
@@ -24,7 +24,7 @@ const unended = new WeakSet<Request>();
 type SignOutEvent = NonNullable<NonNullable<NextAuthConfig["events"]>["signOut"]>;
 
 /* Auth.js's signOut event, for the sign-out `request` asked for. */
-export function endThisSignIn(db: Database, request: Request): SignOutEvent {
+export function endThisSignIn(db: DbOrTx, request: Request): SignOutEvent {
   return async (message) => {
     const token = "token" in message ? message.token : null;
     const userId = asUuid(token?.sub);

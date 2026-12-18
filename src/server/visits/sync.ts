@@ -1,17 +1,12 @@
-import { and, eq, inArray, or, sql } from "drizzle-orm";
-import type { Database } from "@/db/client";
-import type { InterestLevel, Role, SessionKind, SessionStatus } from "@/db/schema";
+import { and, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
+import type { DbOrTx } from "@/db/client";
+import type { InterestLevel, SessionKind, SessionStatus } from "@/db/schema";
 import { blocks, households, outingSessions, sessionBlocks, visits } from "@/db/schema";
 import type { Clock } from "@/lib/clock";
 import { distinctUuidsInOrder, sameUuid } from "@/lib/uuid";
 import { assertNotBeforeOuting, assertNotInFuture } from "@/server/visits/clock-rules";
 import { firstOrThrow, getOrThrow, isConstraintViolation, presentOrThrow } from "@/server/db-utils";
-import {
-  offRevisitList,
-  placeKey,
-  unitsOffRevisitList,
-  type RevisitSession,
-} from "@/server/follow-ups/list-rule";
+import { placeKey, type RevisitSession } from "@/server/follow-ups/list-rule";
 import {
   markDoneByVisit,
   markDoneByVisits,
@@ -27,9 +22,15 @@ import {
 } from "@/server/teams/access";
 import { ApiError, ConflictError, InternalError, NotFoundError } from "@/server/http/errors";
 import { requireText } from "@/server/http/text";
+import { keepOutcomeOnly } from "@/lib/visits/outcome-only";
 import { createThrottledLog, summarizeError } from "@/server/logging/error-log";
 import type { HouseholdIdentity, VisitRow } from "@/server/visits/service";
-import { getVisits, upsertHousehold, upsertHouseholds } from "@/server/visits/service";
+import {
+  assertRecordedAfterErasure,
+  getVisits,
+  upsertHousehold,
+  upsertHouseholds,
+} from "@/server/visits/service";
 
 /*
  * Flushing the offline queue.
@@ -69,7 +70,7 @@ export type SyncOutcome = {
 type ResolvedSession = RevisitSession & { startedAt: Date };
 
 /* Whoever's queue is flushing; the cookie decides it, never the request. */
-export type SyncCaller = { id: string; role: Role };
+export type SyncCaller = { id: string };
 
 type WriteStatus = "applied" | "unchanged" | "stale";
 
@@ -79,9 +80,7 @@ type Result = { status: WriteStatus } | { failure: unknown };
 type Write = {
   item: SyncItem;
   memberId: string;
-  caller: SyncCaller;
   session: ResolvedSession;
-  judgeList: boolean;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -117,6 +116,8 @@ type SessionRow = {
 
 type BatchReads = {
   blocks: Set<string>;
+  /* When each erased unit the batch names was erased, by placeKey. */
+  erased: Map<string, Date>;
   stored: Map<string, StoredVisit>;
   sessions: SessionRow[];
 };
@@ -127,13 +128,39 @@ type BatchReads = {
  * first, then the stored visits, whose sessions the last read takes along
  * with the ones named and the active one.
  */
-async function readBatch(db: Database, items: readonly SyncItem[]): Promise<BatchReads> {
+async function readBatch(db: DbOrTx, items: readonly SyncItem[]): Promise<BatchReads> {
   const blockIds = distinctUuidsInOrder(items.map((item) => item.blockId));
-  const foundBlocks = await db
-    .select({ id: blocks.id })
-    .from(blocks)
-    .where(inArray(blocks.id, blockIds))
-    .limit(blockIds.length);
+  /*
+   * Read with the blocks, not after them (D-279): one more statement per
+   * batch whatever its size, and the check judgeItem makes needs nothing the
+   * blocks say. A superset (every named block with every named unit) is read
+   * and matched exactly in memory.
+   */
+  const [foundBlocks, erasedPlaces] = await Promise.all([
+    db
+      .select({ id: blocks.id })
+      .from(blocks)
+      .where(inArray(blocks.id, blockIds))
+      .limit(blockIds.length),
+    db
+      .select({
+        blockId: households.blockId,
+        unitNumber: households.unitNumber,
+        // Never null: only erased units are read, and the decoder keeps it a Date.
+        erasedAt: sql`${households.erasedAt}`.mapWith(households.erasedAt).as("erased_at"),
+      })
+      .from(households)
+      .where(
+        and(
+          isNotNull(households.erasedAt),
+          inArray(households.blockId, blockIds),
+          inArray(
+            households.unitNumber,
+            items.map((item) => item.unitNumber),
+          ),
+        ),
+      ),
+  ]);
 
   const stored = await db
     .select({
@@ -170,6 +197,9 @@ async function readBatch(db: Database, items: readonly SyncItem[]): Promise<Batc
 
   return {
     blocks: new Set(foundBlocks.map((block) => block.id)),
+    erased: new Map(
+      erasedPlaces.map((place) => [placeKey(place.blockId, place.unitNumber), place.erasedAt]),
+    ),
     stored: new Map(stored.map((visit) => [visit.id, visit])),
     sessions,
   };
@@ -203,7 +233,7 @@ type Verdict =
  * throws. What is left is a replay to answer, or a record to write.
  */
 async function judgeItem(
-  db: Database,
+  db: DbOrTx,
   item: SyncItem,
   reads: BatchReads,
   caller: SyncCaller,
@@ -255,6 +285,16 @@ async function judgeItem(
   }
 
   /*
+   * A record with no stored visit is a new knock, or an amend of a visit an
+   * erasure deleted: either way it must not bring back what was erased. Before
+   * the clock bounds, so a restamp after a skew refusal cannot slip past it.
+   */
+  assertRecordedAfterErasure(
+    { erasedAt: reads.erased.get(placeKey(item.blockId, item.unitNumber)) ?? null },
+    incomingCreatedAt,
+  );
+
+  /*
    * After the replay short-circuit, so a stored record is never re-judged (a
    * lowered tolerance must not turn a retry into a rejection), yet before any
    * write.
@@ -275,13 +315,7 @@ async function judgeItem(
   const write: Write = {
     item,
     memberId,
-    caller,
     session,
-    /*
-     * The caller's role decides the list (refuseUnderLock), though canAmend
-     * above still asks the member question.
-     */
-    judgeList: !stored,
     createdAt: incomingCreatedAt,
     updatedAt: incomingUpdatedAt,
   };
@@ -328,7 +362,7 @@ async function settle(work: () => Promise<WriteStatus>): Promise<Result> {
   }
 }
 
-async function persistOne(db: Database, write: Write): Promise<WriteStatus> {
+async function persistOne(db: DbOrTx, write: Write): Promise<WriteStatus> {
   try {
     return await persist(db, write);
   } catch (error) {
@@ -345,16 +379,15 @@ async function persistOne(db: Database, write: Write): Promise<WriteStatus> {
 /*
  * The first thing a write does: lock its session's row (FOR KEY SHARE), as
  * changing a follow-up session's households does (FOR UPDATE), then judge
- * where each record may land, before any is written: the refusals, by
+ * whether each record may land, before any is written: the refusals, by
  * record. So a record and a household change always wait for each other in
  * one order, and whichever goes second sees what the other committed: a
  * remove sees this visit, or this sees the remove.
  */
 async function refuseUnderLock(
-  tx: Database,
+  tx: DbOrTx,
   session: ResolvedSession,
   writes: readonly Write[],
-  caller: SyncCaller,
 ): Promise<Map<Write, ApiError>> {
   const locked = await tx
     .select({ status: outingSessions.status })
@@ -383,20 +416,6 @@ async function refuseUnderLock(
     if (!attachedIds.has(keyOf(write.item.blockId))) refused.set(write, notInSession());
   }
 
-  /*
-   * Only a new record is judged against the follow-up list: an amend
-   * corrects a visit already stored, wherever it was allowed at the time.
-   */
-  const listed = writes.filter((write) => write.judgeList && !refused.has(write));
-  const off = await unitsOffRevisitList(
-    tx,
-    caller,
-    session,
-    listed.map((write) => write.item),
-  );
-  for (const write of listed) {
-    if (off.has(write.item)) refused.set(write, offRevisitList());
-  }
   return refused;
 }
 
@@ -407,24 +426,30 @@ async function refuseUnderLock(
  * the session (already held), households in one order, visits, then notes.
  */
 async function insertRun(
-  tx: Database,
+  tx: DbOrTx,
   session: ResolvedSession,
   writes: readonly Write[],
   caller: SyncCaller,
 ): Promise<void> {
-  const householdIds = await upsertHouseholds(
+  const placed = await upsertHouseholds(
     tx,
     writes.map((write) => write.item),
   );
   const teamId = await teamIdFor(tx, caller.id, session.id);
 
-  const rows = writes.map(({ item, createdAt, updatedAt }, order) => ({
-    id: item.id,
-    householdId: getOrThrow(
-      householdIds,
+  const placedWrites = writes.map(({ item, createdAt, updatedAt }, order) => {
+    const household = getOrThrow(
+      placed,
       placeKey(item.blockId, item.unitNumber),
       "the record's household",
-    ),
+    );
+    /* An erasure landed since the batch read: the run rolls back and each record is judged alone. */
+    assertRecordedAfterErasure(household, createdAt);
+    return { household, item, createdAt, updatedAt, order };
+  });
+  const rows = placedWrites.map(({ household, item, createdAt, updatedAt, order }) => ({
+    id: item.id,
+    householdId: household.id,
     sessionId: session.id,
     memberId: caller.id,
     teamId,
@@ -473,7 +498,7 @@ async function insertRun(
  * A race is not an error, so the run's failure is not logged (D-251-11).
  */
 async function persistRun(
-  db: Database,
+  db: DbOrTx,
   session: ResolvedSession,
   entries: readonly RunEntry[],
   caller: SyncCaller,
@@ -482,7 +507,7 @@ async function persistRun(
   try {
     refused = await db.transaction(async (tx) => {
       const writes = entries.map((entry) => entry.write);
-      const refusals = await refuseUnderLock(tx, session, writes, caller);
+      const refusals = await refuseUnderLock(tx, session, writes);
       const landing = writes.filter((write) => !refusals.has(write));
       if (landing.length > 0) await insertRun(tx, session, landing, caller);
       return refusals;
@@ -524,12 +549,12 @@ class NotApplied extends Error {
  * Author, session, team, household and clientCreatedAt are set at insert and
  * never in the UPDATE (D-29-2, D-74-16).
  */
-async function persist(db: Database, write: Write): Promise<WriteStatus> {
+async function persist(db: DbOrTx, write: Write): Promise<WriteStatus> {
   const { item, memberId, session, createdAt, updatedAt } = write;
   const sessionId = session.id;
   try {
     await db.transaction(async (tx) => {
-      const refusal = (await refuseUnderLock(tx, session, [write], write.caller)).get(write);
+      const refusal = (await refuseUnderLock(tx, session, [write])).get(write);
       if (refusal !== undefined) throw refusal;
       const household = await upsertHousehold(tx, {
         blockId: item.blockId,
@@ -538,6 +563,7 @@ async function persist(db: Database, write: Write): Promise<WriteStatus> {
         contact: item.contact,
         religion: item.religion,
       });
+      assertRecordedAfterErasure(household, createdAt);
       const teamId = await teamIdFor(tx, memberId, sessionId);
       const description = item.description ?? "";
 
@@ -648,7 +674,7 @@ type Answers = { visits: Map<string, VisitRow>; marked: Map<string, string[]> };
  * resend answers it unchanged.
  */
 async function readAnswers(
-  db: Database,
+  db: DbOrTx,
   keys: readonly string[],
 ): Promise<Answers | { failure: unknown }> {
   if (keys.length === 0) {
@@ -683,7 +709,7 @@ function outcome(
 }
 
 async function judgeAndWrite(
-  db: Database,
+  db: DbOrTx,
   items: readonly SyncItem[],
   caller: SyncCaller,
   clock: Clock,
@@ -722,7 +748,7 @@ async function judgeAndWrite(
 
 /* Ids are distinct in the batch: a repeat goes to syncOneByOne. */
 async function syncBatch(
-  db: Database,
+  db: DbOrTx,
   sent: readonly SyncItem[],
   caller: SyncCaller,
   clock: Clock,
@@ -734,9 +760,16 @@ async function syncBatch(
      * First, so a blank unit is this item's refusal alone and nothing is read
      * for it. The contract refuses the whole batch before this; the guard is
      * for a caller that skips the contract. From here on the unit is as stored.
+     *
+     * Then outcome only (D-289-4): stripped once here, so judging, the fold of
+     * identity, the run insert and an amend all see the same item, and a
+     * replay of an older phone's record with notes reads as unchanged.
      */
     try {
-      items.push({ ...item, unitNumber: requireText(item.unitNumber, "/unitNumber") });
+      items.push({
+        ...keepOutcomeOnly(item),
+        unitNumber: requireText(item.unitNumber, "/unitNumber"),
+      });
     } catch (failure) {
       results.set(keyOf(item.id), { failure });
     }
@@ -760,7 +793,7 @@ async function syncBatch(
  * The queue is keyed by id, so this is rare.
  */
 async function syncOneByOne(
-  db: Database,
+  db: DbOrTx,
   items: readonly SyncItem[],
   caller: SyncCaller,
   clock: Clock,
@@ -777,7 +810,7 @@ async function syncOneByOne(
  * one malformed record should still get the rest of their afternoon saved.
  */
 export async function syncVisits(
-  db: Database,
+  db: DbOrTx,
   items: SyncItem[],
   caller: SyncCaller,
   clock: Clock,

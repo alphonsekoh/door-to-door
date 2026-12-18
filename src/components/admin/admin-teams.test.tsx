@@ -528,3 +528,150 @@ describe("refusals and failures", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });
+
+/* A member or a team that leaves after a confirmed change is replaced, where
+   it was, by a sentence that takes focus as the confirm closes (#300). The
+   confirm closes after the re-read, so the opener has gone and only the
+   confirm's own return can reach the sentence. */
+describe("a row that leaves (#300)", () => {
+  const CY = person("cy", "Cy Ong");
+
+  const removeFrom = (teamName: string, member: string) =>
+    screen.findByRole("button", { name: `Remove ${member} from ${teamName}` });
+
+  const confirm = (name: string) =>
+    within(screen.getByRole("alertdialog")).getByRole("button", { name });
+
+  function between(line: HTMLElement, before: string, after: string | null) {
+    const item = line.closest("li");
+    expect(item?.previousElementSibling).toHaveTextContent(before);
+    if (after === null) expect(item?.nextElementSibling).toBeNull();
+    else expect(item?.nextElementSibling).toHaveTextContent(after);
+  }
+
+  it.each([
+    ["by key", true],
+    ["opened by a tap", false],
+  ])("Remove from team, %s, ends on its sentence in the member's place", async (_how, byKey) => {
+    const user = userEvent.setup();
+    world.teams = [team("t1", "Trio", [ALICE, BEN, CY])];
+    writes = () => {
+      world.teams = [team("t1", "Trio", [ALICE, CY])];
+      return {};
+    };
+    render(<AdminTeams sessionId="s1" status="active" tick={0} />);
+    const opener = await removeFrom("Trio", "Ben Lim");
+    if (byKey) await pressByKey(user, opener);
+    else fireEvent.click(opener);
+    await user.click(confirm("Remove from team"));
+
+    const line = await screen.findByText("Removed from the team.");
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    });
+    expect(line).toHaveFocus();
+    expect(line).toHaveAttribute("role", "status");
+    between(line, "Alice Tan", "Cy Ong");
+
+    await user.keyboard("{Enter}");
+    expect(writesTo()).toHaveLength(1);
+  });
+
+  it("is drawn above 'Nobody is on this team now.' when the last member goes", async () => {
+    const user = userEvent.setup();
+    world.teams = [team("t1", "Solo", [ALICE])];
+    writes = () => {
+      world.teams = [team("t1", "Solo", [])];
+      return {};
+    };
+    render(<AdminTeams sessionId="s1" status="active" tick={0} />);
+    fireEvent.click(await removeFrom("Solo", "Alice Tan"));
+    await user.click(confirm("Remove from team"));
+
+    const line = await screen.findByText("Removed from the team.");
+    await waitFor(() => {
+      expect(line).toHaveFocus();
+    });
+    expect(line.parentElement?.nextElementSibling).toHaveTextContent("Nobody is on this team now.");
+  });
+
+  it("Delete team ends on its sentence among the teams", async () => {
+    const user = userEvent.setup();
+    world.teams = [team("t1", "One", []), team("t2", "Two", []), team("t3", "Three", [])];
+    writes = () => {
+      world.teams = [team("t1", "One", []), team("t3", "Three", [])];
+      return undefined;
+    };
+    render(<AdminTeams sessionId="s1" status="active" tick={0} />);
+    fireEvent.click(within(await teamCard("Two")).getByRole("button", { name: "Delete team" }));
+    await user.click(confirm("Delete team"));
+
+    const line = await screen.findByText("Team deleted.");
+    await waitFor(() => {
+      expect(line).toHaveFocus();
+    });
+    expect(line.closest("li")?.previousElementSibling).toHaveTextContent("One");
+    expect(line.closest("li")?.nextElementSibling).toHaveTextContent("Three");
+  });
+
+  it("is drawn above 'No teams in this session.' when the last team goes", async () => {
+    const user = userEvent.setup();
+    world.teams = [team("t1", "One", [])];
+    writes = () => {
+      world.teams = [];
+      return undefined;
+    };
+    render(<AdminTeams sessionId="s1" status="active" tick={0} />);
+    fireEvent.click(within(await teamCard("One")).getByRole("button", { name: "Delete team" }));
+    await user.click(confirm("Delete team"));
+
+    const line = await screen.findByText("Team deleted.");
+    await waitFor(() => {
+      expect(line).toHaveFocus();
+    });
+    expect(line.parentElement?.nextElementSibling).toHaveTextContent("No teams in this session.");
+  });
+
+  it("Cancel, with an earlier sentence showing, returns to the button that opened it", async () => {
+    const user = userEvent.setup();
+    world.teams = [team("t1", "Trio", [ALICE, BEN, CY])];
+    writes = () => {
+      world.teams = [team("t1", "Trio", [ALICE, CY])];
+      return {};
+    };
+    render(<AdminTeams sessionId="s1" status="active" tick={0} />);
+    fireEvent.click(await removeFrom("Trio", "Ben Lim"));
+    await user.click(confirm("Remove from team"));
+    await screen.findByText("Removed from the team.");
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    });
+
+    const other = await removeFrom("Trio", "Cy Ong");
+    await pressByKey(user, other);
+    expect(screen.queryByText("Removed from the team.")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Keep as it is" }));
+    await waitFor(() => {
+      expect(other).toHaveFocus();
+    });
+  });
+
+  it("goes when another change begins", async () => {
+    const user = userEvent.setup();
+    world.teams = [team("t1", "Trio", [ALICE, BEN, CY])];
+    writes = () => {
+      world.teams = [team("t1", "Trio", [ALICE, CY])];
+      return {};
+    };
+    render(<AdminTeams sessionId="s1" status="active" tick={0} />);
+    fireEvent.click(await removeFrom("Trio", "Ben Lim"));
+    await user.click(confirm("Remove from team"));
+    await screen.findByText("Removed from the team.");
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+    expect(screen.queryByText("Removed from the team.")).not.toBeInTheDocument();
+  });
+});

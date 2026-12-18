@@ -60,6 +60,53 @@ describe("buildQueuedVisit", () => {
   });
 });
 
+describe("a visit nobody answered, or the person declined (D-289-7)", () => {
+  const typed: VisitDraft = {
+    ...draft,
+    description: "Asked us to leave.",
+    name: "Tan",
+    contact: "91234567",
+    religion: "hindu",
+  };
+
+  it.each(["no_response", "declined"] as const)(
+    "queues %s with no notes and no identity, however much was typed",
+    (interestLevel) => {
+      const { item } = buildQueuedVisit({ ...typed, interestLevel }, "ann", NOW);
+      expect(item).toMatchObject({
+        interestLevel,
+        unitNumber: "#05-123",
+        description: "",
+        name: null,
+        contact: null,
+        religion: null,
+      });
+      expect(zVisitSyncItem.safeParse(item).success).toBe(true);
+    },
+  );
+
+  it.each(["no_response", "declined"] as const)(
+    "sends %s straight to the server the same way",
+    (interestLevel) => {
+      expect(buildVisitRequest({ ...typed, interestLevel }, NOW)).toMatchObject({
+        description: "",
+        name: null,
+        contact: null,
+        religion: null,
+      });
+    },
+  );
+
+  it("keeps what was typed for an answered visit", () => {
+    expect(buildVisitRequest({ ...typed, interestLevel: "low" }, NOW)).toMatchObject({
+      description: "Asked us to leave.",
+      name: "Tan",
+      contact: "91234567",
+      religion: "hindu",
+    });
+  });
+});
+
 describe("buildVisitRequest", () => {
   it("builds a direct save with the same values and no outing, which the server stamps", () => {
     const request = buildVisitRequest(draft, NOW, () => "fixed");

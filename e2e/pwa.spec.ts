@@ -47,11 +47,19 @@ function savedCopyMember(page: Page): Promise<string | null> {
 }
 
 /* What the local copy holds for the shell: the list's length (null when
-   none was read) and how many blocks were opened. */
-function savedCopyShape(page: Page): Promise<{ revisits: number | null; blocks: number } | null> {
+   none was read), how many blocks were opened, how many threads it holds, and
+   the session's own blocks (null when none were saved). */
+type CopyShape = {
+  revisits: number | null;
+  blocks: number;
+  threads: number;
+  outingBlocks: number | null;
+};
+
+function savedCopyShape(page: Page): Promise<CopyShape | null> {
   return page.evaluate(
     () =>
-      new Promise<{ revisits: number | null; blocks: number } | null>((resolve) => {
+      new Promise<CopyShape | null>((resolve) => {
         const open = indexedDB.open("door-to-door-local");
         open.onupgradeneeded = () => {
           open.result.createObjectStore("copy");
@@ -61,12 +69,23 @@ function savedCopyShape(page: Page): Promise<{ revisits: number | null; blocks: 
           const get = db.transaction("copy").objectStore("copy").get("current");
           get.onsuccess = () => {
             const copy = get.result as
-              { revisits: unknown[] | null; blocks: unknown[] } | undefined;
+              | {
+                  revisits: unknown[] | null;
+                  blocks: unknown[];
+                  threads: unknown[];
+                  outingBlocks?: unknown[];
+                }
+              | undefined;
             db.close();
             resolve(
               copy === undefined
                 ? null
-                : { revisits: copy.revisits?.length ?? null, blocks: copy.blocks.length },
+                : {
+                    revisits: copy.revisits?.length ?? null,
+                    blocks: copy.blocks.length,
+                    threads: copy.threads.length,
+                    outingBlocks: copy.outingBlocks?.length ?? null,
+                  },
             );
           };
         };
@@ -361,8 +380,15 @@ test.describe("the worker in charge", () => {
         .getByRole("region", { name: "Households to revisit" })
         .locator(`a[href*="?unit=${encodeURIComponent(listed)}"]`);
       await expect(row).toBeVisible();
-      // The session screen saved its list; no block was ever opened.
-      await expect.poll(() => savedCopyShape(page)).toEqual({ revisits: 1, blocks: 0 });
+      // The session screen saved its list, and the unit's thread; no block was ever opened.
+      await expect
+        .poll(() => savedCopyShape(page))
+        .toEqual({
+          revisits: 1,
+          blocks: 0,
+          threads: 1,
+          outingBlocks: 1,
+        });
 
       await page.context().setOffline(true);
       await row.click();
@@ -372,13 +398,45 @@ test.describe("the worker in charge", () => {
       // Straight to the household it was tapped for, as online.
       await expect(page.getByRole("heading", { level: 1, name: "Blk 123" })).toBeVisible();
       await expect(page.getByLabel("Unit number")).toHaveValue(listed);
+      // The thread read with signal sits above the interest level, with its age.
+      const thread = page.getByRole("region", { name: "What we know about this unit" });
+      await expect(thread).toContainText("Polite but not interested");
+      await expect(thread).toContainText("As last read with signal");
+      const above = await thread.boundingBox();
+      const picker = await page.getByRole("radiogroup", { name: "Interest level" }).boundingBox();
+      expect(above !== null && picker !== null && above.y < picker.y).toBe(true);
       await page.getByRole("radio", { name: "High" }).click();
       await page.getByRole("button", { name: "Save", exact: true }).click();
       await expect(page.getByText(`Saved ${listed} on this phone.`)).toBeVisible();
+      // Reopened, the record not yet sent is at the top of the thread.
+      await page.getByRole("button", { name: "The list" }).click();
+      await page.getByRole("button", { name: /^#05-123/ }).click();
+      await expect(
+        page.getByRole("list", { name: "Timeline" }).getByRole("listitem").first(),
+      ).toContainText("Not sent yet");
 
       await page.getByRole("button", { name: "The list" }).click();
       const list = page.getByRole("region", { name: "Households to revisit" });
       await expect(list).toContainText("1 of 1 visited or done");
+      // The session's blocks, from the copy the Session screen wrote, are offered too.
+      await expect(page.getByRole("region", { name: "Blocks in this session" })).toContainText(
+        "Blk 123",
+      );
+
+      // A block opened from far down the home opens at its top, naming itself (#278).
+      await page.setViewportSize({ width: 320, height: 300 });
+      await page.evaluate(() => {
+        window.scrollTo(0, document.body.scrollHeight);
+      });
+      expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+      await page
+        .getByRole("region", { name: "Blocks in this session" })
+        .getByRole("button", { name: /Blk 123/ })
+        .click();
+      await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+      await expect(page.getByRole("heading", { level: 1, name: "Blk 123" })).toBeInViewport();
+      await expect(page.getByLabel("Unit number")).toBeInViewport();
+      await page.getByRole("button", { name: "The list" }).click();
 
       await page.context().setOffline(false);
       // As in the test above: no `online` fires for a document loaded offline.
@@ -528,7 +586,7 @@ test.describe("signing in and out with the worker active", () => {
 });
 
 test.describe("phone layout", () => {
-  test("no horizontal scroll on the main screens", async ({ memberPage }) => {
+  test("no horizontal scroll on the main screens @wide", async ({ memberPage }) => {
     for (const path of ["/", "/history", "/follow-ups", "/account"]) {
       await memberPage.goto(path);
       await expect(memberPage.getByRole("heading", { level: 1 })).toBeVisible();
@@ -544,7 +602,7 @@ test.describe("phone layout", () => {
      It draws a native date input content-box, 32px tall and past its cell
      (#245), which neither engine here does, so the date fields are checked
      for the cause too: no native appearance. */
-  test("admin filters are at least 44px tall", async ({ adminPage, adminApi }) => {
+  test("admin filters are at least 44px tall @wide", async ({ adminPage, adminApi }) => {
     await ensureActiveSession(adminApi);
     for (const [path, label] of [
       ["/admin/records", "Filter by block"],
@@ -563,10 +621,12 @@ test.describe("phone layout", () => {
           .toBeGreaterThanOrEqual(44);
       }
     }
-    for (const label of ["Recorded from", "Recorded to"]) {
+    for (const [label, id] of [
+      ["Recorded from", "history-from"],
+      ["Recorded to", "history-to"],
+    ] as const) {
       const date = adminPage.getByLabel(label);
       await expect(date, label).toHaveCSS("appearance", "none");
-      const id = label === "Recorded from" ? "history-from" : "history-to";
       const caption = adminPage.locator(`label[for="${id}"]`);
       await expect(caption, label).toBeVisible();
       /* An sr-only label is a 1x1 box, which toBeVisible accepts. */
@@ -579,10 +639,31 @@ test.describe("phone layout", () => {
       );
       expect(dateBox?.height ?? 0, label).toBeGreaterThanOrEqual(44);
     }
+    // The follow-up list has one select, and its own date fields.
+    await adminPage.goto("/admin/follow-ups");
+    const session = adminPage.locator("main select");
+    await expect(session).toHaveCount(1);
+    await expect
+      .poll(async () => (await session.boundingBox())?.height ?? 0)
+      .toBeGreaterThanOrEqual(44);
+    for (const [label, id] of [
+      ["Suggested or added from", "follow-ups-from"],
+      ["Suggested or added to", "follow-ups-to"],
+    ] as const) {
+      const date = adminPage.getByLabel(label);
+      await expect(date, label).toHaveCSS("appearance", "none");
+      const captionBox = await adminPage.locator(`label[for="${id}"]`).boundingBox();
+      const dateBox = await date.boundingBox();
+      expect(captionBox?.height ?? 0, label).toBeGreaterThanOrEqual(16);
+      expect((captionBox?.y ?? 0) + (captionBox?.height ?? 0), label).toBeLessThanOrEqual(
+        dateBox?.y ?? 0,
+      );
+      expect(dateBox?.height ?? 0, label).toBeGreaterThanOrEqual(44);
+    }
     await endActiveSession(adminApi);
   });
 
-  test("nav tap targets are at least 44px", async ({ memberPage }) => {
+  test("nav tap targets are at least 44px @wide", async ({ memberPage }) => {
     await memberPage.goto("/");
     const links = memberPage.getByRole("navigation", { name: "Primary" }).getByRole("link");
     for (const link of await links.all()) {

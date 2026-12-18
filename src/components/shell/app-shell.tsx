@@ -15,14 +15,14 @@ type AppShellProps = {
 
 export function AppShell({ children }: AppShellProps) {
   return (
-    <div className="min-h-dvh">
+    <div className="min-h-dvh pl-(--rail-offset)">
       <PressFeedback />
       <ScreenTrailKeeper />
       <RestoreGuard />
       <AccountGate>
         <LocalCopyKeeper />
         <SyncProvider>
-          <main className="mx-auto w-full max-w-screen-sm px-4 pt-banner pb-nav">
+          <main className="mx-auto w-full max-w-column px-4 pt-banner pb-nav lg:has-[[data-wide]]:max-w-page">
             <SyncStatusBar />
             {children}
             {/* Inside main: an install banner too tall to float, or on a

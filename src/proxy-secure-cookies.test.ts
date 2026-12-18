@@ -1,9 +1,10 @@
 import NextAuth from "next-auth";
 import Credentials from "next-auth/providers/credentials";
-import { NextRequest, type NextFetchEvent } from "next/server";
+import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { parseConfig, type AppConfig } from "@/lib/config";
 import { buildBaseAuthConfig } from "@/server/auth/base-config";
+import { anEvent } from "../test/fetch-event";
 
 /*
  * A sign-in over an http request URL, as the app sees one behind a TLS proxy
@@ -15,7 +16,9 @@ import { buildBaseAuthConfig } from "@/server/auth/base-config";
 
 const SECRET = "k3Jx9Qw2LmZp0Rt7Vb5Nc8Hd1Fg4Ys6A";
 const ORIGIN = "http://127.0.0.1:3210";
-const MINIMAL = "database:\n  url: postgresql://localhost:5432/door_to_door\n";
+const MINIMAL =
+  "database:\n  url: postgresql://localhost:5432/door_to_door\n" +
+  "privacy:\n  organisation: Example Operator\n  dpoEmail: dpo@example.com\n";
 
 const settingsFrom = (yaml: string) => ({
   ...parseConfig(yaml, "config.yaml"),
@@ -27,7 +30,7 @@ vi.mock("@/server/config", () => ({ getConfig: () => current }));
 
 const { default: proxy } = await import("@/proxy");
 
-const event = {} as NextFetchEvent;
+const event = anEvent();
 
 /* name=value from each Set-Cookie, as a browser would send them back. */
 const cookieHeader = (cookies: string[]) =>

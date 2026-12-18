@@ -5,6 +5,7 @@ import { OwnHistoryScreen } from "@/components/history/own-history";
 import type { HistoryEntry, SessionHistorySummary } from "@/generated/types.gen";
 import { ApiRequestError } from "@/lib/api-client";
 import type * as ApiClientModule from "@/lib/api-client";
+import { focusDropped, pressByKey } from "../../../test/focus-dropped";
 
 const { apiFetch } = vi.hoisted(() => ({ apiFetch: vi.fn() }));
 vi.mock("@/lib/api-client", async () => {
@@ -40,7 +41,7 @@ function summary(id: string, title: string): SessionHistorySummary {
     blocks: [{ id: "b1", name: "123", street: "Test Ave", postalCode: null, createdAt: at }],
     visitCount: 2,
     householdCount: 2,
-    interest: { low: 1, medium: 0, high: 1, noResponse: 0 },
+    interest: { low: 1, medium: 0, high: 1, noResponse: 0, declined: 0 },
     firstRecordedAt: at,
     lastRecordedAt: at,
   };
@@ -174,6 +175,66 @@ describe("OwnHistoryScreen", () => {
 
     expect(await screen.findByText("March outing")).toBeInTheDocument();
     expect(screen.getByText("June outing")).toBeInTheDocument();
+  });
+
+  /* Disabled while it reads, Show earlier sessions loses focus to the page;
+     a page that leaves more to show gives it back (#233, D-208-6). */
+  it("gives focus back to Show earlier sessions after a page that leaves more", async () => {
+    const user = userEvent.setup();
+    serve(sessionPage([summary("s1", "June outing")], 3));
+    render(<OwnHistoryScreen />);
+    await screen.findByText("June outing");
+    let finish: (value: unknown) => void = () => undefined;
+    apiFetch.mockImplementation((path: string) =>
+      path.startsWith("/follow-ups")
+        ? Promise.resolve(notePage([]))
+        : new Promise((resolve) => {
+            finish = resolve;
+          }),
+    );
+    const button = screen.getByRole("button", { name: "Show earlier sessions" });
+    await pressByKey(user, button);
+    expect(button).toBeDisabled();
+    await focusDropped();
+
+    finish(sessionPage([summary("s2", "March outing")], 3));
+    await screen.findByText("March outing");
+    expect(button).toBeEnabled();
+    expect(button).toHaveFocus();
+  });
+
+  /* On the last page the button is replaced by a line, which takes focus and
+     does not scroll: the sessions just read sit above it (#300, D-300-8). */
+  it("ends on 'No earlier sessions.' where Show earlier sessions was, with no scroll", async () => {
+    const user = userEvent.setup();
+    const first = Array.from({ length: 20 }, (_, index) =>
+      summary(`s${String(index)}`, `Outing ${String(index)}`),
+    );
+    serve(sessionPage(first, 21));
+    render(<OwnHistoryScreen />);
+    await screen.findByText("Outing 0");
+    let finish: (value: unknown) => void = () => undefined;
+    apiFetch.mockImplementation((path: string) =>
+      path.startsWith("/follow-ups")
+        ? Promise.resolve(notePage([]))
+        : new Promise((resolve) => {
+            finish = resolve;
+          }),
+    );
+    const scrolled = vi
+      .spyOn(Element.prototype, "scrollIntoView")
+      .mockImplementation(() => undefined);
+    await pressByKey(user, screen.getByRole("button", { name: "Show earlier sessions" }));
+    await focusDropped();
+
+    finish(sessionPage([summary("s20", "Outing 20")], 21));
+    const end = await screen.findByText("No earlier sessions.");
+    await waitFor(() => {
+      expect(end).toHaveFocus();
+    });
+    expect(screen.queryByRole("button", { name: /earlier sessions/ })).not.toBeInTheDocument();
+    expect(scrolled).not.toHaveBeenCalled();
+    scrolled.mockRestore();
   });
 
   it("asks for the next page by how much is already shown", async () => {
@@ -398,6 +459,63 @@ describe("Me or My team", () => {
     ).toBeInTheDocument();
   });
 
+  it("gives focus back to Show earlier records after a page that leaves more", async () => {
+    const user = userEvent.setup();
+    searchParams.value = new URLSearchParams("view=team");
+    once(recordPage([record("#05-123")], 3));
+    render(<OwnHistoryScreen />);
+    const button = await screen.findByRole("button", { name: "Show earlier records" });
+    let finish: (value: unknown) => void = () => undefined;
+    queue.push(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    await pressByKey(user, button);
+    expect(button).toBeDisabled();
+    await focusDropped();
+
+    finish(recordPage([record("#05-124")], 3));
+    await screen.findByText("#05-124");
+    expect(button).toBeEnabled();
+    expect(button).toHaveFocus();
+  });
+
+  it("ends on 'No earlier records.' where Show earlier records was, with no scroll", async () => {
+    const user = userEvent.setup();
+    searchParams.value = new URLSearchParams("view=team");
+    once(
+      recordPage(
+        Array.from({ length: 20 }, (_, index) => record(`#05-${String(100 + index)}`)),
+        21,
+      ),
+    );
+    render(<OwnHistoryScreen />);
+    const button = await screen.findByRole("button", { name: "Show earlier records" });
+    let finish: (value: unknown) => void = () => undefined;
+    queue.push(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const scrolled = vi
+      .spyOn(Element.prototype, "scrollIntoView")
+      .mockImplementation(() => undefined);
+    await pressByKey(user, button);
+    await focusDropped();
+
+    finish(recordPage([record("#05-999")], 21));
+    const end = await screen.findByText("No earlier records.");
+    await waitFor(() => {
+      expect(end).toHaveFocus();
+    });
+    expect(screen.queryByRole("button", { name: "Show earlier records" })).not.toBeInTheDocument();
+    expect(scrolled).not.toHaveBeenCalled();
+    scrolled.mockRestore();
+  });
+
   it("appends earlier records", async () => {
     const user = userEvent.setup();
     searchParams.value = new URLSearchParams("view=team");
@@ -447,7 +565,7 @@ describe("Me or My team", () => {
     );
   });
 
-  it("drops a late page that a reload after an amend has overtaken", async () => {
+  it("drops a late page that an amend has overtaken", async () => {
     const user = userEvent.setup();
     searchParams.value = new URLSearchParams("view=team");
     once(recordPage([record("#05-123")], 2));
@@ -462,8 +580,7 @@ describe("Me or My team", () => {
     );
     await user.click(await screen.findByRole("button", { name: "Show earlier records" }));
 
-    once({}); // the PATCH
-    once(recordPage([record("#05-123")], 1)); // the reload
+    once({ ...record("#05-123").visit, interestLevel: "low" }); // the PATCH
     await user.click(screen.getByRole("button", { name: "Amend #05-123" }));
     await user.click(screen.getByRole("radio", { name: "Low" }));
     await user.click(screen.getByRole("button", { name: "Save changes" }));
@@ -478,7 +595,7 @@ describe("Me or My team", () => {
     expect(screen.queryByText("#07-777")).not.toBeInTheDocument();
   });
 
-  it("drops a late failure that a newer load has overtaken", async () => {
+  it("drops a late failure that an amend has overtaken", async () => {
     const user = userEvent.setup();
     searchParams.value = new URLSearchParams("view=team");
     once(recordPage([record("#05-123")], 2));
@@ -493,8 +610,7 @@ describe("Me or My team", () => {
     );
     await user.click(await screen.findByRole("button", { name: "Show earlier records" }));
 
-    once({});
-    once(recordPage([record("#05-123")], 1));
+    once({ ...record("#05-123").visit, interestLevel: "low" });
     await user.click(screen.getByRole("button", { name: "Amend #05-123" }));
     await user.click(screen.getByRole("radio", { name: "Low" }));
     await user.click(screen.getByRole("button", { name: "Save changes" }));
@@ -508,6 +624,35 @@ describe("Me or My team", () => {
     });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.getByText("#05-123")).toBeInTheDocument();
+  });
+
+  it("keeps every loaded page and its place when a record on a later page is amended, and reads nothing", async () => {
+    const user = userEvent.setup();
+    searchParams.value = new URLSearchParams("view=team");
+    once(recordPage([record("#05-123")], 2));
+    render(<OwnHistoryScreen />);
+    once(recordPage([record("#07-777")], 2));
+    await user.click(await screen.findByRole("button", { name: "Show earlier records" }));
+    const row = (await screen.findByText("#07-777")).closest("li");
+    if (row === null) throw new Error("no row for #07-777");
+    expect(row).toHaveTextContent("High");
+
+    once({ ...record("#07-777").visit, interestLevel: "low", description: "Corrected" });
+    await user.click(screen.getByRole("button", { name: "Amend #07-777" }));
+    await user.click(screen.getByRole("radio", { name: "Low" }));
+    const before = apiFetch.mock.calls.length;
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+
+    expect(screen.getByText("#05-123")).toBeInTheDocument();
+    expect(row).toHaveTextContent("Low");
+    expect(row).toHaveTextContent("Corrected");
+    expect(
+      apiFetch.mock.calls.slice(before).filter(([path]) => String(path).startsWith("/history")),
+    ).toEqual([]);
+    expect(screen.queryByRole("button", { name: "Show earlier records" })).toBeNull();
   });
 
   it("gives the team view its own subtitle, and Me its own", async () => {
@@ -548,5 +693,82 @@ describe("Me or My team", () => {
     render(<OwnHistoryScreen />);
     expect(await screen.findByText("Bring the book back")).toBeInTheDocument();
     expect(await screen.findByText("#05-123")).toBeInTheDocument();
+  });
+});
+
+describe("a read that fails after the list was shown (#301)", () => {
+  /* The list's own reads, answered by hand; the follow-up notes at once. */
+  function route(isList: (path: string) => boolean, first: unknown) {
+    let next: { answer: (value: unknown) => void; refuse: (reason: unknown) => void } = {
+      answer: () => undefined,
+      refuse: () => undefined,
+    };
+    apiFetch.mockImplementation((path: string) => {
+      if (path.startsWith("/follow-ups")) return Promise.resolve(notePage([]));
+      if (!isList(path)) return Promise.resolve(sessionPage([]));
+      // The first page answers at once; every later one waits.
+      if (path.includes("offset=0")) return Promise.resolve(first);
+      return new Promise((resolve, reject) => {
+        next = { answer: resolve, refuse: reject };
+      });
+    });
+    return () => next;
+  }
+
+  it("keeps the sessions and Show earlier when a page fails, says so under it, and Show earlier asks again", async () => {
+    const user = userEvent.setup();
+    const next = route(
+      (path) => path.startsWith("/history/mine/sessions"),
+      sessionPage([summary("s1", "June outing")], 3),
+    );
+    render(<OwnHistoryScreen />);
+    await screen.findByText("June outing");
+
+    const button = screen.getByRole("button", { name: "Show earlier sessions" });
+    await pressByKey(user, button);
+    await focusDropped();
+    await act(async () => {
+      next().refuse(new TypeError("Failed to fetch"));
+      await Promise.resolve();
+    });
+
+    expect(await screen.findByText("Could not load more.")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText("June outing")).toBeInTheDocument();
+    expect(button).toBeEnabled();
+    expect(button).toHaveFocus();
+
+    await pressByKey(user, button);
+    await focusDropped();
+    await act(async () => {
+      next().answer(sessionPage([summary("s2", "March outing")], 3));
+      await Promise.resolve();
+    });
+    expect(await screen.findByText("March outing")).toBeInTheDocument();
+    expect(screen.queryByText("Could not load more.")).toBeNull();
+    expect(apiFetch).toHaveBeenLastCalledWith("/history/mine/sessions?limit=20&offset=1");
+  });
+
+  it("keeps the team's records and Show earlier when a page fails, with the line under it and focus back", async () => {
+    const user = userEvent.setup();
+    searchParams.value = new URLSearchParams("view=team");
+    const next = route(
+      (path) => path.startsWith("/history/mine?"),
+      recordPage([record("#05-123")], 3),
+    );
+    render(<OwnHistoryScreen />);
+    const button = await screen.findByRole("button", { name: "Show earlier records" });
+
+    await pressByKey(user, button);
+    await focusDropped();
+    await act(async () => {
+      next().refuse(new TypeError("Failed to fetch"));
+      await Promise.resolve();
+    });
+
+    expect(await screen.findByText("Could not load more.")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText("#05-123")).toBeInTheDocument();
+    expect(button).toHaveFocus();
   });
 });

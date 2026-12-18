@@ -236,7 +236,8 @@ addresses Google vouches for (D-14-19), and settle the two conflicts this file r
   Google reports matches. _Changed by #249:_ the other spelling is no longer refused; it
   asks to join as a second, pending account (#249's Known limits).
 - Real Google is unverified until the owner supplies credentials. The production
-  redirect URI waits on the deployment domain (#146).
+  redirect URI waited on the deployment domain; production has run on its domain since
+  2026-11-18, and signing in with real Google is in the real-device pass (#134).
 
 ## Owner checks (real devices and real Google; not claimed by the PR)
 

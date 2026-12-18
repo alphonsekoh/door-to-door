@@ -30,7 +30,7 @@ type Summary = {
   blocks: { name: string }[];
   visitCount: number;
   householdCount: number;
-  interest: { low: number; medium: number; high: number; noResponse: number };
+  interest: { low: number; medium: number; high: number; noResponse: number; declined: number };
   firstRecordedAt: string;
   lastRecordedAt: string;
 };
@@ -98,7 +98,7 @@ describe("the outings a member worked", () => {
     asAlice();
     const [june] = await summaries(await call());
     expect(june?.visitCount).toBe(2);
-    expect(june?.interest).toEqual({ low: 1, medium: 0, high: 1, noResponse: 0 });
+    expect(june?.interest).toEqual({ low: 1, medium: 0, high: 1, noResponse: 0, declined: 0 });
   });
 
   it("separates visits from distinct units, so a revisit is not a second door", async () => {
@@ -111,7 +111,18 @@ describe("the outings a member worked", () => {
   it("counts no-response as an outcome rather than a gap", async () => {
     asAlice();
     const march = (await summaries(await call())).at(-1);
-    expect(march?.interest).toEqual({ low: 1, medium: 1, high: 0, noResponse: 1 });
+    expect(march?.interest).toEqual({ low: 1, medium: 1, high: 0, noResponse: 1, declined: 0 });
+  });
+
+  it("counts a declined visit as its own outcome", async () => {
+    await pool.query(
+      `INSERT INTO visits (id, household_id, session_id, member_id, interest_level, created_at)
+       VALUES ('01960000-0000-7000-8010-00000000e007',$1,$2,$3,'declined','2026-03-14T12:00:00Z')`,
+      [H_A2, MARCH, ALICE],
+    );
+    asAlice();
+    const march = (await summaries(await call())).at(-1);
+    expect(march?.interest).toEqual({ low: 1, medium: 1, high: 0, noResponse: 1, declined: 1 });
   });
 
   it("lists the blocks the member worked, and only those", async () => {

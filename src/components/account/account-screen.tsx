@@ -1,5 +1,6 @@
 "use client";
 
+import { BusyLabel } from "@/components/ui/busy-label";
 import { DockedActions } from "@/components/ui/docked-actions";
 import { signOut, useSession } from "next-auth/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -9,7 +10,7 @@ import { failureLine } from "@/lib/failure-line";
 import { MAX_NAME_LENGTH, checkOwnName, nameLength } from "@/lib/session/own-name";
 import { signOutAndForget } from "@/lib/session/sign-out";
 import { hasUnsyncedItems } from "@/lib/pwa/sw-update";
-import { useRefusalFocus } from "@/lib/hooks/use-refusal-focus";
+import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import { useRole } from "@/lib/hooks/use-role";
 import { loadCurrentUser, noteSavedUser } from "@/lib/session/users";
 import { ConfirmDialog, SheetPresence } from "@/components/ui/sheet";
@@ -38,8 +39,8 @@ export function AccountScreen() {
   const signOutBlock = useRef<HTMLDivElement>(null);
   /* Noted on Sign out, never on Sign out anyway, which leaves with its
      dialog: both paths end on Sign out, where D-90-9 returns focus too. */
-  const signOutFocus = useRefusalFocus();
-  const nameFocus = useRefusalFocus();
+  const signOutFocus = usePressFocus();
+  const nameFocus = usePressFocus();
 
   useEffect(() => {
     let cancelled = false;
@@ -96,9 +97,9 @@ export function AccountScreen() {
       await update({ name: updated.name }).catch(() => undefined);
     } catch (error) {
       setFailure(failureLine(error, "Could not save your name."));
-      nameFocus.refused();
     } finally {
       setSaving(false);
+      nameFocus.giveBack();
     }
   }
 
@@ -111,7 +112,7 @@ export function AccountScreen() {
       setSignOutFailure("Could not sign out. Check your connection and try again.");
       setConfirmingSignOut(false);
       setSigningOut(false);
-      signOutFocus.refused();
+      signOutFocus.giveBack();
     }
   }
 
@@ -143,7 +144,11 @@ export function AccountScreen() {
           }}
           className="min-h-12 w-full btn-secondary rounded-xl text-body font-medium"
         >
-          {signingOut && !confirmingSignOut ? "Signing out…" : "Sign out"}
+          <BusyLabel
+            busy={signingOut && !confirmingSignOut}
+            label="Sign out"
+            busyLabel="Signing out…"
+          />
         </button>
       </div>
 
@@ -235,7 +240,7 @@ export function AccountScreen() {
             disabled={saving}
             className="min-h-12 w-full btn-primary rounded-xl text-body font-semibold"
           >
-            {saving ? "Saving…" : "Save name"}
+            <BusyLabel busy={saving} label="Save name" busyLabel="Saving…" />
           </button>
         </DockedActions>
       </form>

@@ -1,9 +1,10 @@
 "use client";
 
+import { BusyLabel } from "@/components/ui/busy-label";
 import { useRef, useState } from "react";
 import type { UserSummary } from "@/generated/types.gen";
 import { useFailureInView } from "@/lib/hooks/use-failure-in-view";
-import { useRefusalFocus } from "@/lib/hooks/use-refusal-focus";
+import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import { nameLength } from "@/lib/session/own-name";
 import { MAX_TEAM_NAME_LENGTH, checkTeamName } from "@/lib/teams/team-name";
 import {
@@ -52,7 +53,7 @@ export function AdminTeamSheet({
   /* Synchronous, so two taps in one frame send one request (D-74-44). */
   const sending = useRef(false);
   /* Back on the action, inside the sheet, from the page it fell to. */
-  const { notePress, refused } = useRefusalFocus();
+  const { notePress, giveBack } = usePressFocus();
   const said = useFailureInView<HTMLParagraphElement>(failure);
 
   const showPicker = mode !== "rename";
@@ -92,7 +93,7 @@ export function AdminTeamSheet({
       await onSubmit({ name: name.trim(), memberIds: chosen });
     } catch (error) {
       setFailure(describeAdminTeamFailure(error, mode).message);
-      refused();
+      giveBack();
     } finally {
       sending.current = false;
       setBusy(false);
@@ -178,7 +179,11 @@ export function AdminTeamSheet({
           onClick={() => void submit()}
           className="min-h-14 w-full btn-primary rounded-xl text-title font-semibold"
         >
-          {busy ? "Saving…" : needsPeople ? CHOOSE[mode] : ACTION[mode]}
+          <BusyLabel
+            busy={busy}
+            label={needsPeople ? CHOOSE[mode] : ACTION[mode]}
+            busyLabel="Saving…"
+          />
         </button>
       </SheetActions>
     </Sheet>

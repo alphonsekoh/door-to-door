@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
-import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
-import type { PgTable } from "drizzle-orm/pg-core";
+import { drizzle, type NodePgQueryResultHKT } from "drizzle-orm/node-postgres";
+import type { PgDatabase, PgTable } from "drizzle-orm/pg-core";
 import { Pool } from "pg";
 import { attachPoolErrorHandler } from "@/db/pool-errors";
 import {
@@ -60,7 +60,7 @@ const RECORD_TABLES: readonly (readonly [string, PgTable])[] = [
 ];
 
 export async function assertEmpty<TSchema extends Record<string, unknown>>(
-  db: NodePgDatabase<TSchema>,
+  db: PgDatabase<NodePgQueryResultHKT, TSchema>,
   target: string,
 ): Promise<void> {
   const used: string[] = [];

@@ -62,12 +62,14 @@ function List({
   records = [],
   inFlight = new Set(),
   sessionId,
+  emptyText,
   onAmended,
 }: {
   units: HouseholdSummary[];
   records?: QueuedVisit[];
   inFlight?: ReadonlySet<string>;
   sessionId: string | null;
+  emptyText?: string;
   onAmended: () => void;
 }) {
   return (
@@ -75,6 +77,7 @@ function List({
       rows={overlayQueued(units, records, "b1", sessionId)}
       inFlight={inFlight}
       sessionId={sessionId}
+      {...(emptyText === undefined ? {} : { emptyText })}
       onAmended={onAmended}
     />
   );
@@ -216,6 +219,11 @@ describe("UnitList", () => {
 
     await user.type(screen.getByLabelText("Search this block"), "zzz");
     expect(screen.getByText('Nothing here matches "zzz".')).toBeInTheDocument();
+  });
+
+  it("says what it is told when there are no rows", () => {
+    render(<List units={[]} sessionId="s1" emptyText="None here." onAmended={vi.fn()} />);
+    expect(screen.getByText("None here.")).toBeInTheDocument();
   });
 
   it("says when the block has nothing on it yet", () => {

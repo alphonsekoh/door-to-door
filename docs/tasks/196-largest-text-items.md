@@ -72,7 +72,9 @@ in 775137c, 6be1c93 and 5d85916, then the owner's later rulings in 22347db, 3085
   1,582px at 32px, under a thumb on its way there. _Not taken:_ (b'), under the picker,
   which still moves Add details, #181's failure. _Cost, answered by D-196-18:_ alone, it
   left 12px of the history above Save on an iPhone 13 at 16px and none at 17px, where
-  main showed 236px and 222px. _Research:_ R-205.
+  main showed 236px and 222px. _Research:_ R-205. _Superseded in part by D-275-3 (owner,
+  2026-11-23):_ at a unit on the running follow-up session's list the panel is the
+  thread, above Interest level; every other unit and door-to-door session keeps it last.
 - **D-196-5 · In a sheet, a focused input drawn inside its label brings the whole label
   tile into view (`wholeControl`, `src/lib/whole-control.ts`).** The sheet body's focus
   scroll (D-111-31) now scrolls `wholeControl(event.target)`.
@@ -195,7 +197,7 @@ none` where the offer sits beside the words.
   never blocks. _Why:_ it says only what is known, and a failed read is not an empty
   history. _Partly superseded by D-196-29 (owner, 2026-11-18):_ three states, and no line
   at all for any other unit; the rest stands.
-- **D-196-20 · The summary follows the panel's rules.** The first part is "On the
+- **D-196-20 · The summary follows the panel's rules.** _Refined by D-279-22: `visitCount(0)` reads "No visits"._ The first part is "On the
   follow-up list" for a listed note still owed, else "Waiting for review" for a waiting
   suggestion. Overdue counts owed notes only (D-117-6), past their day (D-35-4) as of
   when the history landed. The count is `pagination.total` (D-160-1), and `visitCount`
@@ -244,7 +246,7 @@ none` where the offer sits beside the words.
   history is read, with no tap, and each state reads whole. _Since D-196-29_ it is
   inserted already saying "Checking this unit's history…", which some screen readers do
   not announce; the summary or failure that replaces it is a change, and is heard (Known
-  limits).
+  limits). _Applied by D-300-9:_ a sentence inserted with its text has the same limit.
 
 ### `WholeWords` and the checks
 

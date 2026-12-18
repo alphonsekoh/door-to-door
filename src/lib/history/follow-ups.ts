@@ -18,12 +18,35 @@ export const FOLLOW_UP_OFFLINE_NOTE = "Connect to change follow-ups";
 
 const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
 
+/* `new Date(y, m, d)` reads a year below 100 as 19xx, and a date input passes through "0002-" while a year is typed. */
+function localMidnight(year: number, month: number, date: number): Date {
+  const at = new Date(0);
+  at.setFullYear(year, month - 1, date);
+  at.setHours(0, 0, 0, 0);
+  return at;
+}
+
 /* "2026-10-14" from a date input, to the instant local midnight begins. */
 export function dueDayToInstant(day: string): string | null {
   const match = DAY.exec(day);
   if (match === null) return null;
   const [, year, month, date] = match;
-  return new Date(Number(year), Number(month) - 1, Number(date)).toISOString();
+  return localMidnight(Number(year), Number(month), Number(date)).toISOString();
+}
+
+/* The instant local midnight begins the day after "2026-10-14", month and year rolling over. */
+export function dayAfterToInstant(day: string): string | null {
+  const match = DAY.exec(day);
+  if (match === null) return null;
+  const [, year, month, date] = match;
+  return localMidnight(Number(year), Number(month), Number(date) + 1).toISOString();
+}
+
+/* A day that exists: "2026-02-30" would roll over into March, so it must round-trip.
+   Any year is kept, as a half-typed one ("0002-") must stay in the field. */
+export function asDay(value: string | null): string {
+  const instant = value === null ? null : dueDayToInstant(value);
+  return value !== null && instant !== null && instantToDueDay(instant) === value ? value : "";
 }
 
 /* The reverse, for filling a date input; "" clears it. */
@@ -31,7 +54,7 @@ export function instantToDueDay(instant: string | null): string {
   if (instant === null) return "";
   const at = new Date(instant);
   const pad = (value: number) => String(value).padStart(2, "0");
-  return `${String(at.getFullYear())}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
+  return `${String(at.getFullYear()).padStart(4, "0")}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
 }
 
 export function startOfToday(now: Date): string {

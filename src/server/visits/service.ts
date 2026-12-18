@@ -1,11 +1,11 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
-import type { Database } from "@/db/client";
-import type { InterestLevel, Religion, Role, SessionStatus } from "@/db/schema";
+import type { DbOrTx } from "@/db/client";
+import type { InterestLevel, Religion, SessionStatus } from "@/db/schema";
 import { blocks, households, outingSessions, sessionBlocks, users, visits } from "@/db/schema";
 import type { Clock } from "@/lib/clock";
 import { assertNotInFuture } from "@/server/visits/clock-rules";
 import { firstOrThrow } from "@/server/db-utils";
-import { assertMayRecordHere, placeKey, type RevisitSession } from "@/server/follow-ups/list-rule";
+import { placeKey, type RevisitSession } from "@/server/follow-ups/list-rule";
 import { markDoneByVisit } from "@/server/follow-ups/marked-by-visit";
 import {
   attachTeams,
@@ -16,6 +16,7 @@ import {
   type TeamStamp,
 } from "@/server/teams/access";
 import { compareUuids } from "@/lib/uuid";
+import { isOutcomeOnly, keepOutcomeOnly } from "@/lib/visits/outcome-only";
 import { ConflictError, ForbiddenError, NotFoundError } from "@/server/http/errors";
 import { requireText } from "@/server/http/text";
 
@@ -60,12 +61,32 @@ export type HouseholdRow = {
   name: string | null;
   contact: string | null;
   religion: Religion | null;
+  contactWithdrawnAt: Date | null;
+  erasedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 };
 
+/*
+ * What was recorded before a household was erased must not recreate it, so a
+ * visit stamped earlier than the erasure is refused (#279). Judged on the
+ * upserted row, so under the household's lock: an erasure that was waiting
+ * for this write has committed by the time it reads.
+ */
+export function assertRecordedAfterErasure(
+  household: { erasedAt: Date | null },
+  recordedAt: Date,
+): void {
+  if (household.erasedAt !== null && household.erasedAt > recordedAt) {
+    throw new ConflictError(
+      "household_erased",
+      "This unit's records were erased after this was recorded, so it was not kept.",
+    );
+  }
+}
+
 export async function upsertHousehold(
-  db: Database,
+  db: DbOrTx,
   input: { blockId: string; unitNumber: string } & HouseholdIdentity,
 ): Promise<HouseholdRow> {
   const unitNumber = requireText(input.unitNumber, "/unitNumber");
@@ -128,9 +149,9 @@ export function foldHouseholds(places: readonly HouseholdPlace[]): FoldedHouseho
  * upsertHousehold's does.
  */
 export async function upsertHouseholds(
-  db: Database,
+  db: DbOrTx,
   places: readonly HouseholdPlace[],
-): Promise<Map<string, string>> {
+): Promise<Map<string, { id: string; erasedAt: Date | null }>> {
   const upserted = await db
     .insert(households)
     .values(foldHouseholds(places))
@@ -149,9 +170,15 @@ export async function upsertHouseholds(
       id: households.id,
       blockId: households.blockId,
       unitNumber: households.unitNumber,
+      erasedAt: households.erasedAt,
     });
 
-  return new Map(upserted.map((row) => [placeKey(row.blockId, row.unitNumber), row.id]));
+  return new Map(
+    upserted.map((row) => [
+      placeKey(row.blockId, row.unitNumber),
+      { id: row.id, erasedAt: row.erasedAt },
+    ]),
+  );
 }
 
 export type VisitBase = {
@@ -194,7 +221,7 @@ export const visitColumns = {
  * the foreign key already takes. First, so a visit waiting here holds nothing
  * that updateUser, which locks only user rows, could be waiting for.
  */
-async function lockActiveAuthor(tx: Database, memberId: string): Promise<void> {
+async function lockActiveAuthor(tx: DbOrTx, memberId: string): Promise<void> {
   const found = await tx
     .select({ approval: users.approval, deactivatedAt: users.deactivatedAt })
     .from(users)
@@ -221,10 +248,7 @@ async function lockActiveAuthor(tx: Database, memberId: string): Promise<void> {
  * household change wait for each other in one order. The checks that follow
  * then read what a remove committed, and a remove sees this visit.
  */
-async function requireActiveSessionWithBlock(
-  db: Database,
-  blockId: string,
-): Promise<RevisitSession> {
+async function requireActiveSessionWithBlock(db: DbOrTx, blockId: string): Promise<RevisitSession> {
   const active = await db
     .select({
       id: outingSessions.id,
@@ -253,8 +277,11 @@ async function requireActiveSessionWithBlock(
   return session;
 }
 
-/* Only ever reads back a visit the caller has just stored or found; none is ever deleted. */
-export async function getVisit(db: Database, id: string): Promise<VisitRow> {
+/*
+ * Reads back a visit the caller has just stored or found. An erasure can
+ * delete it in between, which answers 404 (D-279, superseding D-123-6).
+ */
+export async function getVisit(db: DbOrTx, id: string): Promise<VisitRow> {
   const rows = await db
     .select(visitColumns)
     .from(visits)
@@ -262,13 +289,16 @@ export async function getVisit(db: Database, id: string): Promise<VisitRow> {
     .where(eq(visits.id, id))
     .limit(1);
 
-  const visit = firstOrThrow(rows, "the visit just written");
+  const visit = rows[0];
+  if (!visit) {
+    throw new NotFoundError("No such visit.");
+  }
   return firstOrThrow(await attachTeams(db, [visit]), "the visit's team");
 }
 
 /* getVisit for many ids at once, keyed by id in lower case; an id not stored is absent. */
 export async function getVisits(
-  db: Database,
+  db: DbOrTx,
   ids: readonly string[],
 ): Promise<Map<string, VisitRow>> {
   const rows = await db
@@ -281,8 +311,8 @@ export async function getVisits(
 }
 
 export async function createVisit(
-  db: Database,
-  input: {
+  db: DbOrTx,
+  given: {
     id: string;
     blockId: string;
     unitNumber: string;
@@ -292,9 +322,9 @@ export async function createVisit(
     memberId: string;
   } & HouseholdIdentity,
   clock: Clock,
-  // Who is recording, which is not the author when an admin records for someone.
-  actor: { role: Role },
 ): Promise<VisitRow> {
+  // Outcome only (D-289): notes and identity never reach the visit or the household.
+  const input = keepOutcomeOnly(given);
   // Before anything is read: a blank unit is refused for every caller alike.
   const unitNumber = requireText(input.unitNumber, "/unitNumber");
   if (input.clientCreatedAt !== undefined) {
@@ -314,13 +344,12 @@ export async function createVisit(
   /*
    * One transaction, so a duplicate id rolls the household upsert back and a
    * visit never exists without the stamp and snapshot that describe it. Who
-   * may author it and where it may be recorded are judged inside it, under
-   * the author's lock and then the session's.
+   * may author it and that its block is in the session are judged inside it,
+   * under the author's lock and then the session's.
    */
   await db.transaction(async (tx) => {
     await lockActiveAuthor(tx, input.memberId);
     const session = await requireActiveSessionWithBlock(tx, input.blockId);
-    await assertMayRecordHere(tx, actor, session, input.blockId, unitNumber);
     const sessionId = session.id;
 
     const household = await upsertHousehold(tx, {
@@ -330,6 +359,11 @@ export async function createVisit(
       contact: input.contact,
       religion: input.religion,
     });
+    // With no time sent the device time is now, which no erasure is later than.
+    assertRecordedAfterErasure(
+      household,
+      input.clientCreatedAt === undefined ? clock.now : new Date(input.clientCreatedAt),
+    );
 
     /*
      * The team is the AUTHOR's, so an admin recording on someone's behalf
@@ -368,6 +402,7 @@ export async function createVisit(
 }
 
 type LockedVisit = {
+  interestLevel: InterestLevel;
   memberId: string;
   teamId: string | null;
   householdId: string;
@@ -386,7 +421,7 @@ type LockedVisit = {
  * visits after deleting the membership canAmend then waits to read - a
  * deadlock, where this way the disband is refused at once.
  */
-async function lockForAmend(tx: Database, id: string): Promise<LockedVisit> {
+async function lockForAmend(tx: DbOrTx, id: string): Promise<LockedVisit> {
   const found = await tx
     .select({ householdId: visits.householdId, sessionId: visits.sessionId })
     .from(visits)
@@ -408,13 +443,22 @@ async function lockForAmend(tx: Database, id: string): Promise<LockedVisit> {
     .where(eq(households.id, place.householdId))
     .for("update");
   const visit = await tx
-    .select({ memberId: visits.memberId, teamId: visits.teamId })
+    .select({
+      interestLevel: visits.interestLevel,
+      memberId: visits.memberId,
+      teamId: visits.teamId,
+    })
     .from(visits)
     .where(eq(visits.id, id))
     .for("no key update");
+  /* An erasure that held the household's lock has deleted the visit by now. */
+  const locked = visit[0];
+  if (!locked) {
+    throw new NotFoundError("No such visit.");
+  }
 
   return {
-    ...firstOrThrow(visit, "the visit lock"),
+    ...locked,
     householdId: place.householdId,
     sessionStatus: firstOrThrow(session, "the session lock").status,
   };
@@ -425,9 +469,13 @@ async function lockForAmend(tx: Database, id: string): Promise<LockedVisit> {
  * or not at all, and the rights are judged on the locked rows: a teammate
  * removed, or the session ended, while the amend waited is seen. An amend
  * never marks a follow-up done (D-117-65); only a new visit does.
+ *
+ * Judged on the level the visit has after the amend (D-289-5): one left with
+ * an outcome only has its notes emptied, whether or not any were sent, and
+ * updates no identity. Not refused, so an older phone's amend still lands.
  */
 export async function updateVisit(
-  db: Database,
+  db: DbOrTx,
   id: string,
   changes: {
     interestLevel?: InterestLevel | undefined;
@@ -453,13 +501,15 @@ export async function updateVisit(
       );
     }
 
+    const outcomeOnly = isOutcomeOnly(changes.interestLevel ?? visit.interestLevel);
     const values: Record<string, unknown> = { updatedAt: new Date() };
     if (changes.interestLevel !== undefined) values["interestLevel"] = changes.interestLevel;
-    if (changes.description !== undefined) values["description"] = changes.description;
+    if (outcomeOnly) values["description"] = "";
+    else if (changes.description !== undefined) values["description"] = changes.description;
 
     await tx.update(visits).set(values).where(eq(visits.id, id));
 
-    const known = knownFieldsOnly(changes);
+    const known = outcomeOnly ? {} : knownFieldsOnly(changes);
     if (Object.keys(known).length > 0) {
       await tx
         .update(households)

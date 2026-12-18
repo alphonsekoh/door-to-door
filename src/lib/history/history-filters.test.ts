@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { HistoryEntry } from "@/generated/types.gen";
 import {
   EMPTY_HISTORY_FILTERS,
@@ -80,6 +80,12 @@ describe("parseHistoryFilters", () => {
     });
   });
 
+  it("reads a day that does not exist as unset", () => {
+    const parsed = parseHistoryFilters(new URLSearchParams("from=2026-02-30&to=2026-13-45"));
+    expect(parsed.from).toBe("");
+    expect(parsed.to).toBe("");
+  });
+
   it("returns empty filters for a bare URL", () => {
     expect(parseHistoryFilters(new URLSearchParams())).toEqual(EMPTY_HISTORY_FILTERS);
   });
@@ -90,6 +96,14 @@ describe("parseHistoryFilters", () => {
     );
     expect(parsed.interestLevel).toBe("");
     expect(parsed.religion).toBe("");
+  });
+
+  it("accepts every level the contract does know, Declined included", () => {
+    for (const level of ["low", "medium", "high", "no_response", "declined"]) {
+      expect(parseHistoryFilters(new URLSearchParams(`interestLevel=${level}`)).interestLevel).toBe(
+        level,
+      );
+    }
   });
 
   it("keeps a team only inside its outing, and only a well-formed id", () => {
@@ -163,15 +177,76 @@ describe("toHistoryRequest", () => {
     );
   });
 
-  it("turns a day into an instant at each end", () => {
-    const query = toHistoryRequest(filters({ from: "2026-03-01", to: "2026-03-01" }), {
+  it("sends no bound for a day that is not a day", () => {
+    const query = toHistoryRequest(filters({ from: "2026-03-", to: "03/01/2026" }), {
       limit: 100,
       offset: 0,
     });
-    // Without pushing `to` to the end of its day, a one-day range would match
-    // nothing recorded after midnight.
-    expect(query).toContain("from=2026-03-01T00%3A00%3A00.000Z");
-    expect(query).toContain("to=2026-03-01T23%3A59%3A59.999Z");
+    expect(query).toBe("limit=100&offset=0");
+  });
+
+  describe("in Singapore, UTC+8 (D-364-1)", () => {
+    // Relies on vitest's forks pool: a threads pool ignores a runtime TZ change.
+    const zone = process.env["TZ"];
+    beforeAll(() => {
+      process.env["TZ"] = "Asia/Singapore";
+    });
+    afterAll(() => {
+      if (zone === undefined) delete process.env["TZ"];
+      else process.env["TZ"] = zone;
+    });
+
+    function range(from: string, to: string): { from: number; to: number } {
+      const params = new URLSearchParams(
+        toHistoryRequest(filters({ from, to }), { limit: 100, offset: 0 }),
+      );
+      return { from: Date.parse(params.get("from") ?? ""), to: Date.parse(params.get("to") ?? "") };
+    }
+    const inside = (day: { from: number; to: number }, visit: string) =>
+      Date.parse(visit) >= day.from && Date.parse(visit) <= day.to;
+
+    it("counts a visit at 00:30 local on the From day", () => {
+      // 2026-03-01 00:30 in Singapore is 2026-02-28 16:30 UTC.
+      expect(inside(range("2026-03-01", "2026-03-05"), "2026-02-28T16:30:00.000Z")).toBe(true);
+      expect(inside(range("2026-03-01", "2026-03-05"), "2026-02-28T15:59:59.999Z")).toBe(false);
+    });
+
+    it("counts the last millisecond of the To day, not the next midnight", () => {
+      const day = range("2026-03-01", "2026-03-05");
+      expect(inside(day, "2026-03-05T15:59:59.999Z")).toBe(true);
+      expect(inside(day, "2026-03-05T16:00:00.000Z")).toBe(false);
+    });
+
+    it("sends the instants themselves", () => {
+      const query = toHistoryRequest(filters({ from: "2026-03-01", to: "2026-03-01" }), {
+        limit: 100,
+        offset: 0,
+      });
+      expect(query).toContain("from=2026-02-28T16%3A00%3A00.000Z");
+      expect(query).toContain("to=2026-03-01T15%3A59%3A59.999Z");
+    });
+
+    it("rolls a To of month or year end over", () => {
+      expect(range("2026-02-28", "2026-02-28").to).toBe(Date.parse("2026-02-28T15:59:59.999Z"));
+      expect(range("2026-12-31", "2026-12-31").to).toBe(Date.parse("2026-12-31T15:59:59.999Z"));
+      expect(inside(range("2026-12-31", "2026-12-31"), "2026-12-31T16:00:00.000Z")).toBe(false);
+    });
+
+    it("holds a 23-hour day when the clocks go forward (Santiago, 2026-09-06)", () => {
+      process.env["TZ"] = "America/Santiago";
+      try {
+        const day = range("2026-09-06", "2026-09-06");
+        expect(day.to - day.from).toBe(23 * 3600 * 1000 - 1);
+      } finally {
+        process.env["TZ"] = "Asia/Singapore";
+      }
+    });
+
+    it("reads a year below 100 as that year", () => {
+      const day = range("0002-12-31", "0002-12-31");
+      expect(new Date(day.to).toISOString().slice(0, 4)).toBe("0002");
+      expect(day.to - day.from).toBe(24 * 3600 * 1000 - 1);
+    });
   });
 
   it("keeps the search term out of the request", () => {

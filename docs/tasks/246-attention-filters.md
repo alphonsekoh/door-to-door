@@ -17,7 +17,7 @@ schema or server change.
 ### As planned
 
 - **D-246-1 · The search runs on the device over the loaded rows (owner, 2026-11-21,
-  plan Q1 (a)).** Nothing is sent, and there is no debounce. The issue's API `q` and
+  plan Q1 (a)).** _Extended by D-283-17:_ the planner filters its list the same way. Nothing is sent, and there is no debounce. The issue's API `q` and
   debounce came from a brief that misread All records, which has neither. Extends D-29-5
   and D-30-6 to this list. _Why:_ it is what All records does, and a `q` on the API
   would put names and numbers in request URLs and the server's logs, against D-129-7 and
@@ -49,12 +49,13 @@ schema or server change.
   already undoes it.
 - **D-246-7 · "Nothing is waiting." only with no block and no search (the toggle alone
   is neither); otherwise "Nothing here matches those filters."** _Why:_ an empty
-  filtered list says nothing about the doors outside it.
+  filtered list says nothing about the doors outside it. _Refined by D-371-1:_ while a read
+  is out, the line follows what the held rows were read for.
 - **D-246-8 · Only the newest read lands, failures included.** A filter change reads
   from the first page and keeps the term. A page or failure for filters just left, or a
   Show more overtaken by a reload, sets nothing, and only the newest read ends the busy
   state. The rows on screen stay while new ones load, so the controls stay mounted and
-  keep focus. Extends D-28-7 and D-88-3 to this list. _Why:_ a stale page must not
+  keep focus. Extends D-28-7 and D-88-3 to this list. _Extended to Home by D-301-21; its failure now keeps the list (D-301-7)._ _Refined by D-304-3, D-304-11:_ a first-page read out at an amend is sent again, and the patch is the newest read. _Why:_ a stale page must not
   appear under new filters, nor a late failure swap the new rows for an alert.
 - **D-246-9 · Search, block select and toggle stacked full width, then Clear filters, a
   text button; the Added notice keeps its place above the rows; Show more goes under
@@ -101,9 +102,12 @@ schema or server change.
   term is never in the address, so a search alone has nothing to write there, and the
   rows loaded, Show more's pages included, stay.
 - **D-246-15 · Try again and Add to list's reload read from the first page, term
-  kept.** _Why:_ a failed page replaces the list with its alert and Try again (D-221-2),
-  so there are no rows to add a page to; after Add to list the listed door leaves, which
-  shifts every offset.
+  kept.** _Why:_ Try again re-reads the failed read from the top; after Add to list the
+  listed door leaves, which shifts every offset; a failed page is retried by Show more at
+  its own offset. _New reason by D-301-6:_ a failed page no longer replaces the list (the
+  old reason, D-221-2, is superseded); the rule stands. _Refined by D-363-13 (#363):_
+  on the follow-up list's To review and Dismissed tabs a reload reads as many rows as were
+  drawn, not one page.
 
 ### Scope and tests
 
@@ -135,7 +139,7 @@ schema or server change.
 | D-28-7, D-88-3            | Extended: newest read lands, late failures dropped                          | D-246-8  |
 | D-234-3                   | Not followed here, on purpose: the cleanup runs on each filter change       | D-246-13 |
 | D-74-45                   | Followed: bump in the cleanup                                               | D-246-13 |
-| D-221-2                   | Applies: a failed Show more replaces the list, so no focus is given back    | D-246-15 |
+| D-221-2                   | ~~Applies: a failed Show more replaces the list~~ Superseded by D-301-6     | D-246-15 |
 | D-30-1, D-117-40, D-207-2 | Kept: list rule and order unchanged                                         | D-246-16 |
 | D-117-4, D-117-33, D-16-2 | Kept: removed notes excluded; admin checked before any read                 | D-246-16 |
 | D-37-6                    | Applied: one spec for what jsdom cannot see                                 | D-246-17 |

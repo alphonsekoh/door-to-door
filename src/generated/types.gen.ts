@@ -26,19 +26,24 @@ export type Religion = typeof Religion[keyof typeof Religion];
 
 /**
  * `no_response` is a real outcome, not a missing value — most knocks go
- * unanswered.
+ * unanswered. `declined` is someone who came to the door and declined to
+ * talk: an answer, but not an interest level. Both keep the outcome
+ * only (see "Domain model"): no `description`, no identity.
  *
  */
 export const InterestLevel = {
     LOW: 'low',
     MEDIUM: 'medium',
     HIGH: 'high',
-    NO_RESPONSE: 'no_response'
+    NO_RESPONSE: 'no_response',
+    DECLINED: 'declined'
 } as const;
 
 /**
  * `no_response` is a real outcome, not a missing value — most knocks go
- * unanswered.
+ * unanswered. `declined` is someone who came to the door and declined to
+ * talk: an answer, but not an interest level. Both keep the outcome
+ * only (see "Domain model"): no `description`, no identity.
  *
  */
 export type InterestLevel = typeof InterestLevel[keyof typeof InterestLevel];
@@ -132,6 +137,7 @@ export const ErrorCode = {
     BLOCK_IN_USE: 'block_in_use',
     NOT_ON_FOLLOW_UP_LIST: 'not_on_follow_up_list',
     FOLLOW_UP_EXISTS: 'follow_up_exists',
+    HOUSEHOLD_ERASED: 'household_erased',
     RATE_LIMITED: 'rate_limited',
     UNSUPPORTED_MEDIA_TYPE: 'unsupported_media_type',
     CONTENT_TOO_LARGE: 'content_too_large',
@@ -191,7 +197,9 @@ export type User = {
     approval: Approval;
     /**
      * Deactivated users cannot sign in, but their records stay attributed
-     * to them — history must survive someone leaving the team.
+     * to them — history must survive someone leaving the team. Twelve
+     * months later, or sooner if they ask, the account is erased: its
+     * records stay, under no name, and the account is never listed again.
      *
      */
     deactivatedAt: string | null;
@@ -242,7 +250,13 @@ export type UserSummary = {
     image?: string | null;
 };
 
-export type OutingSession = {
+/**
+ * Every field of a session, shared by the two shapes a session is
+ * answered in: `OutingSession` is exactly these, and `SessionListEntry`
+ * these and its counts.
+ *
+ */
+export type SessionFields = {
     id: string;
     title: string;
     kind: SessionKind;
@@ -254,6 +268,27 @@ export type OutingSession = {
     endedAt: string | null;
     createdBy: UserSummary;
     createdAt: string;
+};
+
+export type OutingSession = SessionFields;
+
+/**
+ * A session as `GET /sessions` lists it: every field of the session,
+ * and how big it is, so a list can show that without a read per
+ * session.
+ *
+ */
+export type SessionListEntry = SessionFields & {
+    /**
+     * Blocks attached to the session now. A follow-up session's
+     * blocks are its picked households' blocks.
+     *
+     */
+    blockCount: number;
+    /**
+     * Visits recorded in this session, by every member.
+     */
+    visitCount: number;
 };
 
 /**
@@ -297,6 +332,17 @@ export type Household = {
      * Null until someone answers the door and says.
      */
     religion: Religion | null;
+    /**
+     * When someone marked that the person withdrew their agreement to be
+     * called or messaged at `contact`; null when nobody has. A later
+     * visit recording a contact does not clear it: only an admin does.
+     * Cleared when the household is erased.
+     *
+     * The server always sends it. It is not `required` only so a copy
+     * of a unit saved on a phone before it existed still reads.
+     *
+     */
+    contactWithdrawnAt?: string | null;
     createdAt: string;
     updatedAt: string;
 };
@@ -333,6 +379,9 @@ export type VisitFields = {
     interestLevel: InterestLevel;
     /**
      * Required, but may be empty — a silent door has nothing to say.
+     * Stored empty for a `no_response` or `declined` visit (see "Domain
+     * model").
+     *
      */
     description: string;
     /**
@@ -364,7 +413,7 @@ export type RecordedVisit = VisitFields & {
      * note there is marked done in the same transaction, with
      * `doneBy` the visit's author. An amend never marks anything,
      * and neither does a visit in a `regular` session or at a
-     * household not on the list (where only an admin may record).
+     * household not on the list.
      *
      * Read from what is stored, so a replay of the same visit id
      * reports the same notes and never marks them again or changes
@@ -505,16 +554,20 @@ export type HouseholdHistory = {
      * One page of the unit's visits, newest first: by `createdAt`, then
      * `id`, both descending, so visits stored at the same instant keep
      * one order across pages. `pagination.total` counts every visit
-     * here. Visits are never removed, so one stored between two reads
-     * can make the next page repeat a visit, never skip one: keep each
-     * once, by `id`.
+     * here. Visits are removed only by erasure and the retention job,
+     * which always take a unit's oldest visits, so one stored or removed
+     * between two reads can make the next page repeat a visit, never
+     * skip one: keep each once, by `id`. A unit erased on request has
+     * none, and `total` is 0; one erased at the end of the retention
+     * period may keep recent `no_response` and `declined` visits.
      *
      */
     visits: Array<Visit>;
     /**
      * Some visit here, on any page, recorded an answer: an interest
-     * level other than `no_response`. A client showing one page can
-     * still tell a door nobody has opened from one that gave no name.
+     * level other than `no_response`, `declined` included. A client
+     * showing one page can still tell a door nobody has opened from one
+     * that gave no name.
      *
      */
     answered: boolean;
@@ -532,7 +585,7 @@ export type HouseholdHistory = {
  * the session, and it has at least one `listed`, not removed note that is
  * outstanding or was resolved after both the session started and the
  * household was picked (a draft counts outstanding notes only). This is
- * the set a member may record visits at in that session.
+ * the set whose owed notes a new visit in that session marks done.
  *
  */
 export type RevisitEntry = {
@@ -594,7 +647,7 @@ export type SessionHousehold = {
     notes: Array<FollowUp>;
     /**
      * On the session's list now (`GET /sessions/{id}/revisits`): members
-     * see it and may record there.
+     * see it on the session's list.
      *
      */
     onList: boolean;
@@ -674,6 +727,10 @@ export type AddSessionHouseholdsRequest = {
  * something in it updates it, stored trimmed — a later visit that learns
  * nothing must not erase what an earlier visit recorded.
  *
+ * With an interest level of `no_response` or `declined` (for an amend,
+ * the level the visit has after it), all three are ignored, whatever
+ * they hold: such a visit never updates the household.
+ *
  */
 export type HouseholdIdentity = {
     name?: string | null;
@@ -696,6 +753,11 @@ export type CreateVisitRequest = HouseholdIdentity & {
      */
     unitNumber: string;
     interestLevel: InterestLevel;
+    /**
+     * Ignored, and stored empty, when `interestLevel` is
+     * `no_response` or `declined`.
+     *
+     */
     description?: string;
     /**
      * **Requires: admin.** Attributes the visit to this member rather
@@ -721,6 +783,12 @@ export type CreateVisitRequest = HouseholdIdentity & {
 
 export type UpdateVisitRequest = HouseholdIdentity & {
     interestLevel?: InterestLevel;
+    /**
+     * When the visit's interest level after this amend is
+     * `no_response` or `declined`, this is ignored and the stored
+     * description is emptied, whether or not it was sent.
+     *
+     */
     description?: string;
 };
 
@@ -741,6 +809,13 @@ export type VisitSyncItem = HouseholdIdentity & {
      */
     sessionId?: string;
     interestLevel: InterestLevel;
+    /**
+     * Ignored, and stored empty, when `interestLevel` is
+     * `no_response` or `declined`, for a new record and an amend
+     * alike. An older app may still send one: the item is applied
+     * without it, never rejected for it.
+     *
+     */
     description?: string;
     /**
      * Subject to the same two clock bounds as `updatedAt`. A violation
@@ -786,7 +861,10 @@ export type VisitSyncRequest = {
 /**
  * `applied` — written. `unchanged` — already present and identical, the
  * normal result of a replay. `stale` — an older edit, acknowledged but not
- * applied. `rejected` — invalid; see `error`.
+ * applied. `rejected` — invalid; see `error`. A `rejected` item with
+ * error code `household_erased` will never be accepted: its unit was
+ * erased after it was recorded, and a client should delete what it
+ * holds of it and tell the member.
  *
  */
 export const VisitSyncResultStatus = {
@@ -799,7 +877,10 @@ export const VisitSyncResultStatus = {
 /**
  * `applied` — written. `unchanged` — already present and identical, the
  * normal result of a replay. `stale` — an older edit, acknowledged but not
- * applied. `rejected` — invalid; see `error`.
+ * applied. `rejected` — invalid; see `error`. A `rejected` item with
+ * error code `household_erased` will never be accepted: its unit was
+ * erased after it was recorded, and a client should delete what it
+ * holds of it and tell the member.
  *
  */
 export type VisitSyncResultStatus = typeof VisitSyncResultStatus[keyof typeof VisitSyncResultStatus];
@@ -823,6 +904,185 @@ export type VisitSyncResult = {
  */
 export type VisitSyncResponse = {
     results: Array<VisitSyncResult>;
+};
+
+/**
+ * Whose data a request is for: a `household` (the people at a unit) or
+ * a member's `account`.
+ *
+ */
+export const ErasureSubjectKind = { HOUSEHOLD: 'household', ACCOUNT: 'account' } as const;
+
+/**
+ * Whose data a request is for: a `household` (the people at a unit) or
+ * a member's `account`.
+ *
+ */
+export type ErasureSubjectKind = typeof ErasureSubjectKind[keyof typeof ErasureSubjectKind];
+
+/**
+ * Where a request stands. `open` waits for an admin; `erased` was
+ * carried out, by an admin or met by the retention job; `withdrawn` was
+ * taken back by an admin before it was carried out. Erased and
+ * withdrawn are final: a withdrawn request is never reopened, a new one
+ * is logged instead.
+ *
+ */
+export const ErasureRequestStatus = {
+    OPEN: 'open',
+    ERASED: 'erased',
+    WITHDRAWN: 'withdrawn'
+} as const;
+
+/**
+ * Where a request stands. `open` waits for an admin; `erased` was
+ * carried out, by an admin or met by the retention job; `withdrawn` was
+ * taken back by an admin before it was carried out. Erased and
+ * withdrawn are final: a withdrawn request is never reopened, a new one
+ * is logged instead.
+ *
+ */
+export type ErasureRequestStatus = typeof ErasureRequestStatus[keyof typeof ErasureRequestStatus];
+
+/**
+ * Why a request was withdrawn: it was logged by `mistake` (the wrong
+ * unit or account, or the person did not ask), or the person
+ * `changed_mind` before it was carried out. A fixed choice, not free
+ * text, so the request still holds no personal data.
+ *
+ */
+export const ErasureWithdrawReason = { MISTAKE: 'mistake', CHANGED_MIND: 'changed_mind' } as const;
+
+/**
+ * Why a request was withdrawn: it was logged by `mistake` (the wrong
+ * unit or account, or the person did not ask), or the person
+ * `changed_mind` before it was carried out. A fixed choice, not free
+ * text, so the request still holds no personal data.
+ *
+ */
+export type ErasureWithdrawReason = typeof ErasureWithdrawReason[keyof typeof ErasureWithdrawReason];
+
+/**
+ * A person's request to have their data erased, and, once an admin has
+ * carried it out or withdrawn it, the record of that: when, by whom
+ * and, for a withdrawal, why. It holds no personal data of its own: who
+ * asked is the subject itself, never a name.
+ *
+ */
+export type ErasureRequest = {
+    id: string;
+    kind: ErasureSubjectKind;
+    status: ErasureRequestStatus;
+    /**
+     * For a `household` request, the unit as it is now: once erased,
+     * the unit alone. Null for an `account` request.
+     *
+     */
+    household: Household | null;
+    /**
+     * The household's block; null for an `account` request.
+     */
+    block: Block | null;
+    /**
+     * For an `account` request, the account; its `name` is null once
+     * erased. Null for a `household` request.
+     *
+     */
+    account: UserSummary | null;
+    /**
+     * When the person asked, as whoever logged it said.
+     */
+    requestedAt: string;
+    /**
+     * Who recorded the request, a member passing it on or an admin.
+     */
+    loggedBy: UserSummary;
+    loggedAt: string;
+    /**
+     * When the data was erased; null while the request is open, and on
+     * a withdrawn one.
+     *
+     */
+    erasedAt: string | null;
+    /**
+     * The admin who carried it out. Null while open, on a withdrawn
+     * request, and when the retention job erased the same data first.
+     *
+     */
+    erasedBy: UserSummary | null;
+    /**
+     * When an admin withdrew it; null unless `status` is `withdrawn`.
+     */
+    withdrawnAt: string | null;
+    /**
+     * The admin who withdrew it; null unless `status` is `withdrawn`.
+     */
+    withdrawnBy: UserSummary | null;
+    /**
+     * Why it was withdrawn; null unless `status` is `withdrawn`.
+     */
+    withdrawReason: ErasureWithdrawReason | null;
+};
+
+export type ErasureRequestList = {
+    data: Array<ErasureRequest>;
+    pagination: PaginationMeta;
+    /**
+     * The retention job's latest run, or null if it has never run, so
+     * an admin can see that it is running.
+     *
+     */
+    lastRetentionRun: RetentionRun | null;
+};
+
+export type CreateErasureRequestRequest = {
+    kind: ErasureSubjectKind;
+    /**
+     * The household's id, or the account's.
+     */
+    id: string;
+    /**
+     * When the person asked; now when left out. Later than the
+     * server's clock (beyond `sync.clockSkewToleranceSeconds`) is
+     * `400`.
+     *
+     */
+    requestedAt?: string;
+};
+
+/**
+ * Withdrawing a request always needs a reason.
+ */
+export type WithdrawErasureRequestRequest = {
+    reason: ErasureWithdrawReason;
+};
+
+/**
+ * What one run of the retention job did. Counts only.
+ */
+export type RetentionRun = {
+    ranAt: string;
+    /**
+     * Households erased, 24 months after the last visit where someone
+     * talked with us (`low`, `medium` or `high`) or follow-up activity. Old `no_response` and `declined` visits
+     * deleted at units holding no personal data are not counted.
+     *
+     */
+    households: number;
+    /**
+     * Accounts erased, 12 months after they left.
+     */
+    accounts: number;
+    /**
+     * Sign-ins deleted, 30 days after their last use.
+     */
+    signIns: number;
+    /**
+     * A run erases a bounded number of households and accounts; true
+     * when more were due, and the next run carries on.
+     *
+     */
+    more: boolean;
 };
 
 export type CreateFollowUpRequest = {
@@ -956,7 +1216,7 @@ export type TeamList = {
 };
 
 export type SessionList = {
-    data: Array<OutingSession>;
+    data: Array<SessionListEntry>;
     pagination: PaginationMeta;
 };
 
@@ -1057,8 +1317,9 @@ export type HistoryList = {
 };
 
 /**
- * How an outing went, counted by outcome. `noResponse` is a real result
- * and is counted alongside the rest, not treated as a gap.
+ * How an outing went, counted by outcome. `noResponse` and `declined`
+ * are real results and are counted alongside the rest, not treated as
+ * gaps.
  *
  */
 export type InterestBreakdown = {
@@ -1066,6 +1327,7 @@ export type InterestBreakdown = {
     medium: number;
     high: number;
     noResponse: number;
+    declined: number;
 };
 
 /**
@@ -1101,6 +1363,21 @@ export type SessionHistoryList = {
 };
 
 /**
+ * How Needs a return visit is ordered.
+ */
+export const AttentionSort = {
+    WAITING: 'waiting',
+    RECENT: 'recent',
+    DOOR: 'door',
+    INTEREST: 'interest'
+} as const;
+
+/**
+ * How Needs a return visit is ordered.
+ */
+export type AttentionSort = typeof AttentionSort[keyof typeof AttentionSort];
+
+/**
  * A door that showed interest and has been left alone since. This is the
  * list the whole app exists to produce.
  *
@@ -1118,6 +1395,38 @@ export type HouseholdAttention = {
 
 export type HouseholdAttentionList = {
     data: Array<HouseholdAttention>;
+    pagination: PaginationMeta;
+};
+
+/**
+ * One household on the follow-up list, with what a session planner
+ * weighs: the notes still owed there, its block and its latest visit.
+ *
+ */
+export type FollowUpHousehold = {
+    household: Household;
+    block: Block;
+    /**
+     * Its `listed`, not removed, outstanding notes, the reason it is on
+     * the list: soonest due first, undated last, then oldest first.
+     *
+     */
+    notes: Array<FollowUp>;
+    /**
+     * The most recent visit here in any session, by `createdAt` (ties
+     * broken by `id`), or null.
+     *
+     */
+    latestVisit: Visit | null;
+};
+
+export type FollowUpHouseholdList = {
+    /**
+     * Ordered by block name, then street (two blocks may share a name),
+     * then unit number, so a block's households are always together.
+     *
+     */
+    data: Array<FollowUpHousehold>;
     pagination: PaginationMeta;
 };
 
@@ -2626,6 +2935,22 @@ export type ListHouseholdsNeedingAttentionData = {
         minimumInterest?: InterestLevel;
         blockId?: string;
         /**
+         * The order of the whole list, so a later page continues it. Every
+         * order ends on the latest visit's id, so doors that tie keep one
+         * place from page to page.
+         *
+         * - `waiting`: the longest left first (the latest visit oldest).
+         * The default.
+         * - `recent`: the latest visit newest first.
+         * - `door`: block name, then street, then unit number, each in
+         * natural order (block 9 before block 10).
+         * - `interest`: high before medium, then as `waiting`.
+         *
+         * Anything else is `400`.
+         *
+         */
+        sort?: AttentionSort;
+        /**
          * Rows per page.
          */
         limit?: number;
@@ -2674,6 +2999,60 @@ export type ListHouseholdsNeedingAttentionResponses = {
 };
 
 export type ListHouseholdsNeedingAttentionResponse = ListHouseholdsNeedingAttentionResponses[keyof ListHouseholdsNeedingAttentionResponses];
+
+export type ListHouseholdsOnFollowUpListData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Rows per page.
+         */
+        limit?: number;
+        /**
+         * Rows to skip. Past 10,000 is `400`; narrow the filter instead.
+         */
+        offset?: number;
+    };
+    url: '/households/listed';
+};
+
+export type ListHouseholdsOnFollowUpListErrors = {
+    /**
+     * The request failed validation against this contract.
+     */
+    400: Error;
+    /**
+     * No valid session. Also returned for a valid token whose account no
+     * longer exists, or whose sign-in has ended (signed out, ended by an
+     * admin, or ended by a deactivation since reversed): the account and
+     * the sign-in are looked up on every request, so such a cookie is
+     * treated as signed out.
+     *
+     */
+    401: Error;
+    /**
+     * Authenticated, but not permitted. Returned to members calling
+     * admin-only operations, to members amending another member's record,
+     * to any account deactivated after its session was issued
+     * (`account_deactivated`), and to an account waiting for approval
+     * (`account_pending`) or rejected (`account_blocked`; see "Approval").
+     * Also returned to a write sent from another origin (see "Same origin
+     * only").
+     *
+     */
+    403: Error;
+};
+
+export type ListHouseholdsOnFollowUpListError = ListHouseholdsOnFollowUpListErrors[keyof ListHouseholdsOnFollowUpListErrors];
+
+export type ListHouseholdsOnFollowUpListResponses = {
+    /**
+     * Households on the follow-up list.
+     */
+    200: FollowUpHouseholdList;
+};
+
+export type ListHouseholdsOnFollowUpListResponse = ListHouseholdsOnFollowUpListResponses[keyof ListHouseholdsOnFollowUpListResponses];
 
 export type GetHouseholdHistoryData = {
     body?: never;
@@ -2734,6 +3113,387 @@ export type GetHouseholdHistoryResponses = {
 };
 
 export type GetHouseholdHistoryResponse = GetHouseholdHistoryResponses[keyof GetHouseholdHistoryResponses];
+
+export type ClearContactWithdrawnData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/households/{id}/contact-withdrawal';
+};
+
+export type ClearContactWithdrawnErrors = {
+    /**
+     * The request failed validation against this contract.
+     */
+    400: Error;
+    /**
+     * No valid session. Also returned for a valid token whose account no
+     * longer exists, or whose sign-in has ended (signed out, ended by an
+     * admin, or ended by a deactivation since reversed): the account and
+     * the sign-in are looked up on every request, so such a cookie is
+     * treated as signed out.
+     *
+     */
+    401: Error;
+    /**
+     * Authenticated, but not permitted. Returned to members calling
+     * admin-only operations, to members amending another member's record,
+     * to any account deactivated after its session was issued
+     * (`account_deactivated`), and to an account waiting for approval
+     * (`account_pending`) or rejected (`account_blocked`; see "Approval").
+     * Also returned to a write sent from another origin (see "Same origin
+     * only").
+     *
+     */
+    403: Error;
+    /**
+     * No such resource, or not visible to this user.
+     */
+    404: Error;
+};
+
+export type ClearContactWithdrawnError = ClearContactWithdrawnErrors[keyof ClearContactWithdrawnErrors];
+
+export type ClearContactWithdrawnResponses = {
+    /**
+     * The household, with `contactWithdrawnAt` null.
+     */
+    200: Household;
+};
+
+export type ClearContactWithdrawnResponse = ClearContactWithdrawnResponses[keyof ClearContactWithdrawnResponses];
+
+export type MarkContactWithdrawnData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/households/{id}/contact-withdrawal';
+};
+
+export type MarkContactWithdrawnErrors = {
+    /**
+     * The request failed validation against this contract.
+     */
+    400: Error;
+    /**
+     * No valid session. Also returned for a valid token whose account no
+     * longer exists, or whose sign-in has ended (signed out, ended by an
+     * admin, or ended by a deactivation since reversed): the account and
+     * the sign-in are looked up on every request, so such a cookie is
+     * treated as signed out.
+     *
+     */
+    401: Error;
+    /**
+     * Authenticated, but not permitted. Returned to members calling
+     * admin-only operations, to members amending another member's record,
+     * to any account deactivated after its session was issued
+     * (`account_deactivated`), and to an account waiting for approval
+     * (`account_pending`) or rejected (`account_blocked`; see "Approval").
+     * Also returned to a write sent from another origin (see "Same origin
+     * only").
+     *
+     */
+    403: Error;
+    /**
+     * No such resource, or not visible to this user.
+     */
+    404: Error;
+    /**
+     * `conflict`: no contact is recorded for this unit.
+     */
+    409: Error;
+};
+
+export type MarkContactWithdrawnError = MarkContactWithdrawnErrors[keyof MarkContactWithdrawnErrors];
+
+export type MarkContactWithdrawnResponses = {
+    /**
+     * The household, with `contactWithdrawnAt` set.
+     */
+    200: Household;
+};
+
+export type MarkContactWithdrawnResponse = MarkContactWithdrawnResponses[keyof MarkContactWithdrawnResponses];
+
+export type ListErasureRequestsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Waiting (`open`), carried out (`erased`) or withdrawn (`withdrawn`).
+         */
+        status?: ErasureRequestStatus;
+        /**
+         * Rows per page.
+         */
+        limit?: number;
+        /**
+         * Rows to skip. Past 10,000 is `400`; narrow the filter instead.
+         */
+        offset?: number;
+    };
+    url: '/erasure-requests';
+};
+
+export type ListErasureRequestsErrors = {
+    /**
+     * The request failed validation against this contract.
+     */
+    400: Error;
+    /**
+     * No valid session. Also returned for a valid token whose account no
+     * longer exists, or whose sign-in has ended (signed out, ended by an
+     * admin, or ended by a deactivation since reversed): the account and
+     * the sign-in are looked up on every request, so such a cookie is
+     * treated as signed out.
+     *
+     */
+    401: Error;
+    /**
+     * Authenticated, but not permitted. Returned to members calling
+     * admin-only operations, to members amending another member's record,
+     * to any account deactivated after its session was issued
+     * (`account_deactivated`), and to an account waiting for approval
+     * (`account_pending`) or rejected (`account_blocked`; see "Approval").
+     * Also returned to a write sent from another origin (see "Same origin
+     * only").
+     *
+     */
+    403: Error;
+};
+
+export type ListErasureRequestsError = ListErasureRequestsErrors[keyof ListErasureRequestsErrors];
+
+export type ListErasureRequestsResponses = {
+    /**
+     * A page of requests, and the retention job's latest run.
+     */
+    200: ErasureRequestList;
+};
+
+export type ListErasureRequestsResponse = ListErasureRequestsResponses[keyof ListErasureRequestsResponses];
+
+export type CreateErasureRequestData = {
+    body: CreateErasureRequestRequest;
+    path?: never;
+    query?: never;
+    url: '/erasure-requests';
+};
+
+export type CreateErasureRequestErrors = {
+    /**
+     * The request failed validation against this contract.
+     */
+    400: Error;
+    /**
+     * No valid session. Also returned for a valid token whose account no
+     * longer exists, or whose sign-in has ended (signed out, ended by an
+     * admin, or ended by a deactivation since reversed): the account and
+     * the sign-in are looked up on every request, so such a cookie is
+     * treated as signed out.
+     *
+     */
+    401: Error;
+    /**
+     * `forbidden`: a member logging an account's request. Also every
+     * refusal of the shared `Forbidden` response.
+     *
+     */
+    403: Error;
+    /**
+     * No such household, or no such account (an erased account is gone).
+     */
+    404: Error;
+    /**
+     * `household_erased`: the household was erased and nothing has been
+     * recorded there since, so nothing is held to erase.
+     *
+     */
+    409: Error;
+    /**
+     * `content_too_large`: the request body is over 256 KiB (see "Request
+     * size"). Nothing was parsed or applied.
+     *
+     */
+    413: Error;
+    /**
+     * The request has a body that is not `application/json`.
+     */
+    415: Error;
+};
+
+export type CreateErasureRequestError = CreateErasureRequestErrors[keyof CreateErasureRequestErrors];
+
+export type CreateErasureRequestResponses = {
+    /**
+     * An open request for the same subject, already logged.
+     */
+    200: ErasureRequest;
+    /**
+     * The request, logged and open.
+     */
+    201: ErasureRequest;
+};
+
+export type CreateErasureRequestResponse = CreateErasureRequestResponses[keyof CreateErasureRequestResponses];
+
+export type EraseErasureRequestData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/erasure-requests/{id}/erase';
+};
+
+export type EraseErasureRequestErrors = {
+    /**
+     * The request failed validation against this contract.
+     */
+    400: Error;
+    /**
+     * No valid session. Also returned for a valid token whose account no
+     * longer exists, or whose sign-in has ended (signed out, ended by an
+     * admin, or ended by a deactivation since reversed): the account and
+     * the sign-in are looked up on every request, so such a cookie is
+     * treated as signed out.
+     *
+     */
+    401: Error;
+    /**
+     * Authenticated, but not permitted. Returned to members calling
+     * admin-only operations, to members amending another member's record,
+     * to any account deactivated after its session was issued
+     * (`account_deactivated`), and to an account waiting for approval
+     * (`account_pending`) or rejected (`account_blocked`; see "Approval").
+     * Also returned to a write sent from another origin (see "Same origin
+     * only").
+     *
+     */
+    403: Error;
+    /**
+     * No such resource, or not visible to this user.
+     */
+    404: Error;
+    /**
+     * `conflict`: the request was already carried out, or withdrawn, or
+     * it is the caller's own account, or the account is the last active
+     * admin.
+     *
+     */
+    409: Error;
+};
+
+export type EraseErasureRequestError = EraseErasureRequestErrors[keyof EraseErasureRequestErrors];
+
+export type EraseErasureRequestResponses = {
+    /**
+     * The request, carried out.
+     */
+    200: ErasureRequest;
+};
+
+export type EraseErasureRequestResponse = EraseErasureRequestResponses[keyof EraseErasureRequestResponses];
+
+export type WithdrawErasureRequestData = {
+    body: WithdrawErasureRequestRequest;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/erasure-requests/{id}/withdraw';
+};
+
+export type WithdrawErasureRequestErrors = {
+    /**
+     * The id is not a UUID, or the reason is missing or not one of the choices.
+     */
+    400: Error;
+    /**
+     * No valid session. Also returned for a valid token whose account no
+     * longer exists, or whose sign-in has ended (signed out, ended by an
+     * admin, or ended by a deactivation since reversed): the account and
+     * the sign-in are looked up on every request, so such a cookie is
+     * treated as signed out.
+     *
+     */
+    401: Error;
+    /**
+     * `forbidden`: the caller is not an admin, including the member who
+     * logged it. Also every refusal of the shared `Forbidden` response.
+     *
+     */
+    403: Error;
+    /**
+     * No such resource, or not visible to this user.
+     */
+    404: Error;
+    /**
+     * `conflict`: the request was already carried out (by an admin or
+     * the retention job), or already withdrawn.
+     *
+     */
+    409: Error;
+    /**
+     * `content_too_large`: the request body is over 256 KiB (see "Request
+     * size"). Nothing was parsed or applied.
+     *
+     */
+    413: Error;
+    /**
+     * The request has a body that is not `application/json`.
+     */
+    415: Error;
+};
+
+export type WithdrawErasureRequestError = WithdrawErasureRequestErrors[keyof WithdrawErasureRequestErrors];
+
+export type WithdrawErasureRequestResponses = {
+    /**
+     * The request, withdrawn.
+     */
+    200: ErasureRequest;
+};
+
+export type WithdrawErasureRequestResponse = WithdrawErasureRequestResponses[keyof WithdrawErasureRequestResponses];
+
+export type RunRetentionData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/retention/run';
+};
+
+export type RunRetentionErrors = {
+    /**
+     * `unauthenticated`: no bearer, the wrong one, or no secret
+     * configured on the server. Nothing was read or erased.
+     *
+     */
+    401: Error;
+    /**
+     * `conflict`: another run is under way (a scheduler may deliver one
+     * call twice). Nothing was done; the run under way does the work.
+     *
+     */
+    409: Error;
+};
+
+export type RunRetentionError = RunRetentionErrors[keyof RunRetentionErrors];
+
+export type RunRetentionResponses = {
+    /**
+     * What the run did.
+     */
+    200: RetentionRun;
+};
+
+export type RunRetentionResponse = RunRetentionResponses[keyof RunRetentionResponses];
 
 export type ListVisitsData = {
     body?: never;
@@ -2833,8 +3593,9 @@ export type CreateVisitErrors = {
      * A visit with this id already exists, or the named `memberId` is
      * deactivated (`conflict`), or no session is active
      * (`session_not_active`), or the block is not attached to the active
-     * session, or a member is recording an unlisted unit in a follow-up
-     * session (`not_on_follow_up_list`).
+     * session (`conflict`), or the unit's erasure time is after
+     * `clientCreatedAt` (`household_erased`; see "Erasure and
+     * retention").
      *
      */
     409: Error;
@@ -2903,7 +3664,9 @@ export type UpdateVisitErrors = {
      */
     403: Error;
     /**
-     * No such resource, or not visible to this user.
+     * No such visit, including one erased with its unit, even while this
+     * amend was waiting for the erasure to finish.
+     *
      */
     404: Error;
     /**
@@ -3005,6 +3768,33 @@ export type ListFollowUpsData = {
     path?: never;
     query?: {
         householdId?: string;
+        /**
+         * Notes written from a visit recorded in this session. An unknown
+         * session matches nothing. With `fromSession=false`, `400`.
+         *
+         */
+        sessionId?: string;
+        /**
+         * `false` returns only notes written without a visit, which belong
+         * to no session; `true` only notes written from one. Both when
+         * omitted.
+         *
+         */
+        fromSession?: boolean;
+        /**
+         * Notes written at or after this instant. For a day picked on the
+         * device, pass the start of that day in the caller's time zone.
+         *
+         */
+        createdSince?: string;
+        /**
+         * Notes written strictly before this instant. For a range that ends
+         * on a day, pass the start of the next day in the caller's time
+         * zone, so the whole of that day is included. A range that ends
+         * before it starts matches nothing.
+         *
+         */
+        createdBefore?: string;
         /**
          * **Requires: admin** to query another member's notes.
          */
@@ -3135,6 +3925,9 @@ export type CreateFollowUpErrors = {
      * `follow_up_exists`: a member suggesting a household that is already
      * on the follow-up list or already has a suggestion waiting, or an
      * admin adding a household whose suggestion is waiting for review.
+     * `household_erased`: the household was erased and nothing has been
+     * recorded there since, so a screen read before the erasure cannot
+     * put a note back.
      *
      */
     409: Error;

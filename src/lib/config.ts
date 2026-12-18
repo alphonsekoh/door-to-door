@@ -70,7 +70,7 @@ const httpUrl = z.string().refine(
       return false;
     }
   },
-  { message: "must be an http or https URL" },
+  { error: "must be an http or https URL" },
 );
 
 /* Lower-case labels of letters, digits and inner hyphens, at least two of them. */
@@ -78,8 +78,13 @@ const DOMAIN_NAME =
   /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
 
 const domainName = z.string().regex(DOMAIN_NAME, {
-  message: "must be a lower-case domain name, such as gmail.com, with no @",
+  error: "must be a lower-case domain name, such as gmail.com, with no @",
 });
+
+const PRIVACY_REQUIRED =
+  "is required: the operator and the Data Protection Officer's email the privacy policy names";
+
+const trimmedText = (max: number) => z.string().trim().min(1).max(max);
 
 /*
  * Strict throughout: a typo'd key silently falling back to its default is how
@@ -123,7 +128,7 @@ export const appConfigSchema = z.strictObject({
                   ? "is required once auth.google is set: list the domains Google sign-in is for"
                   : "must be a list of domain names",
             })
-            .min(1, { message: "must list at least one domain" }),
+            .min(1, { error: "must list at least one domain" }),
         })
         .optional(),
     })
@@ -139,6 +144,20 @@ export const appConfigSchema = z.strictObject({
       trustedProxyHops: z.number().int().nonnegative().default(0),
     })
     .prefault({}),
+  /*
+   * Who the privacy policy says we are and where a request goes (#273). No
+   * default: a blank would ship a policy that names nobody.
+   */
+  privacy: z.strictObject(
+    {
+      /* The operator's name: a person's or a body's. */
+      organisation: trimmedText(200),
+      dpoEmail: z.email(),
+    },
+    {
+      error: (issue) => (issue.input === undefined ? PRIVACY_REQUIRED : "must be a mapping"),
+    },
+  ),
   sync: z
     .strictObject({
       clockSkewToleranceSeconds: positiveInteger.default(DEFAULT_CLOCK_SKEW_SECONDS),

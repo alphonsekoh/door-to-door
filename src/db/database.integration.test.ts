@@ -50,9 +50,11 @@ describe("migrations", () => {
       "accounts",
       "auth_sessions",
       "blocks",
+      "erasure_requests",
       "follow_ups",
       "households",
       "outing_sessions",
+      "retention_runs",
       "session_blocks",
       "session_households",
       "session_participants",
@@ -214,6 +216,83 @@ describe("visit identity", () => {
     await expect(
       pool.query(`DELETE FROM outing_sessions WHERE id = $1`, [ctx.session]),
     ).rejects.toThrow(/foreign key/i);
+  });
+});
+
+describe("erasure requests (#282)", () => {
+  const unit = async (number: string): Promise<string> =>
+    (
+      await pool.query<{ id: string }>(
+        `INSERT INTO households (block_id, unit_number) VALUES ($1, $2) RETURNING id`,
+        [BLOCK_A, number],
+      )
+    ).rows[0]?.id ?? "";
+  const ask = (household: string) =>
+    pool.query(
+      `INSERT INTO erasure_requests (household_id, requested_at, logged_by) VALUES ($1, now(), $2)`,
+      [household, ADMIN],
+    );
+  const withdrawn = "withdrawn_at, withdrawn_by, withdraw_reason";
+
+  it("refuses a request both carried out and withdrawn", async () => {
+    const household = await unit("#01-01");
+    await expect(
+      pool.query(
+        `INSERT INTO erasure_requests (household_id, requested_at, logged_by, erased_at, erased_by,
+                                       withdrawn_at, withdrawn_by, withdraw_reason)
+         VALUES ($1, now(), $2, now(), $2, now(), $2, 'mistake')`,
+        [household, ADMIN],
+      ),
+    ).rejects.toMatchObject({ code: "23514", constraint: "erasure_requests_one_outcome_check" });
+  });
+
+  it("refuses a withdrawal missing its time, its admin or its reason", async () => {
+    const household = await unit("#01-01");
+    for (const [columns, values] of [
+      ["withdrawn_at", "now()"],
+      ["withdrawn_by", `'${ADMIN}'`],
+      ["withdraw_reason", "'mistake'"],
+      ["withdrawn_at, withdrawn_by", `now(), '${ADMIN}'`],
+    ] as const) {
+      await expect(
+        pool.query(
+          `INSERT INTO erasure_requests (household_id, requested_at, logged_by, ${columns})
+           VALUES ($1, now(), $2, ${values})`,
+          [household, ADMIN],
+        ),
+        columns,
+      ).rejects.toMatchObject({ code: "23514", constraint: "erasure_requests_withdrawn_check" });
+    }
+  });
+
+  it("allows a new open request beside a withdrawn one, and refuses two open ones", async () => {
+    const household = await unit("#01-01");
+    await pool.query(
+      `INSERT INTO erasure_requests (household_id, requested_at, logged_by, ${withdrawn})
+       VALUES ($1, now(), $2, now(), $2, 'changed_mind')`,
+      [household, ADMIN],
+    );
+    await ask(household);
+    await expect(ask(household)).rejects.toMatchObject({
+      code: "23505",
+      constraint: "erasure_requests_one_open_household_idx",
+    });
+
+    await pool.query(
+      `INSERT INTO erasure_requests (user_id, requested_at, logged_by, ${withdrawn})
+       VALUES ($1, now(), $1, now(), $1, 'mistake')`,
+      [ADMIN],
+    );
+    await pool.query(
+      `INSERT INTO erasure_requests (user_id, requested_at, logged_by) VALUES ($1, now(), $1)`,
+      [ADMIN],
+    );
+    await expect(
+      pool.query(
+        `INSERT INTO erasure_requests (user_id, requested_at, logged_by) VALUES ($1, now(), $1)`,
+        [ADMIN],
+      ),
+    ).rejects.toMatchObject({ code: "23505", constraint: "erasure_requests_one_open_user_idx" });
   });
 });
 

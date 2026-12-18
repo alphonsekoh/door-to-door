@@ -30,6 +30,8 @@ The household/visit split is the heart of the app and the thing most likely to b
 - A **household** is uniquely `(block, unit_number)`. Identity fields — name, contact,
   religion — live here as _latest known_, and are only ever updated with non-null values.
   A later visit that learns nothing must not erase what an earlier visit recorded.
+  A `no_response` or `declined` visit (outcome only) keeps no notes and updates no identity
+  (D-289-2).
 - A **visit** is one knock, belonging to a household, a session and a member.
   `interest_level` and `description` live here and are **never overwritten by a later
   visit**, so the interest trajectory over time stays visible. Amending corrects the same
@@ -38,16 +40,20 @@ The household/visit split is the heart of the app and the thing most likely to b
   Only an admin puts one on the **follow-up list** (`listed`); a member's is a `suggested`
   return visit for an admin to add or dismiss. Removing a follow-up is always a soft
   delete with a required reason (who, when, why), and removed ones leave every list,
-  count and check (D-117-4, D-117-33).
+  count and check (D-117-4, D-117-33). Erasure on request or at expiry is the exception:
+  it deletes a household's identity, visits and notes for good (D-273-11, D-279-1).
 - **One session is active app-wide at a time**, enforced by a partial unique index.
   Admins attach blocks to a live door-to-door session; members self-select a block.
   Blocks are shared, never locked.
 - A session's **kind** is fixed at creation: door-to-door (`regular`) or `follow_up`. A
   follow-up session has households an admin picked from the follow-up list
   (`session_households`, never fewer than one), and its blocks follow them; nobody
-  attaches its blocks by hand. In it a member records only at households on its list,
-  and changes a listed follow-up only while it is on that list; admins are exempt. One
-  rule decides the list (`src/server/follow-ups/list-rule.ts`, D-117-40).
+  attaches its blocks by hand. Anyone records at any unit in its blocks, as in a
+  door-to-door session; a visit at a household on its list also marks that household's
+  follow-ups done, and one elsewhere is a one-off that marks nothing (D-272-2, D-272-3). A member
+  changes a listed follow-up only while it is on that list; admins are exempt. One rule
+  decides a session's list, and its sibling the follow-up list (`src/server/follow-ups/list-rule.ts`,
+  D-117-40, D-272-4, D-283-13).
 - `visits.id` is a **client-generated UUIDv7** — this is what makes the offline queue
   idempotent. Do not replace it with a database default.
 - The word users see is **session** (D-111-7), as in the API (`/sessions`). Only the
@@ -74,10 +80,12 @@ are enforced per-glob: **100%** for `src/server/**`, `src/lib/**`, `src/app/api/
 `src/db/**`, `src/auth/**`, root-level `src/*.ts`; **90%** for `src/components/**` and `src/app/**`.
 
 **[CI]** A Playwright suite (`e2e/`) runs against the production build in a real browser
-at phone viewports, on Chromium (Pixel 5) and WebKit (iPhone 13): signing in (Google
+at phone viewports, on Chromium (Pixel 5) and WebKit (iPhone 13), and three wider
+projects (a Galaxy Fold unfolded, a desktop, an iPad sideways) that run only the tests
+titled `@wide` (D-283-11): signing in (Google
 through a local stand-in, never the real one), ending sign-ins, recording a visit online
-and offline, a session's lifecycle, a follow-up session, teams, the account screen, the
-PWA, the largest text, and the admin lists' address (an old `?q=` link, Needs a return
+and offline, a session's lifecycle, a follow-up session, teams, the account screen, a screen's
+error state, the PWA, the largest text, and the admin lists' address (an old `?q=` link, Needs a return
 visit's filters). CI runs it on every pull request into `stage` or `main`, and on one into
 `dev` or a feature branch only with the `e2e` label; once enabled, `.githooks/pre-push` runs
 it in CI's Linux container before each push that changes code, unless that tree has passed
@@ -146,7 +154,8 @@ be the only thing preventing an admin action.
 **[convention]** Colours, control edges, press states and the glass come from the tokens
 and utilities in `src/app/globals.css`, never a one-off colour, blur or size (D-111-5,
 D-111-10). Every sheet and confirmation is built on `Sheet` (`src/components/ui/sheet.tsx`),
-which keeps the modal rules of D-90 and the motion of D-111-13 to D-111-18.
+which keeps the modal rules of D-90 and the motion of D-111-13 to D-111-18. A sheet's
+`presentation` is `"sheet"` or `"panel"` (a full-height right panel from 1024px, D-283-7).
 
 **[CI]** Motion stays out of the first load: the root layout, sign-in and not-found must
 not import it statically (`src/app/first-load.test.ts`).
@@ -179,20 +188,23 @@ later promotion would conflict. Nothing flows back from `stage` or `main` into `
 
 ## Workflow
 
-**[convention]** Each issue moves through five subagents in `.claude/agents/`. The owner
+**[convention]** Each issue moves through seven subagents in `.claude/agents/`. The owner
 (a human) makes product decisions and merges; no agent merges.
 
-| Agent      | Does                                                              | Skip when                     |
-| ---------- | ----------------------------------------------------------------- | ----------------------------- |
-| `planner`  | Issue → slice plan; edits `openapi.yaml` only                     | No API, schema or sync change |
-| `builder`  | Generate, server, UI, tests, gates; opens the stacked PR          | Never                         |
-| `verifier` | E2E, phone-width device pass, proves new tests fail when broken   | Docs, config or server-only   |
-| `reviewer` | Read-only review of invariants, authorization and conventions     | Never                         |
-| `docs`     | Records decisions in `docs/tasks/`, flags conflicts, updates docs | Never                         |
+| Agent        | Does                                                              | Skip when                     |
+| ------------ | ----------------------------------------------------------------- | ----------------------------- |
+| `planner`    | Issue → slice plan; edits `openapi.yaml` only                     | No API, schema or sync change |
+| `builder`    | Generate, server, UI, tests, gates; opens the stacked PR          | Never                         |
+| `prover`     | Breaks the code each key new test guards; proves the test fails   | The PR adds no tests          |
+| `e2e-runner` | Runs the E2E suite, reruns failures once, reports; no judgement   | Docs, config or server-only   |
+| `verifier`   | Phone-width device pass, offline and PWA checks, triages red E2E  | Docs, config or server-only   |
+| `reviewer`   | Read-only review of invariants, authorization and conventions     | Never                         |
+| `docs`       | Records decisions in `docs/tasks/`, flags conflicts, updates docs | Never                         |
 
-Bugs found by the verifier or reviewer go back to the builder on the same branch. The
-planner's open questions, and any decision conflict the docs agent flags, go to the owner
-before work continues.
+The prover mutates source, so it runs alone, after the builder. The e2e-runner then runs
+the suite, and the verifier and reviewer follow. Bugs found by the prover, verifier or
+reviewer go back to the builder on the same branch. The planner's open questions, and any
+decision conflict the docs agent flags, go to the owner before work continues.
 
 **[convention]** Decisions live in [`docs/tasks/`](docs/tasks/README.md), one file per
 issue with stable `D-<issue>-<n>` IDs. Check them before deciding anything; supersede

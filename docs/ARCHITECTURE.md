@@ -44,6 +44,7 @@ flowchart LR
 | `src/server/auth/`    | Auth.js config, sign-ins and sign-out, headers, guards, limits  | 100%     | `requireUser`, `requireRole`, `resolveMemberScope`.                                   |
 | `src/auth/`           | Auth.js entrypoint (`@/auth`); Google sign-in (`google.ts`)     | 100%     | Server-only (D-14-18); `@/auth` only in `session.ts` and the auth route (D-83-12).    |
 | `src/server/<domain>` | Services, queries, serialisers per domain                       | 100%     | sessions, blocks, visits (incl. sync), follow-ups, history, users, teams, integrity.  |
+| `src/server/privacy/` | Erasure, requests, retention job, cron bearer, withdrawal       | 100%     | One transaction per erased subject; the job runs from `GET /api/retention/run`.       |
 | `src/db/`             | Drizzle schema, client, test env, seed data and its guard       | 100%     | Constraints carry the invariants the API cannot race.                                 |
 | `src/db/stage-seed*`  | The stage stack's year of records and its guards                | 100%     | Never the demo seed; refuses all but the stack's own empty database (D-244-16).       |
 | `src/server/stage/`   | The stage check: HTTP client, percentiles, toxiproxy            | 100%     | Tooling for `npm run stage:perf`; nothing in the app imports it (D-244-27).           |
@@ -55,7 +56,7 @@ flowchart LR
 | `drizzle/`            | Generated migrations and their checksums                        | excluded | From `npm run db:generate` only, which appends `checksums.sha256` (D-131-9).          |
 | `scripts/`            | migrate, seed, create-admin, check-blank-text, icons, stage-*   | excluded | Glue over `src/db` and `src/server`; `check-standalone.ts` runs as npm's `postbuild`. |
 | `src/app/sw.ts`       | Service worker source (Serwist)                                 | —        | Served at `/serwist/sw.js` by `src/app/serwist/[path]/route.ts`.                      |
-| `e2e/`                | Playwright specs                                                | —        | Pixel 5 and iPhone 13 profiles, standalone production build.                          |
+| `e2e/`                | Playwright specs                                                | —        | Pixel 5 and iPhone 13 profiles, plus three `@wide` ones, standalone production build. |
 | `test/`               | Vitest setup, global setup and shared test helpers              | —        | Migrates the test database and makes the run's config folder (D-109-1).               |
 
 ## Domain model
@@ -97,10 +98,21 @@ users ─< sign_ins (one per device signed in; cascade on delete)
   D-117-38). Its list is computed, never stored: picks with a listed, live note
   outstanding, or resolved since both it started and the household was picked
   (`onRevisitList`, `src/server/follow-ups/list-rule.ts`, D-117-55). In it a member
-  records only at households on the list; admins are exempt (D-117-40, D-117-15). A new
+  anyone records at any unit in its blocks (D-272-2); the list (D-117-40) decides only
+  the marking and a member's note changes. A new
   visit at a household on the list marks its owed listed notes done in the same
   transaction, and `done_visit_id` keeps which visit did (D-117-65, D-117-67). Removing a
   note never changes picks (D-117-41).
+- **Erasure and retention** (#279, `src/server/privacy/`): erasing a household keeps the
+  row as the unit with `erased_at` and hard-deletes its identity, visits and follow-up
+  notes; an account is anonymised in place (D-279-1, D-279-11). `erasure_requests` records
+  who asked and who acted, with no personal data. Sync and `POST /visits` refuse a record
+  saved before `erased_at` (`household_erased`, D-279-6). A daily Vercel Cron (`vercel.json`,
+  `0 18 * * *` UTC) calls `GET /api/retention/run` with the bearer `CRON_SECRET` (the
+  `cronSecret` scheme, read per request, D-279-15); `retention_runs` holds a lease row, one
+  unfinished at a time, closed after 1 hour (D-279-14). It erases due households and
+  accounts (200 each per run) and deletes expired sign-ins. Phones purge at app start
+  (D-279-17).
 - **Blocks** are shared across members and sessions, never locked.
 - **Sign-in** (`sign_ins`): one row per device or browser signed in, named by the session
   token's `signInId` claim. Deleting it ends that sign-in (D-125-2). At most 50 per
@@ -173,14 +185,14 @@ authoritative, and a change to any of them needs the owner.
 - **Decision (owner).** Only an admin puts a household on the list; a member's note is a
   suggestion an admin adds or dismisses. A follow-up session goes back to households an
   admin picks from that list, at least one, and its blocks follow them. Members change
-  listed notes only during a follow-up session that picked them, and record only at its
-  picks. Every removal is soft and needs a reason (D-117-3, D-117-4, D-117-12, D-117-15,
-  D-117-33, D-117-36 to D-117-38).
+  listed notes only during a follow-up session that picked them; anyone records at any
+  unit in its blocks, and only a visit on the list marks notes (D-272-2). Every removal is soft and needs a reason (D-117-3, D-117-4, D-117-12, D-117-33, D-117-36 to D-117-38).
 - **Why.** A follow-up session needs a list someone chose, a member must never open an
   empty block, and a removal must be explainable to the note's author.
-- **Consequences.** One rule decides the list, the recording refusal and a member's
-  right to change a note, so they cannot disagree (D-117-40). An offline record for a
-  unit off the list is held until an admin lists and picks it (D-117-16). Picks and
+- **Consequences.** One rule decides the list, the marking and a member's
+  right to change a note, so they cannot disagree (D-117-40, D-272-4). An off-list visit
+  is a one-off that marks nothing (D-272-3); a record held before #272 lands on its next
+  probe (D-272-6). Picks and
   visit writes meet on the session row in one lock order (D-117-45). A visit at a door on
   the list closes its notes on the server, so a queued one does too when it lands
   (D-117-73). Removed notes stay in the database for good.
@@ -204,8 +216,11 @@ authoritative, and a change to any of them needs the owner.
    `callbackUrl` less any `q` (D-163-8), and returns `401` for API requests. Node runtime (Next 16), so it can read the config file; it uses `buildBaseAuthConfig` (`src/server/auth/base-config.ts`, no adapter).
    It is an affordance, not a guard. Under `next dev` only, it first answers `403` to a
    `Host` that is not `localhost`, `127.0.0.1` or `[::1]`, a network guard against DNS
-   rebinding that a production build drops (D-124-8). The PWA files (`/serwist/*`,
-   manifest, `/offline`) return before `auth()` runs (D-32-19). On every path it matches
+   rebinding that a production build drops (D-124-8). `/privacy` is public but not a PWA
+   path: `auth()` still runs and the answer is `no-store`; the page renders per request
+   because the operator comes from `privacy` in the config (D-273-9). The PWA files (`/serwist/*`,
+   manifest, `/offline`) and `/api/retention/run` (`CRON_PATH`, `src/server/auth/routes.ts`)
+   return before `auth()` runs (D-32-19, D-279-15); the cron route checks its own bearer. On every path it matches
    (all but static files), Next buffers at most 2 MiB of the body and hands the handler
    that much: a longer body is cut short, not refused
    (`experimental.proxyClientMaxBodySize`, set from `PROXY_BODY_LIMIT_BYTES`, D-120-7).
@@ -244,9 +259,7 @@ authoritative, and a change to any of them needs the owner.
    transaction `POST /visits` first locks its author's user row (`FOR SHARE`) and
    refuses a deactivated author (`409 conflict`, D-132-4, D-132-5); sync's author is
    the caller, checked in step 3. Then both lock the session row (`FOR KEY SHARE`) and
-   judge the session, the block and, in a follow-up session, the list rule for a
-   member's new visit
-   (`assertMayRecordHere`, refused `409 not_on_follow_up_list`). Sync does this once per
+   judge the session and the block (D-272-5). Sync does this once per
    run of new records and judges every record of the run before writing any
    (`refuseUnderLock`, D-251-3; see Offline). A new visit on the list then marks the
    household's owed notes done, last (`markDoneByVisit`, D-117-69), and the answer is a
@@ -281,11 +294,11 @@ per 5 s burst. The sync catch uses the same helpers.
 ## Response headers
 
 - `next.config.ts` `headers()` applies one build-time list
-  (`src/server/http/security-headers.ts`) to `/(.*)`. It holds a Report-Only CSP, HSTS
-  `max-age=63072000` without `includeSubDomains`, `nosniff`,
+  (`src/server/http/security-headers.ts`) to `/(.*)`. It holds an enforced CSP, HSTS
+  `max-age=63072000; includeSubDomains`, `nosniff`,
   `Referrer-Policy: same-origin`, `Permissions-Policy` and `X-Frame-Options: DENY`.
-  `X-Powered-By` is off (D-122-1 to D-122-6). Enforcing the CSP means changing the
-  `CSP_HEADER` constant, which waits for the first deployment (D-122-14, #146). Client
+  `X-Powered-By` is off (D-122-1 to D-122-6). The CSP is enforced, in `next dev` too; reverting it is the
+  `CSP_HEADER` constant (D-146-1, D-146-2). Client
   zod runs jitless (`src/instrumentation-client.ts`), so its eval probe does not trip
   the policy (D-122-7).
 - API answers are `Cache-Control: no-store`, set in three places: `jsonResponse` in
@@ -297,7 +310,7 @@ per 5 s burst. The sync catch uses the same helpers.
 - The proxy marks `no-store` on every response that carries `Set-Cookie`, once Auth.js
   has added its cookies. It always marks `/sign-in` (D-150-1, D-150-2), which renders per
   request (D-14-10, superseding D-150-4). `/offline` is a prerender, sent with
-  `s-maxage=31536000`, and sets no cookie (#146).
+  `s-maxage=31536000`, and sets no cookie (D-146-5).
 
 ## Configuration
 
@@ -389,6 +402,10 @@ look for the same names. Only the plain-http runs, E2E and Compose, turn it off
   the app, and a relay hands its value on in a transition, so a screen whose own script
   is late keeps its server HTML. Until that screen is live, the shell reads `loading`
   (D-113-7).
+- A screen that throws is drawn by `src/app/error.tsx` (`ErrorState`) inside `AppShell`, so the
+  nav, sync bar and update banner stay; a throw in the shell itself falls to
+  `src/app/global-error.tsx`, which has its own document, no nav and no Update (D-297-1,
+  D-297-2). `useWaitingUpdate` serves the banner and the error state (D-297-4).
 - `useRole()` is UI affordance only. Its role comes from the latest `GET /users/me`
   (`loadCurrentUser()`) when that matches the token's user, else from the token. It
   subscribes to that role, not the account store, so an answer that changes nothing
@@ -415,7 +432,7 @@ look for the same names. Only the plain-http runs, E2E and Compose, turn it off
   approved below. The Admin tab's badge and the landing page's card read
   `src/lib/session/approval-count.ts`, once per document load (D-249-14, D-249-15).
 - Overlay layers: sync status bar `z-20` (sticky while something is unsent), banners
-  `z-30`, bottom nav `z-40`, sheets `z-50`, confirm and Not saved dialogs `z-60`, account
+  `z-30`, bottom nav (a left rail from 1024px) `z-40`, sheets `z-50`, confirm and Not saved dialogs `z-60`, account
   screen `z-70`.
   Guarded by `src/components/overlay-layers.test.ts`, which walks every component folder
   and reads the sheet and dialog layers from `src/components/ui/sheet.tsx`.
@@ -449,7 +466,9 @@ look for the same names. Only the plain-http runs, E2E and Compose, turn it off
     the type scale are multiples of it.
   - `chrome-size` holds the nav, the docked Save bar, the sync row and a sheet's
     `SheetActions` at the 16px base (`--chrome-rem`) at every text size; `--nav-height`
-    is 64px. `reader-size` gives content inside them the reader's size back, such as a
+    is 64px below 1024px and 0 from there, where the nav is a left rail (D-283-5, D-283-6);
+    `--nav-inset` is the home indicator's room the bottom nav covers, 0 where none is
+    drawn, and `dock-pb` pads a docked bar to fill it. `reader-size` gives content inside them the reader's size back, such as a
     sheet's note on why Send is grey. `bleed-x` lines them up with the page's margin
     (`--page-gutter`). `scroll-clear-chrome` scrolls clear of the page's chrome, and
     `scroll-clear-sheet-actions` clears a sheet's bar by the height `SheetActions`
@@ -465,8 +484,10 @@ look for the same names. Only the plain-http runs, E2E and Compose, turn it off
   - `scroll-edge`.
   - The short-screen switch: `--short-by`, read through `clamp()` by `control-compact`,
     `target-compact` and `space-under-tabs`, so it holds on the first paint.
-  - `hold-text` keeps an element as tall as the words in its `data-hold`, drawn by a
-    hidden `::after`, so the words changing to them moves nothing below.
+  - `hold-text` keeps an element as wide and as tall as the words in its `data-hold`, drawn by a
+    hidden `::after`, so the words changing to them moves nothing. A button whose words
+    change while busy uses `BusyLabel` (`ui/busy-label.tsx`), and `busy-labels.test.ts`
+    enforces it (D-341-1).
   - The Saved line is a container (`saved-line`). Under 18.75 reader-rems its offer has
     a row of its own (`offer-row`), held by `offer-pending` until the server has the
     visit, and its words are held by `hold-text-narrow`.
@@ -492,7 +513,10 @@ look for the same names. Only the plain-http runs, E2E and Compose, turn it off
   `src/lib/session/screen-trail.ts`, fed by `ScreenTrailKeeper` in `AppShell` (D-111-28).
   Every date goes through `src/lib/history/dates.ts` (D-111-29).
 - The bottom nav does not render on public routes (its prefetches poisoned the
-  router cache before sign-in) nor on the offline shell.
+  router cache before sign-in) nor on the offline shell. From 1024px it is an 80px left rail and the page and fixed
+  banners clear it by `--rail-offset`, set with `:has()` only while it is drawn (D-283-5).
+  Sheets are a bottom sheet, a capped centred sheet from 640px and a centred dialog or
+  right panel from 1024px (D-283-7).
 - Active-session screen: "Join this session" (shown until the caller is in the server's
   participants list) and a "Your team" card (`outing-team.tsx`, `team-sheet.tsx`, texts in
   `src/lib/teams/team-ui.ts`). Online-only: controls disable offline and nothing is queued or
@@ -508,13 +532,15 @@ look for the same names. Only the plain-http runs, E2E and Compose, turn it off
   visits-and-resolved-notes timeline. Controls come only from `followUpRights`, which
   mirrors the server (D-117-25). `/follow-ups` has On the list, Waiting for review
   (`?view=review`) and Mine (`?view=mine`). Admins review at `/admin/follow-ups`
-  (`?tab=`), and `/admin/sessions` carries the review count and overdue cards.
+  (`?tab=`, `sessionId`, `from`, `to`; `src/lib/follow-ups/admin-filters.ts`, D-363-7), and `/admin/sessions` carries the review count and overdue cards.
   Removals go through one reason sheet (`src/lib/follow-ups/removal.ts`); listing a door
   offers "Also add to {session}" (`target-session.ts`, `add-to-list.ts`, D-117-46).
   Online-only, re-read from the server after each change; only a queued visit's own
   marking happens later, on the server (D-117-73).
 - Follow-up session: created with households picked from the follow-up list
-  (`household-picker.tsx`, `src/lib/follow-ups/pick.ts`); its admin page lists the picks
+  (`household-picker.tsx`, `src/lib/follow-ups/pick.ts`; from 1024px a two-pane planner over
+  `GET /households/listed`, sorted and filtered on the device by `src/lib/follow-ups/plan.ts`,
+  with a history panel, D-283-13 to D-283-18); its admin page lists the picks
   (`GET /sessions/{id}/households`, `session-households.tsx`) with read-only blocks. The
   member's session screen is "Households to revisit" (`GET /sessions/{id}/revisits`,
   re-read on its 30s poll); the block screen shows listed units as chips and reads the
@@ -531,7 +557,7 @@ look for the same names. Only the plain-http runs, E2E and Compose, turn it off
   approved people only, the API's default (D-249-7).
 - Whole follow-up lists (the removal notice, the household picker, Add households, On the
   list) load every page through `loadAllFollowUps()` (`src/lib/follow-ups/pages.ts`),
-  keeping each note once by id (D-117-52).
+  keeping each note once by id (D-117-52). `readFollowUps()` reads the first N notes from offset 0, so a reload keeps the rows drawn (D-363-13).
 - The block screen loads every page of `GET /households` through `loadAllHouseholds()`
   (`src/lib/households/pages.ts`), keeping each household once by id. A failed page ends
   the read with the pages before it: those are shown, but only a whole read is written
@@ -540,7 +566,8 @@ look for the same names. Only the plain-http runs, E2E and Compose, turn it off
   screens read the first page; `HouseholdHistoryPanel` reads older ones on "Show earlier
   visits" and holds them across re-reads of the first, each visit once by id
   (`src/lib/households/history-pages.ts`, D-160-6, D-160-7, D-160-16). On the recording
-  form the panel is last, and for a unit among the block's units read, a held line
+  form the panel is last, except at a unit on the running follow-up session's list, where
+  it is the unit's thread above Interest level, newest first (D-275-3, D-275-4); for a unit among the block's units read, a held line
   under the unit field says its key facts and leads down to it
   (`src/lib/households/history-summary.ts`, D-196-4, D-196-18, D-196-29). The offline
   page draws no line, though its form still reads the history for the panel
@@ -586,7 +613,13 @@ look for the same names. Only the plain-http runs, E2E and Compose, turn it off
   `/offline`, which is not `no-store`, `RestoreGuard` (in `AppShell`, outside
   `AccountGate`, so on every document) hides and reloads it (`reloadWhenRestored` in
   `src/lib/session/navigate.ts`, D-129-1).
-- The admin history, records and Needs a return visit screens keep their filters in the
+- From 1024px Needs a return visit and Records are sortable tables (`list-table`, a 50rem
+  box; `SortHeader`), All records adds the filter pane and a history panel, and a door opens
+  that panel (D-283-20 to D-283-23). Needs a return visit sorts on the server (`sort` on
+  `GET /households/attention`); Records sorts its rows on the device (`sortRecords`), so a sort-only change reads
+  nothing (#352).
+- The admin history, records and Needs a return visit screens keep their filters, and the
+  sort of the last two, in the
   URL, except the search term, which the screen holds in state and never writes to the
   URL (D-29-4, D-129-7, D-246-3). It runs over the rows loaded, through one matcher,
   `matchesHouseholdSearch` (`src/lib/households/search.ts`, D-246-1, D-246-2).
@@ -656,7 +689,7 @@ save ─► IndexedDB ─► controller (trigger) ─► Web Lock ─► GET /ap
 - `src/lib/sync/`: `enqueue` builds the item, `engine` sends a run, `classify` decides
   each outcome, `backoff` times retries, `controller` owns triggers, the lock and the
   timer. `idb-queue` and `memory-queue` implement `SyncQueue`; `record` validates every
-  read, salvaging a record whose knock and owner are intact (D-34-8). `signed-in`
+  read, salvaging a record whose knock and owner are intact (D-34-8) and reading its `serverVisit` tolerantly (D-297-8). `signed-in`
   checks the cookie's member before each batch, and confirms a sign-out. `forget-sent`
   drops the signing-out member's sent records (`deleteSentBy`, D-129-6). After a run
   storage fails, the controller waits 5 s doubling to 5 min before its timer fires again
@@ -667,7 +700,7 @@ save ─► IndexedDB ─► controller (trigger) ─► Web Lock ─► GET /ap
   `SyncStatusBar` (pinned only while something is unsent) and `SyncQueueSheet` (a chunk
   of its own, fetched when the page is idle) show it and retry it. The unit list overlays
   unsent records (`unit-overlay.ts`).
-- Outcomes are D-33-16 (per item) and D-33-17 (whole batch); the cap and isolation are
+- Outcomes are D-33-16 (per item) and D-33-17 (whole batch; a result is read one by one, D-297-7); the cap and isolation are
   D-33-26, D-33-6 and D-33-27 (a whole-request failure is never charged to a record). A
   `413` is handled as a `400` (D-126-11).
 - A batch is at most 25 records (`BATCH_SIZE`). The contract accepts 100, and 25 leaves
@@ -683,16 +716,21 @@ offline: SW fallback /offline ─► OfflineShell ─► loadLocalCopy, usableCo
            ─► BlockViews (in-page, not amendable, no history line) ─► queue as usual
 ```
 
-- The copy (`src/lib/offline/`, `v: 2`) holds the member, the session, each opened
-  block's `HouseholdSummary[]` and a follow-up session's list, validated with the
-  generated Zod on read (D-77-3, D-117-17). The shell reads the list again once the
+- The copy (`src/lib/offline/`, `v: 4`) holds the member, the session and its blocks (`outingBlocks`, D-278-3), each opened
+  block's `HouseholdSummary[]`, a follow-up session's list and the threads of its
+  households (`useThreadCache`, 12 h each, D-275-10 to D-275-12), validated with the
+  generated Zod on read (D-77-3, D-117-17), which accepts an unknown interest level or
+  religion (`fitsContract`, D-297-5). The shell reads the list again once the
   server answers. A follow-up session's list alone makes the copy usable: the shell's
-  home is then the list, and a block never opened is built from it with only its listed
-  households (`shellList`, `shellBlocks`). After "Continue as" the shell opens the block
-  and unit the failed address named (`shell-target.ts`, D-117-48). The copy is cleared
+  home is then the list, then "Blocks in this session". A follow-up session offers every
+  block it has (D-278-1): opened ones whole, a listed one never opened from the list,
+  any other empty (`shellList`, `shellBlocks`); a door-to-door session offers the blocks
+  opened. After "Continue as" the shell opens the block
+  and unit the failed address named (`shell-target.ts`, D-117-48, D-278-2). The copy is cleared
   on sign-in, sign-out and by `LocalCopyKeeper` on a member mismatch; that clear never
   touches the queue (D-77-2, D-77-6). `loadLocalCopy` deletes a copy past its 12 h
-  (D-129-8).
+  (D-129-8). A screen writes the copy from an effect keyed on its data and the writer,
+  never from inside a read (D-313-1).
 - While the shell is shown, `shellState` (not the path or session) decides the queue
   owner, the sync bar and the hidden nav (D-77-10, D-77-12). The chrome reads the route
   through `useRoutePathname`, which is `/offline` there on server and client alike,
@@ -715,8 +753,8 @@ round trips: 17 for any number of new records by a member on a team, and 7 for r
 3. **Write runs.** Consecutive new records form a run, written in one transaction
    (D-251-3):
    - It locks the session row `FOR KEY SHARE`. Under that lock it judges, for every
-     record, that the session is still active, the block is in it and, for a member in
-     a follow-up session, the unit is on its list (`refuseUnderLock`, D-117-45). A
+     record, that the session is still active and the block is in it (`refuseUnderLock`,
+     D-117-45, D-272-5). A
      refused record is refused alone.
    - Then a fixed set of statements writes the households, the team, the visits, the
      teammate snapshot, the auto-join and the marking. Households are upserted with
@@ -751,12 +789,12 @@ another member's visit (D-21-5) has a team exception (D-74-22), not a way around
 
 ## Testing
 
-| Layer       | Tool                             | Runs against                                                           |
-| ----------- | -------------------------------- | ---------------------------------------------------------------------- |
-| unit        | Vitest (`*.test.ts`)             | node                                                                   |
-| integration | Vitest (`*.integration.test.ts`) | real PostgreSQL (`db-test`, 5433)                                      |
-| components  | Vitest (`*.test.tsx`)            | jsdom + Testing Library                                                |
-| e2e         | Playwright (`e2e/`)              | standalone production build, Pixel 5 (Chromium) and iPhone 13 (WebKit) |
+| Layer       | Tool                             | Runs against                                                                                            |
+| ----------- | -------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| unit        | Vitest (`*.test.ts`)             | node                                                                                                    |
+| integration | Vitest (`*.integration.test.ts`) | real PostgreSQL (`db-test`, 5433)                                                                       |
+| components  | Vitest (`*.test.tsx`)            | jsdom + Testing Library                                                                                 |
+| e2e         | Playwright (`e2e/`)              | standalone production build, Pixel 5 (Chromium), iPhone 13 (WebKit) and three @wide profiles (D-283-11) |
 
 The E2E browser runs at UTC+14 and its server at UTC−12, and every page a fixture hands
 out fails its test on a hydration mismatch, attributes included (D-117-64), or on any
@@ -784,7 +822,7 @@ CSP violation (D-122-8).
   `migrate`. `npm run stage:seed` loads a year of records, and `stage:perf` reports
   latency and sizes per route, optionally with a database delay (D-244-5 to D-244-25).
   It does not model Vercel's cold starts or edge, or Neon (README, Stage environment).
-- **Database pool:** one `pg` pool per process, cached on a `Symbol.for` global so
+- **Database pool:** services take `DbOrTx` (a connection or a transaction); `Database` is the connection and stays on code that owns its transaction (D-285-1). One `pg` pool per process, cached on a `Symbol.for` global so
   Next's separate module graphs share it; changing `database.url` needs a restart. Every
   pool (app, scripts, test helper, E2E setup) gets `attachPoolErrorHandler`
   (`src/db/pool-errors.ts`). A dropped connection is logged once per burst and replaced

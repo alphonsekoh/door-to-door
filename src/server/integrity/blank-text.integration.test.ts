@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import type { Database } from "@/db/client";
+import type { DbOrTx } from "@/db/client";
 import * as schema from "@/db/schema";
 import { createTestPool, truncateAll } from "@/db/testing";
 import { firstOrThrow } from "@/server/db-utils";
@@ -15,7 +15,7 @@ import {
 } from "@/server/integrity/blank-text";
 
 const pool = createTestPool();
-const db = drizzle(pool, { schema }) as unknown as Database;
+const db = drizzle(pool, { schema });
 
 const NOT_BLANK = [
   ["households", "households_unit_number_not_blank"],
@@ -55,7 +55,7 @@ const APRIL = new Date("2026-04-02T09:30:00.000Z");
 class RolledBack extends Error {}
 
 /* Runs `look` in a transaction that is always rolled back; its failures still fail the test. */
-async function rolledBack(look: (tx: Database) => Promise<void>): Promise<void> {
+async function rolledBack(look: (tx: DbOrTx) => Promise<void>): Promise<void> {
   try {
     await db.transaction(async (tx) => {
       await look(tx);
@@ -71,7 +71,7 @@ async function rolledBack(look: (tx: Database) => Promise<void>): Promise<void> 
  * dropped inside the test's own transaction, which is rolled back, so no
  * other test ever sees them gone (integration files run one at a time).
  */
-async function seedBlankRows(tx: Database): Promise<void> {
+async function seedBlankRows(tx: DbOrTx): Promise<void> {
   for (const [table, constraint] of NOT_BLANK) {
     await tx.execute(sql.raw(`ALTER TABLE ${table} DROP CONSTRAINT ${constraint}`));
   }
@@ -104,7 +104,7 @@ async function seedBlankRows(tx: Database): Promise<void> {
 }
 
 /* Every row of every table the check reads, to show it changed none. */
-async function everything(tx: Database): Promise<string> {
+async function everything(tx: DbOrTx): Promise<string> {
   const tables = ["users", "blocks", "outing_sessions", "households", "visits", "follow_ups"];
   const rows: unknown[] = [];
   for (const table of tables) {
@@ -117,7 +117,7 @@ async function everything(tx: Database): Promise<string> {
  * Each statement of the shipped migration, in a savepoint of its own so one
  * failing does not hide the next: the SQLSTATE each failed with, or "ok".
  */
-async function migrate(tx: Database): Promise<string[]> {
+async function migrate(tx: DbOrTx): Promise<string[]> {
   const outcomes: string[] = [];
   for (const statement of MIGRATION) {
     try {
@@ -209,8 +209,9 @@ describe("findBlankText on a database from before the constraints", () => {
         ],
       });
 
-      // Nested, so its transaction is a savepoint inside this one.
-      const report = await runBlankTextCheck(tx);
+      // runBlankTextCheck owns its transaction, so a test's own can't be passed to it;
+      // the real-connection test below covers that wrapper.
+      const report = formatBlankReport(await findBlankText(tx));
       expect(report.exitCode).toBe(1);
       const printed = report.lines.join("\n");
       for (const id of [EMPTY_UNIT, SPACE_UNIT, EMPTY_NOTE, REMOVED_NOTE, NAMELESS, STREETLESS]) {
@@ -280,7 +281,7 @@ describe("runBlankTextCheck", () => {
           sent.push(query.trim().toLowerCase());
         },
       },
-    }) as unknown as Database;
+    });
 
     expect(await runBlankTextCheck(watched)).toEqual({ lines: [CLEAN_MESSAGE], exitCode: 0 });
     expect(sent[0]).toBe("begin read only");

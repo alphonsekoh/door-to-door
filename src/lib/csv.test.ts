@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import type { HistoryEntry } from "@/generated/types.gen";
 import { escapeCell, historyToCsv, toCsv } from "@/lib/csv";
 
@@ -37,6 +37,7 @@ function entry(overrides: {
       unitNumber,
       name,
       contact: null,
+      contactWithdrawnAt: null,
       religion: "buddhist",
       createdAt: AT,
       updatedAt: AT,
@@ -223,6 +224,23 @@ describe("historyToCsv", () => {
     expect(csv).toContain("Block,Street,Unit");
   });
 
+  it("marks a contact whose agreement to calls and messages was withdrawn (#279)", () => {
+    const withdrawn = entry({});
+    withdrawn.household.contactWithdrawnAt = AT;
+    const [header = "", plain = "", marked = ""] = historyToCsv([entry({}), withdrawn])
+      .split("\r\n")
+      .slice(0, 3);
+    const column = header.split(",").indexOf("No calls or messages");
+    expect(column).toBeGreaterThan(-1);
+    expect(plain.split(",")[column]).toBe("");
+    expect(marked.split(",")[column]).toBe("Yes");
+
+    // A copy of the unit from before the field existed has none, and is not marked.
+    const older = entry({});
+    delete older.household.contactWithdrawnAt;
+    expect(historyToCsv([older]).split("\r\n")[1]?.split(",")[column]).toBe("");
+  });
+
   it("writes one row per visit", () => {
     const csv = historyToCsv([entry({}), entry({ unitNumber: "#05-124" })]);
     expect(csv.split("\r\n")).toHaveLength(3);
@@ -301,5 +319,27 @@ describe("historyToCsv", () => {
     };
     const row = historyToCsv([entry({ team })]).split("\r\n")[1] ?? "";
     expect(row).toContain("Alice,North,Ben Lim;' =HYPERLINK(1),March outing");
+  });
+
+  describe("Recorded at (#369)", () => {
+    // Relies on vitest's forks pool: a threads pool ignores a runtime TZ change.
+    const zone = process.env["TZ"];
+    afterAll(() => {
+      if (zone === undefined) delete process.env["TZ"];
+      else process.env["TZ"] = zone;
+    });
+
+    it("is the viewer's local time with its offset, in the last column", () => {
+      process.env["TZ"] = "Asia/Singapore";
+      const rows = historyToCsv([entry({})]).split("\r\n");
+      expect(rows[0]?.endsWith(",Recorded at")).toBe(true);
+      expect(rows[1]?.endsWith(",March outing,2026-03-14T19:00:00+08:00")).toBe(true);
+    });
+
+    it("is not quoted or guarded, as it starts with a digit", () => {
+      process.env["TZ"] = "America/New_York";
+      const row = historyToCsv([entry({})]).split("\r\n")[1] ?? "";
+      expect(row.endsWith(",2026-03-14T07:00:00-04:00")).toBe(true);
+    });
   });
 });

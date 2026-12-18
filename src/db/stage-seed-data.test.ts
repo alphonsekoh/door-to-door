@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { isOutcomeOnly } from "@/lib/visits/outcome-only";
 import {
   countStageData,
   createRandom,
@@ -204,10 +205,17 @@ describe("generateStageData at the stack's scale", () => {
     }
   });
 
+  it("makes declined visits too, and keeps no notes for any outcome-only visit", () => {
+    const outcomeOnly = data.visits.filter((visit) => isOutcomeOnly(visit.interestLevel));
+    expect(data.visits.some((visit) => visit.interestLevel === "declined")).toBe(true);
+    expect(outcomeOnly.length).toBeGreaterThan(0);
+    expect(outcomeOnly.every((visit) => visit.description === "")).toBe(true);
+  });
+
   it("knows a household from its first knock, and its name only from an answer", () => {
     const answered = new Set(
       data.visits
-        .filter((visit) => visit.interestLevel !== "no_response")
+        .filter((visit) => !isOutcomeOnly(visit.interestLevel))
         .map((visit) => visit.householdId),
     );
 

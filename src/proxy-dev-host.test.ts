@@ -1,6 +1,7 @@
-import { NextRequest, type NextFetchEvent } from "next/server";
+import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseConfig } from "@/lib/config";
+import { anEvent } from "../test/fetch-event";
 
 /*
  * Under next dev the proxy answers only requests addressed to this machine
@@ -14,7 +15,7 @@ vi.mock("@/server/config", () => ({ getConfig }));
 
 const { default: proxy } = await import("@/proxy");
 
-const event = {} as NextFetchEvent;
+const event = anEvent();
 
 /* The URL is the bind address, as next dev builds it; Host is what the browser asked for. */
 async function send(
@@ -31,7 +32,11 @@ async function send(
 
 beforeEach(() => {
   getConfig.mockReturnValue({
-    ...parseConfig("database:\n  url: postgresql://localhost:5432/door_to_door\n", "config.yaml"),
+    ...parseConfig(
+      "database:\n  url: postgresql://localhost:5432/door_to_door\n" +
+        "privacy:\n  organisation: Example Operator\n  dpoEmail: dpo@example.com\n",
+      "config.yaml",
+    ),
     authSecret: "k3Jx9Qw2LmZp0Rt7Vb5Nc8Hd1Fg4Ys6A",
   });
   vi.stubEnv("NODE_ENV", "development");

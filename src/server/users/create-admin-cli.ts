@@ -1,5 +1,5 @@
 import { parseArgs } from "node:util";
-import type { Database } from "@/db/client";
+import type { DbOrTx } from "@/db/client";
 import { readSecret, type EnvSource, type ReadTextFile } from "@/lib/config";
 import { inGoogleDomains } from "@/lib/session/google-domains";
 import {
@@ -101,7 +101,7 @@ async function readPassword(io: CreateAdminIo, email: string): Promise<string | 
   return password;
 }
 
-export async function runCreateAdmin(db: Database, io: CreateAdminIo): Promise<CreatedAdmin> {
+export async function runCreateAdmin(db: DbOrTx, io: CreateAdminIo): Promise<CreatedAdmin> {
   const args = parseCreateAdminArgs(io.argv);
   /*
    * Refused before asking for a password nobody will use. createFirstAdmin

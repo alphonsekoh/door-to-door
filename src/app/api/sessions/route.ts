@@ -7,7 +7,7 @@ import {
 } from "@/generated/zod.gen";
 import { withContract } from "@/server/http/contract";
 import { currentUser } from "@/server/auth/session";
-import { toOutingSession } from "@/server/sessions/serialise";
+import { toOutingSession, toSessionListEntry } from "@/server/sessions/serialise";
 import { createSession, listSessions } from "@/server/sessions/service";
 
 export const GET = withContract(
@@ -31,7 +31,7 @@ export const GET = withContract(
     return {
       status: 200,
       body: {
-        data: rows.map(toOutingSession),
+        data: rows.map(toSessionListEntry),
         pagination: { limit, offset, total, hasMore: offset + rows.length < total },
       },
     };

@@ -1,4 +1,5 @@
-import type { SessionKind, SessionStatus } from "@/generated/types.gen";
+import type { SessionFields, SessionKind, SessionStatus } from "@/generated/types.gen";
+import { formatDay } from "@/lib/history/dates";
 
 /*
  * What an admin may do to a session, and what to call it.
@@ -46,6 +47,21 @@ export function statusLabel(status: SessionStatus): string {
   return LABELS[status];
 }
 
+type Dated = Pick<SessionFields, "status" | "createdAt" | "startedAt" | "endedAt">;
+
+/*
+ * When a session happened, for the Sessions table: a draft is when it was
+ * created, a running one when it started, an ended one the days it ran. A
+ * session that started and ended on one day says that day once.
+ */
+export function sessionDates(session: Dated): string {
+  if (session.status === "draft") return `Created ${formatDay(session.createdAt)}`;
+  const from = formatDay(session.startedAt ?? session.createdAt);
+  if (session.status === "active") return `Started ${from}`;
+  const to = session.endedAt === null ? from : formatDay(session.endedAt);
+  return to === from ? from : `${from} to ${to}`;
+}
+
 export type KindSpec = { value: SessionKind; label: string; hint: string };
 
 /* The choice an admin makes once, when the session is created. */
@@ -58,6 +74,6 @@ export const SESSION_KINDS: readonly KindSpec[] = [
   {
     value: "follow_up",
     label: "Follow-up",
-    hint: "Go back to households you pick from the follow-up list. Members can record only those households.",
+    hint: "Go back to households you pick from the follow-up list. Members can record any unit in its blocks; a visit at a listed household marks its follow-up done.",
   },
 ];

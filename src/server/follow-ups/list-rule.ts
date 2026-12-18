@@ -1,15 +1,17 @@
 import { and, asc, eq, gte, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import type { Database } from "@/db/client";
-import type { Role, SessionKind } from "@/db/schema";
+import type { DbOrTx } from "@/db/client";
+import type { SessionKind } from "@/db/schema";
 import { blocks, followUps, households, outingSessions, sessionHouseholds } from "@/db/schema";
-import { ConflictError } from "@/server/http/errors";
 
 /*
- * A follow-up session's list: where a member may record in that session, and
- * what the session screen shows them. One rule, written once, behind the
- * revisits endpoint, the recording refusal and a member's right to change a
- * listed note, so the list and its refusals cannot disagree.
+ * Two rules, each written once. The follow-up list (`owedOnList`): which
+ * households an admin may pick for a follow-up session, behind both the
+ * picker's list and the check on a pick. A follow-up session's list
+ * (`onRevisitList`): what the session screen shows, which households' notes
+ * a visit marks done, and whether a member may change a listed note, behind
+ * the revisits endpoint, the marking and that right, so they cannot
+ * disagree. Neither decides where a visit may be recorded (D-272-2).
  *
  * Kept apart from revisits.ts, which reads visits, so the visit service can
  * use the rule without importing itself back.
@@ -17,6 +19,18 @@ import { ConflictError } from "@/server/http/errors";
 
 /* A note nobody has removed. Removal is soft, so every ordinary read needs it. */
 export const liveFollowUp = isNull(followUps.deletedAt);
+
+/*
+ * A note that puts its household on the follow-up list: listed by an admin,
+ * not removed, still owed. A suggestion, a resolved note or a removed one
+ * never does. One predicate behind both the list of households an admin may
+ * pick and the check that a pick is on it, so they cannot disagree.
+ */
+export const owedOnList = and(
+  eq(followUps.status, "listed"),
+  liveFollowUp,
+  isNull(followUps.doneAt),
+);
 
 export type RevisitSession = { id: string; kind: SessionKind; startedAt: Date | null };
 
@@ -56,7 +70,7 @@ const listed = alias(followUps, "listed_note");
  * The set of notes on the list, uncorrelated, so each note is held to its
  * own pick's time and never compared with a caller's same-named column.
  */
-export function onRevisitList(db: Database, session: RevisitSession): SQL {
+export function onRevisitList(db: DbOrTx, session: RevisitSession): SQL {
   const { startedAt } = session;
   return inArray(
     followUps.id,
@@ -85,34 +99,12 @@ export function onRevisitList(db: Database, session: RevisitSession): SQL {
   );
 }
 
-/* Matched on the trimmed unit, exactly as recording upserts the household. */
-export async function isUnitOnRevisitList(
-  db: Database,
-  session: RevisitSession,
-  blockId: string,
-  unitNumber: string,
-): Promise<boolean> {
-  const found = await db
-    .select({ id: followUps.id })
-    .from(followUps)
-    .innerJoin(households, eq(households.id, followUps.householdId))
-    .where(
-      and(
-        eq(households.blockId, blockId),
-        eq(households.unitNumber, unitNumber.trim()),
-        onRevisitList(db, session),
-      ),
-    )
-    .limit(1);
-  return found.length > 0;
-}
-
 /*
  * Whether a note is on the list of the follow-up session running now. Two
  * queries, so the rule is the list's own SQL rather than a copy of it joined
  * to the session table.
  */
-export async function isNoteOnActiveRevisitList(db: Database, noteId: string): Promise<boolean> {
+export async function isNoteOnActiveRevisitList(db: DbOrTx, noteId: string): Promise<boolean> {
   const active = await db
     .select({
       id: outingSessions.id,
@@ -138,70 +130,4 @@ export async function isNoteOnActiveRevisitList(db: Database, noteId: string): P
 /* A unit as households are keyed: its block in either letter case, and its unit as stored. */
 export function placeKey(blockId: string, unitNumber: string): string {
   return `${blockId.toLowerCase()} ${unitNumber}`;
-}
-
-/* The refusal for recording off the list, worded once for every path that judges it. */
-export function offRevisitList(): ConflictError {
-  return new ConflictError(
-    "not_on_follow_up_list",
-    "This unit is not on this session's list. Ask an admin to add it.",
-  );
-}
-
-/*
- * In a follow-up session a member records only at listed households. The
- * caller's role decides, not the author's: an admin recording on a member's
- * behalf is exempt, as the admin is the one choosing to record there.
- */
-function listBinds(actor: { role: Role }, session: RevisitSession): boolean {
-  return actor.role !== "admin" && session.kind === "follow_up";
-}
-
-export async function assertMayRecordHere(
-  db: Database,
-  actor: { role: Role },
-  session: RevisitSession,
-  blockId: string,
-  unitNumber: string,
-): Promise<void> {
-  if (!listBinds(actor, session)) {
-    return;
-  }
-  if (!(await isUnitOnRevisitList(db, session, blockId, unitNumber))) {
-    throw offRevisitList();
-  }
-}
-
-/*
- * assertMayRecordHere for a batch's units, in one query: those of `places`
- * the caller may not record at. Units as stored, so already trimmed.
- */
-export async function unitsOffRevisitList<P extends { blockId: string; unitNumber: string }>(
-  db: Database,
-  actor: { role: Role },
-  session: RevisitSession,
-  places: readonly P[],
-): Promise<Set<P>> {
-  if (places.length === 0 || !listBinds(actor, session)) {
-    return new Set();
-  }
-  const listed = await db
-    .selectDistinct({ blockId: households.blockId, unitNumber: households.unitNumber })
-    .from(followUps)
-    .innerJoin(households, eq(households.id, followUps.householdId))
-    .where(
-      and(
-        inArray(
-          households.blockId,
-          places.map((place) => place.blockId),
-        ),
-        inArray(
-          households.unitNumber,
-          places.map((place) => place.unitNumber),
-        ),
-        onRevisitList(db, session),
-      ),
-    );
-  const on = new Set(listed.map((row) => placeKey(row.blockId, row.unitNumber)));
-  return new Set(places.filter((place) => !on.has(placeKey(place.blockId, place.unitNumber))));
 }

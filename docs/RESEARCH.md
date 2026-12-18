@@ -1908,7 +1908,9 @@ constraint "<name>" of relation "<table>" is violated by some row`. drizzle-orm
   7.0.2 with `ERESOLVE` (#174). 6.0 is inside the range.
 - **Source:** `node_modules/typescript-eslint/package.json` and
   `@typescript-eslint/eslint-plugin`'s (8.68.0); #174's failed install; #166 verifier
-- **Used by:** D-166-9
+- **Checked again at 8.74.0 (#285):** same peer `>=4.8.4 <6.1.0`; only an optional
+  `@typescript/native` peer was added, so this still holds.
+- **Used by:** D-166-9, D-285-3
 
 ### R-168 · Dependabot's `ignore` holds back security updates too
 
@@ -2627,12 +2629,18 @@ config`, parse only; #124 docs step, confirming the planner's check)
   drawn and no disabled control loses focus, so `nextFrame()` (D-208-6) waits forever and
   a focus test asserts nothing real. Faking only `setTimeout` and `clearTimeout` leaves
   the interval real.
+- **Also (#215):** `shouldAdvanceTime`, and faking `setInterval` explicitly, stop frames the
+  same way. Narrowing `toFake` cannot help where the code under test needs `setInterval`
+  (`session-detail`'s poll). Advancing the clock a frame (20ms) before `vi.useRealTimers()`
+  lets jsdom's interval run and clear itself, so later tests get frames. Measured: a
+  probe (wait a frame, disable a focused button, wait a frame) times out without the
+  advance and passes with it.
 - **Source:** jsdom 31.0.0 `lib/jsdom/browser/Window.js:620-645`
   (`scheduleRenderingUpdate`, `stopRenderingUpdatesIfIdle`); Vitest 5.1.0's default
   `toFake` (`dist/chunks/index.CZzC1gGg.js:6648-6650`). Measured by the #214 builder
   (9828c3c): a focus test after `record-visit-form.test.tsx`'s stalled-outing test hung
   on its frame.
-- **Used by:** D-214-10
+- **Used by:** D-214-10, D-215-5, D-215-6
 
 ### R-215 · A sheet's focus scroll moved its form by the bar's height when the bar's button took focus, even with `preventScroll` (measured)
 
@@ -3354,3 +3362,145 @@ false`) on that date.
   `node_modules/pg/lib/client.js:34-36, 779-780`; #252 verifier r0 and r1; #247's
   report.
 - **Used by:** D-252-1, D-250-6 (its reasoning)
+
+### R-259 · What the #275 thread shifts at the largest text, on the normal and cold paths (measured)
+
+- **Finding:** Verifier r0 and r2 on the standalone build, Pixel 5 (Chromium) and iPhone 13
+  (WebKit), emulated latencies: session 300ms, list 500ms, units 400ms, history 900ms.
+  Shift of Medium, document px, 320x568:
+  - Normal path, copy holding the list: thread on the first frame, +0 (8 of 8).
+  - Cold link: +522 at 16px, +579 at 17px, +2,318 at 32px, when the unit's read lands.
+  - Normal path before the fix, moving at the session answer: +588 / +649 / +2,544.
+  - First open of a session (copy had no list): iPhone late in 6 of 6, +579 / +2,318.
+  - A teammate's visit after the preload: +618 at 32px.
+  - The thread is 2,298px tall at 32px (member), 2,482 (admin); D-196-4 measured the old
+    panel at 1,494 to 1,582.
+  - With the list held 4s, the panel was drawn at the end at 151 to 200ms and moved at 4.2s.
+- **Source:** #275 verifier reports r0 and r2 (device passes on both engines); not
+  re-run by the docs step. Real iPhone IndexedDB timing was not measured.
+- **Used by:** D-275-5, D-275-6, D-275-7
+
+### R-260 · Where the data is processed, and Neon's restore window (UNVERIFIED)
+
+- **Finding:** Neon is in ap-southeast-1 (Singapore) and the functions run in `sin1`
+  (ARCHITECTURE, Production database). Vercel is a US company whose network and logs may
+  process requests elsewhere. Neon's restore history window is not verified: 1 day is a
+  placeholder the owner is confirming in the Neon console. Vercel's log retention for the
+  plan in use is also unverified; the policy's 30-day log period rests on it (#279).
+- **Source:** owner ruling 2026-11-23; Neon console (pending).
+- **Used by:** D-273-5, D-273-6
+
+### R-261 · Vercel Cron: a daily GET with a bearer secret, UTC, allowed on Hobby (as cited in the #279 plan; not re-verified)
+
+- **Finding:** Vercel Cron calls a path in `vercel.json` with a `GET` once a schedule is
+  due, in UTC, and sends `Authorization: Bearer $CRON_SECRET` when that variable is set in
+  the project; a Hobby project may run a cron once a day. A function's `maxDuration` caps a
+  run, so the job is capped at 200 households and 200 accounts and sets `more`. Neon's
+  transaction-mode pooler does not hold session advisory locks (R-258, D-250), hence the
+  lease row.
+- **Source:** the planner's reading of Vercel's Cron Jobs documentation, 2026-11-25.
+- **Used by:** D-279-13, D-279-14, D-279-15
+
+### R-262 · HSTS `includeSubDomains` scope and header handling, and what a CSP cannot stop
+
+- **Finding:** RFC 6797 applies `includeSubDomains` to the host that sent the header and
+  its subdomains, not to its parent or siblings (so a header from `www.example.com`
+  does not reach `example.com`), and a browser processes only the first
+  `Strict-Transport-Security` header of a response (section 8.1). CSP has no
+  `navigate-to` in any shipped browser, so an injected script can still navigate the top
+  level or open a window; `form-action`, `connect-src` and `frame-ancestors` do not
+  cover that.
+- **Source:** RFC 6797 sections 6.1.2 and 8.1; the owner's 2026-12-01 ruling on #146
+  (Vercel domain redirect from the apex to `www`). Read from the spec, not re-measured.
+- **Used by:** D-146-2, D-146-4
+
+### R-263 · PDPA duties the policy quotes: Do Not Call, breach notification, response times (as cited in #273; not independently re-verified)
+
+- **Finding:** Singapore's PDPA 2012 has a Do Not Call part (marketing messages to a
+  Singapore number need consent that can be evidenced, or a registry check); a notifiable
+  breach is assessed within 30 days and reported to the PDPC within 3 calendar days of
+  deciding it is notifiable. The policy's response times (30 days access and erasure, 10
+  business days to act on a withdrawal) are the owner's, not a statutory figure.
+- **Source:** issue #273's obligations list; the owner (2026-11-23). Not legal advice; the
+  owner is the compliance reviewer.
+- **Used by:** D-273-2, D-273-16, D-279-19
+
+### R-265 · Safari 15.4 to 16.3 reads `:has()` but not range media queries
+
+- **Finding:** `:has()` shipped in Safari 15.4, media query range syntax (`width >= 64rem`)
+  in 16.4. So the rail offset (`:root:has(nav[data-primary-nav])`) works where a range
+  query would not, and the one JS band read uses the `min-width` form to agree with the
+  CSS (and Tailwind's compiled output, which is min-width).
+- **Source:** MDN browser-compatibility tables for `:has()` and range context media
+  queries. Read, not re-measured.
+- **Used by:** D-283-2
+
+### R-266 · Motion stops a value dropped from `animate`
+
+- **Finding:** when a component's `animate` target changes, Motion animates the keys in
+  the new target and stops any key the new one no longer names, leaving it where it was.
+  A sheet whose screen crossed 1024px mid-opening, with bands that animated different
+  keys, stayed pushed down or part transparent until closed (seen in Chromium and WebKit).
+  Naming x, y, scale and opacity in every band retargets cleanly.
+- **Source:** measured on the PR's branch, verifier round 1 (finding 1), and the fix
+  checked by `sheet-band-flip.test.tsx` and the E2E "a screen crossing 1024px".
+- **Used by:** D-283-7
+
+### R-267 · `scrollbar-gutter: stable` leaves an undimmed strip beside an open sheet
+
+- **Finding:** reserving the gutter on the root, to stop the centred column shifting
+  when a sheet's scroll lock hides a classic scrollbar, left a roughly 15px strip beside
+  every open sheet that the scrim does not cover. It was removed; the shift stays a
+  known limit.
+- **Source:** tried on the PR's branch (fix round 2). Not re-measured since.
+- **Used by:** D-283-3 (known limits in `docs/tasks/283-wide-screens.md`)
+
+### R-264 · `useSyncExternalStore` re-checks the store in the passive phase
+
+- **Finding:** React attaches `subscribe` and re-checks `getSnapshot` in a passive effect
+  (`updateStoreInstance`), so a store change before the subscribe is drawn late, not lost.
+  A `SyncLane` update runs pending passive effects first (`performSyncWorkOnRoot`).
+- **Source:** react-dom 19.3.1 development build, `react-dom-client.development.js`,
+  around lines 8620 and 20677. Read, not re-measured; the 1-in-32 failure under load is
+  #216's own evidence.
+- **Used by:** D-216-1, D-216-3
+
+### R-268 · A successful press on a busy-disabled button also ends with focus on the page (measured)
+
+- **Finding:** R-213's method on a successful press: each request held until focus had
+  dropped (or 1.5 s), then let through to a real success; focus read after the success was
+  drawn, network idle and 10 frames. Two full runs, 180 readings, every reading the same.
+  - Every place where a key press (Pixel 5, iPhone 13) focused the button ended on
+    `<body>`: Save name, Export CSV, Show earlier visits, Mark done and Reopen on the
+    revisit list, Start and Reopen session, Make an admin, Refresh, Add to the registry,
+    Add to the team, Create draft, Join, Mark done on a note, Pair up's Create team.
+  - A Pixel 5 tap behaved as a key press. An iPhone tap focuses no button, so focus was
+    already on `<body>` or, in a sheet, on its panel.
+  - Save and next on the queued path (not held): `<body>` on 6 of 6 on a Pixel 5, 1 of 6
+    on an iPhone 13; the IndexedDB enqueue outlasts the drop on Chromium every time.
+  - A sheet that closes keeps D-90-9's return to its opener (Attach, opened by key).
+  - Mark done on a note is a button that leaves: every list that draws a `FollowUpItem`
+    is outstanding-only, so the note goes on the re-read.
+- **Source:** Playwright on a production build with the `e2e` config, Pixel 5 (Chromium)
+  and iPhone 13 (WebKit), service workers blocked (#233 planner, 2026-12). Extends R-213
+  from refusals to success.
+- **Used by:** D-233-1, D-233-2, D-233-4, D-233-11
+
+### R-269 · WebKit moves the page itself as a row is removed, and anchors only some of the time (measured)
+
+- **Finding:** on iPhone 13 (WebKit) the page's `scrollY` changes in the commit that
+  removes a row, with no script scroll called (`scrollBy`, `scrollTo` and `scrollIntoView`
+  were patched and logged): -602px for Mark done, -13px for Withdraw. It held the page for
+  one row among a household's notes and not for the last, so its anchoring is not a rule
+  to lean on. Chromium anchors consistently. A position comparison therefore reads the
+  browser's move as the member scrolling (7 of 109 key measurements ended with the focused
+  sentence off screen at 32px), and `overflow-anchor: none` for the wait stops the
+  browser's scroll adding to the script's. A tap that focused nothing leaves the next row
+  jumping up by the row's height less the line's (400 to 576px at 32px) unless the page
+  is held. Chromium, too, ignored `overflow-anchor: none` set on `<html>` on some pages
+  (Home was one) while honouring it on `<body>`, so the switch
+  must be set on both.
+- **Source:** Playwright probes on a production build, Pixel 5 and iPhone 13, 16px and
+  32px (verifier, #300 rounds 1, 2, 4 and 5; `verify-300-r4.md` has the -602px trace; #315
+  round 1 for the `<html>` finding).
+- **Used by:** D-300-17, D-300-20, D-300-21, D-315-1, D-315-12

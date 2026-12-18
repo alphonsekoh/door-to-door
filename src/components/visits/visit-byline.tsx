@@ -9,7 +9,7 @@ import { teamName, visitByline } from "@/lib/teams/team-label";
 
 export function TeamChip({ name }: { name: string }) {
   return (
-    <span className="inline-block max-w-full rounded-md border border-border bg-surface-muted px-2 py-0.5 text-caption font-medium break-words">
+    <span className="inline-block max-w-full rounded-md border border-border bg-surface-muted px-2 py-0.5 text-caption font-medium wrap-anywhere">
       Team: {name}
     </span>
   );

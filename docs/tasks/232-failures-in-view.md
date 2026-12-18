@@ -16,7 +16,7 @@ D-225-1 to D-225-5 in sheets and D-213 / D-195-1 on pages. UI and tests only.
 
 - **D-232-1 · In eight sheets the failure is drawn beside the primary action, last in the
   body, just above the `SheetActions` bar and outside it, and scrolled to with one
-  `nearest` after `useRefusalFocus`.** Record for a member, Add blocks, Add households,
+  `nearest` after `useRefusalFocus` (renamed by D-233-3).** Record for a member, Add blocks, Add households,
   the follow-up, promote and Remove/Dismiss/Withdraw sheets, the team sheet and the
   admin's team sheet. The follow-up and promote sheets' half-done line (D-117-46) moves
   with the failure and has its own scroll, so each failed retry brings it back (D-221-7).
@@ -64,27 +64,27 @@ D-225-1 to D-225-5 in sheets and D-213 / D-195-1 on pages. UI and tests only.
   which grows over the failure. While the failure is still in view, `nearest` moves
   nothing.
 - **D-232-9 · No E2E.** Each place has component tests that fail with the scroll
-  removed, the alert back at the top, or the hook above `useRefusalFocus`.
+  removed, the alert back at the top, or the hook above `useRefusalFocus` (renamed by D-233-3).
   `scroll-clear-nav` is asserted only beside the scroll (D-225-6). _Why:_ D-225-8 and
   D-213-6; ten places would not keep the suite thin (D-37-6). The verifier's device pass
   covers the layout.
 
 ## How existing decisions are handled
 
-| Decision                     | Effect                                                                | By              |
-| ---------------------------- | --------------------------------------------------------------------- | --------------- |
-| D-225-1 to D-225-5           | Applied to eight sheets                                               | D-232-1, -2     |
-| D-230-1, D-230-3             | Kept: the inset comes from the body's padding, no alert margin        | D-232-1         |
-| D-208-4, D-214-3, D-221-1    | Kept: the hook is declared below `useRefusalFocus`; alert takes none  | D-232-1, -3     |
-| D-136-3                      | Refined: the bar also measures on every render                        | D-232-4         |
-| D-213-2, D-195-1, D-164-7    | Applied to the revisit row and Create draft                           | D-232-6, -7     |
-| D-213-1                      | Not applied to Create draft: its reason was the title, here absent    | D-232-7         |
-| D-213-3, D-164-2             | Refined: a refusal's re-read scrolls again at two places              | D-232-8         |
-| D-226-4                      | Unchanged on Sessions; its reason, not its trigger, followed          | D-232-8         |
-| D-221-6, D-221-15            | Kept: Create draft's `loadList({ afterRefusal })` refocus comes first | D-232-8         |
-| D-119-21, D-225-5            | Kept: nothing scrolls on open, on success, or a listing's failure     | D-232-5         |
-| D-225-6, D-225-8, D-213-6    | Applied: no class-only check, no E2E                                  | D-232-9         |
-| #221's and #225's follow-ups | Closed: the sheets and pages they listed say their failure in view    | D-232-1, -6, -7 |
+| Decision                     | Effect                                                                         | By              |
+| ---------------------------- | ------------------------------------------------------------------------------ | --------------- |
+| D-225-1 to D-225-5           | Applied to eight sheets                                                        | D-232-1, -2     |
+| D-230-1, D-230-3             | Kept: the inset comes from the body's padding, no alert margin                 | D-232-1         |
+| D-208-4, D-214-3, D-221-1    | Kept: the hook is declared below `useRefusalFocus` (D-233-3); alert takes none | D-232-1, -3     |
+| D-136-3                      | Refined: the bar also measures on every render                                 | D-232-4         |
+| D-213-2, D-195-1, D-164-7    | Applied to the revisit row and Create draft                                    | D-232-6, -7     |
+| D-213-1                      | Not applied to Create draft: its reason was the title, here absent             | D-232-7         |
+| D-213-3, D-164-2             | Refined: a refusal's re-read scrolls again at two places                       | D-232-8         |
+| D-226-4                      | Unchanged on Sessions; its reason, not its trigger, followed                   | D-232-8         |
+| D-221-6, D-221-15            | Kept: Create draft's `loadList({ afterRefusal })` refocus comes first          | D-232-8         |
+| D-119-21, D-225-5            | Kept: nothing scrolls on open, on success, or a listing's failure              | D-232-5         |
+| D-225-6, D-225-8, D-213-6    | Applied: no class-only check, no E2E                                           | D-232-9         |
+| #221's and #225's follow-ups | Closed: the sheets and pages they listed say their failure in view             | D-232-1, -6, -7 |
 
 ## Evidence
 
@@ -98,7 +98,7 @@ D-225-1 to D-225-5 in sheets and D-213 / D-195-1 on pages. UI and tests only.
   failure 16 to 16.5px above the bar, the inset counted once. 8 of 8 mutations failed
   tests. E2E 187 passed, 7 skipped.
 - Reviewer, on a scratch copy outside the worktree: the 12 changed test files pass (262
-  tests). The hook's scroll removed fails 30; the hook above `useRefusalFocus` in the team
+  tests). The hook's scroll removed fails 30; the hook above `useRefusalFocus` (renamed by D-233-3) in the team
   sheet fails 1; `SheetActions`' per-render measure removed fails 1; Create draft's
   counter removed fails 1; Add households' counter removed fails 2. No domain,
   authorization, contract or server code is touched.

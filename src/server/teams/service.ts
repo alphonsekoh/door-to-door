@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray, isNull, type SQL } from "drizzle-orm";
-import type { Database } from "@/db/client";
+import type { DbOrTx } from "@/db/client";
 import type { Approval, Role, SessionStatus } from "@/db/schema";
 import {
   outingSessions,
@@ -52,7 +52,7 @@ const TEAM_MEMBER_PK = "session_team_members_team_id_user_id_pk";
 type SessionInfo = { id: string; status: SessionStatus };
 
 /* A placement passes `lock`; see createTeam. */
-async function loadSession(db: Database, id: string, lock?: "key share"): Promise<SessionInfo> {
+async function loadSession(db: DbOrTx, id: string, lock?: "key share"): Promise<SessionInfo> {
   const query = db
     .select({ id: outingSessions.id, status: outingSessions.status })
     .from(outingSessions)
@@ -75,7 +75,7 @@ function assertReadable(actor: Actor, session: SessionInfo): void {
 }
 
 export async function joinSession(
-  db: Database,
+  db: DbOrTx,
   actor: Actor,
   sessionId: string,
 ): Promise<ParticipantRow> {
@@ -97,7 +97,7 @@ export async function joinSession(
 }
 
 async function listParticipantRows(
-  db: Database,
+  db: DbOrTx,
   sessionId: string,
   onlyUserId?: string,
 ): Promise<ParticipantRow[]> {
@@ -136,7 +136,7 @@ async function listParticipantRows(
 }
 
 export async function listParticipants(
-  db: Database,
+  db: DbOrTx,
   actor: Actor,
   sessionId: string,
 ): Promise<ParticipantRow[]> {
@@ -144,7 +144,7 @@ export async function listParticipants(
   return listParticipantRows(db, sessionId);
 }
 
-async function loadTeams(db: Database, where: SQL): Promise<TeamRow[]> {
+async function loadTeams(db: DbOrTx, where: SQL): Promise<TeamRow[]> {
   const teams = await db
     .select()
     .from(sessionTeams)
@@ -185,11 +185,11 @@ async function loadTeams(db: Database, where: SQL): Promise<TeamRow[]> {
   }));
 }
 
-async function getTeam(db: Database, id: string): Promise<TeamRow> {
+async function getTeam(db: DbOrTx, id: string): Promise<TeamRow> {
   return firstOrThrow(await loadTeams(db, eq(sessionTeams.id, id)), "the team");
 }
 
-export async function listTeams(db: Database, actor: Actor, sessionId: string): Promise<TeamRow[]> {
+export async function listTeams(db: DbOrTx, actor: Actor, sessionId: string): Promise<TeamRow[]> {
   assertReadable(actor, await loadSession(db, sessionId));
   return loadTeams(db, eq(sessionTeams.sessionId, sessionId));
 }
@@ -225,7 +225,7 @@ function validName(raw: string): string {
  * (#126), still in that order.
  */
 export async function createTeam(
-  db: Database,
+  db: DbOrTx,
   actor: Actor,
   sessionId: string,
   input: { name: string; memberIds?: string[] | undefined },
@@ -263,7 +263,7 @@ export async function createTeam(
 type Person = { id: string; approval: Approval; deactivatedAt: Date | null };
 
 /* A placement's first lock; see createTeam. `ids` are distinctUuidsInOrder's. */
-function lockPeople(tx: Database, ids: string[]): Promise<Person[]> {
+function lockPeople(tx: DbOrTx, ids: string[]): Promise<Person[]> {
   return selectInChunks(ids, (chunk) =>
     tx
       .select({ id: users.id, approval: users.approval, deactivatedAt: users.deactivatedAt })
@@ -281,7 +281,7 @@ function lockPeople(tx: Database, ids: string[]): Promise<Person[]> {
  * them a participant.
  */
 async function assertPlaceable(
-  tx: Database,
+  tx: DbOrTx,
   actor: Actor,
   sessionId: string,
   userIds: string[],
@@ -338,7 +338,7 @@ async function assertPlaceable(
 }
 
 async function placeMembers(
-  db: Database,
+  db: DbOrTx,
   teamId: string,
   sessionId: string,
   userIds: string[],
@@ -374,7 +374,7 @@ type LoadedTeam = { id: string; sessionId: string; status: SessionStatus };
  * createTeam.
  */
 async function loadTeamFor(
-  db: Database,
+  db: DbOrTx,
   actor: Actor,
   teamId: string,
   lock?: "key share",
@@ -406,7 +406,7 @@ async function loadTeamFor(
 }
 
 export async function renameTeam(
-  db: Database,
+  db: DbOrTx,
   actor: Actor,
   teamId: string,
   rawName: string,
@@ -421,7 +421,7 @@ export async function renameTeam(
  * Left to the foreign key rather than counted first: a visit stamped between
  * a count and the delete would otherwise slip through.
  */
-export async function deleteTeam(db: Database, actor: Actor, teamId: string): Promise<void> {
+export async function deleteTeam(db: DbOrTx, actor: Actor, teamId: string): Promise<void> {
   await loadTeamFor(db, actor, teamId);
   try {
     await db.delete(sessionTeams).where(eq(sessionTeams.id, teamId));
@@ -437,7 +437,7 @@ export async function deleteTeam(db: Database, actor: Actor, teamId: string): Pr
 }
 
 export async function addTeamMember(
-  db: Database,
+  db: DbOrTx,
   actor: Actor,
   teamId: string,
   userId: string,
@@ -457,7 +457,7 @@ export async function addTeamMember(
 }
 
 export async function removeTeamMember(
-  db: Database,
+  db: DbOrTx,
   actor: Actor,
   teamId: string,
   userId: string,

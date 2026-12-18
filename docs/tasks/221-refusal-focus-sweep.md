@@ -7,7 +7,7 @@
 ## Task
 
 #214 made giving focus back after a failed press on a busy-disabled button the app-wide
-rule (D-214-2), through `useRefusalFocus`, at five places. This sweeps the rest of
+rule (D-214-2), through `useRefusalFocus` (renamed `usePressFocus` by D-233-3), at five places. This sweeps the rest of
 #214's list onto the hook, as D-214-3 to D-214-5 set out, and records each place left
 out. UI and tests only: no contract, schema or server change. Built in 098bc8f, 0d9ad8c
 and 862ec8a.
@@ -29,7 +29,9 @@ and 862ec8a.
   with its failure and Try again); `ConfirmDialog`, as none of its ten callers keeps it
   open after a failure, and session detail's Remove the block replaces the whole screen.
   _Why:_ there is no button left to give focus back to. The verifier saw Refresh and
-  Show more do this on both phones.
+  Show more do this on both phones. _Superseded in part by D-301-6:_ Refresh, Show more
+  and Show earlier no longer take the button away; the `ConfirmDialog` and Remove the
+  block parts stand.
 - **D-221-3 · Fake timers narrowed first (098bc8f, unsigned with the owner's leave).**
   `block-attach-sheet.test.tsx` and `outing-team.test.tsx` fake only `setTimeout` and
   `clearTimeout`, as D-214-10. _Why:_ a bare fake clock stops jsdom's frames and focus
@@ -48,7 +50,7 @@ and 862ec8a.
   (R-219); an `await` on I/O would split them. Join's test fails without its call.
 - **D-221-6 · A button re-enabled in a transition is refused inside that transition.**
   The record form's Undo and Show earlier visits call `refused()` in the same
-  `startTransition`. Refines D-214-3. _Why:_ called outside, it is drawn first, on a
+  `startTransition`. Refines D-214-3. _Refined by D-283-18:_ the planner's re-read is quiet. _Why:_ called outside, it is drawn first, on a
   button still disabled, and the press is lost (R-219); both tests fail that way.
 - **D-221-7 · A half-done add counts as a refusal.** In the follow-up and promote
   sheets, a door listed whose session step failed (D-117-46) gives focus to the retry,
@@ -72,7 +74,7 @@ and 862ec8a.
   refusal ends there through D-90-9.
 - **D-221-12 · The tests poll for the drop, with `focusDropped()`
   (`test/focus-dropped.ts`).** It waits with `waitFor` until `<body>` has focus, where
-  #214's tests wait one `nextFrame()`; those are unchanged. Refines D-208-6 and D-214-7.
+  #214's tests waited one `nextFrame()`; _refined by D-215-1:_ those poll too. Refines D-208-6 and D-214-7.
   _Why:_ how soon focus drops varies (D-214-1, R-213). `waitFor` waits for state and
   retries nothing (D-192-1), and fails if the drop never comes.
 - **D-221-13 · Each test presses the page's button by key, with `pressByKey()`
@@ -84,9 +86,10 @@ and 862ec8a.
   Each place in scope has a D-208-6 test; no E2E is added. The tests for admin Teams'
   Remove and Delete team, the follow-up session's Remove and the Team card's Leave check
   only where focus ends, and pass without the hook, as D-90-9 gives focus back (D-214-7
-  found the same for End and Deactivate). The device pass covers them. _Why:_ D-37-6,
+  found the same for End and Deactivate). The device pass covers them. _Refined by D-318-4:_ they now fail if `useModal`'s
+  return to the opener breaks; the give-back is still untested there. _Why:_ D-37-6,
   D-214-7.
-- **D-221-15 · Create draft gives focus back once the list is read again (owner).** A
+- **D-221-15 · Create draft gives focus back once the list is read again (owner).** _Kept by D-283-18:_ after a 409 the planner keeps the button disabled during the re-read and focus on the page. A
   `not_on_follow_up_list` refusal reads the list again and keeps Create draft disabled
   meanwhile, so the refusal now goes with that re-read: `refused()` runs inside the
   transition that draws the list, beside `setListed` (D-221-6), on every outcome (55a5a9e).
@@ -146,7 +149,7 @@ and 862ec8a.
   focus tests pass only because they run before it; a D-208-6 test added after it would
   hang (R-214). That file is #215's, with `active-session`, `session-detail` and
   `offline-shell`.
-- Success presses (D-214-8), for a new issue. On screen or replaced after a slow
+- Success presses (D-214-8), for a new issue. _Done by #233 (D-233-2); rows and openers that leave went to #300 (D-233-11)._ On screen or replaced after a slow
   success: Save name, Export CSV, Show earlier visits while more remain, Mark done and
   Reopen, Join (replaced by "You've joined"). Gone with their form: Add to the registry,
   Add to the team, Create draft.

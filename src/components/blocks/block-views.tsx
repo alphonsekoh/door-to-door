@@ -4,7 +4,8 @@ import { useState } from "react";
 import { type FollowUpRule, RecordVisitForm } from "@/components/visits/record-visit-form";
 import { useSyncQueue } from "@/components/sync/sync-provider";
 import { UnitList } from "@/components/ui/unit-list";
-import type { ActiveSession, HouseholdSummary } from "@/generated/types.gen";
+import type { ActiveSession, HouseholdHistory, HouseholdSummary } from "@/generated/types.gen";
+import type { LocalThread } from "@/lib/offline/local-copy";
 import type { OutingAnswer } from "@/lib/sync/outing";
 import type { UnitRow } from "@/lib/sync/unit-overlay";
 
@@ -30,6 +31,11 @@ type Props = {
   guessNext?: boolean;
   /* Said above the units, where they are not all of the block's. */
   unitsNote?: string | null;
+  /* What the units list says when it has no rows, where "none yet" would claim more than the phone knows. */
+  emptyText?: string;
+  /* A follow-up session's stored unit threads, and where one the form read goes. */
+  threads?: readonly LocalThread[];
+  onThreadRead?: (history: HouseholdHistory) => void;
 };
 
 /* A block's two views, the form and its units, for the block screen and the
@@ -49,6 +55,9 @@ export function BlockViews({
   initialUnit = "",
   guessNext = true,
   unitsNote = null,
+  emptyText,
+  threads,
+  onThreadRead,
 }: Props) {
   const { inFlight } = useSyncQueue();
   const [tab, setTab] = useState<Tab>("record");
@@ -71,7 +80,7 @@ export function BlockViews({
           onClick={() => {
             setTab("record");
           }}
-          className={`control-compact flex-1 press rounded-lg border font-medium ${
+          className={`control-compact min-w-0 flex-1 press rounded-lg border px-1 font-medium ${
             tab === "record"
               ? "border-primary bg-primary text-primary-foreground"
               : "border-border-strong"
@@ -88,7 +97,7 @@ export function BlockViews({
           onClick={() => {
             setTab("units");
           }}
-          className={`control-compact flex-1 press rounded-lg border font-medium ${
+          className={`control-compact min-w-0 flex-1 press rounded-lg border px-1 font-medium ${
             tab === "units"
               ? "border-primary bg-primary text-primary-foreground"
               : "border-border-strong"
@@ -112,6 +121,8 @@ export function BlockViews({
             onRecorded={onRecorded}
             showHistoryLine={!offline}
             {...(onDirtyChange === undefined ? {} : { onDirtyChange })}
+            {...(threads === undefined ? {} : { threads })}
+            {...(onThreadRead === undefined ? {} : { onThreadRead })}
           />
         </div>
       ) : (
@@ -125,6 +136,7 @@ export function BlockViews({
             sessionId={sessionId}
             teamIds={teamIds}
             amendable={!offline}
+            {...(emptyText === undefined ? {} : { emptyText })}
             onAmended={onRecorded}
           />
         </div>

@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { BusyLabel } from "@/components/ui/busy-label";
+import { useRef, useState } from "react";
 import type { Role, User } from "@/generated/types.gen";
 import { apiFetch } from "@/lib/api-client";
 import { failureLine } from "@/lib/failure-line";
-import { useRefusalFocus } from "@/lib/hooks/use-refusal-focus";
+import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import {
   inGoogleDomains,
   listDomains,
@@ -41,7 +42,10 @@ export function AddMemberForm({
   const [failure, setFailure] = useState<string | null>(null);
   /* password null: the account signs in with Google only. */
   const [added, setAdded] = useState<{ email: string; password: string | null } | null>(null);
-  const { notePress, refused } = useRefusalFocus();
+  const { notePress, giveBack } = usePressFocus();
+  /* Add to the team leaves with its form on success; focus goes to the
+     control that opened it (D-233-5). */
+  const opener = useRef<HTMLButtonElement>(null);
 
   async function save(): Promise<void> {
     if (email.trim() === "") {
@@ -82,10 +86,11 @@ export function AddMemberForm({
       setPassword("");
       setRole("member");
       setOpen(false);
+      giveBack(opener);
       onAdded(user);
     } catch (error) {
       setFailure(failureLine(error, "Could not add that person."));
-      refused();
+      giveBack();
     } finally {
       setSaving(false);
     }
@@ -95,12 +100,13 @@ export function AddMemberForm({
     return (
       <div className="space-y-2">
         <button
+          ref={opener}
           type="button"
           onClick={() => {
             setOpen(true);
             setAdded(null);
           }}
-          className="min-h-12 w-full btn-secondary rounded-xl text-body font-medium"
+          className="min-h-12 w-full btn-secondary scroll-clear-nav rounded-xl text-body font-medium"
         >
           Add someone
         </button>
@@ -213,7 +219,7 @@ export function AddMemberForm({
           disabled={saving}
           className="min-h-12 flex-1 btn-primary rounded-xl text-body font-semibold"
         >
-          {saving ? "Adding…" : "Add to the team"}
+          <BusyLabel busy={saving} label="Add to the team" busyLabel="Adding…" />
         </button>
         <button
           type="button"

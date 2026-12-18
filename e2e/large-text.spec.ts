@@ -1,11 +1,14 @@
+import { randomUUID } from "node:crypto";
 import type { Locator, Page } from "@playwright/test";
 import type { VisitSyncRequest, VisitSyncResponse } from "../src/generated/types.gen";
 import { uuidv7 } from "../src/lib/uuid";
 import { SEED_BLOCK, SEED_MEMBER_ID, SEED_PASSWORD } from "./accounts";
+import { E2E_OPERATOR } from "./operator";
 import {
   endActiveSession,
   ensureActiveSession,
   expect,
+  footTop,
   listSeededHousehold,
   signInThroughForm,
   startFollowUpSession,
@@ -255,6 +258,8 @@ function chromeShare(page: Page): Promise<number> {
       if (element.closest('[aria-hidden="true"]') !== null) continue;
       const box = element.getBoundingClientRect();
       if (box.width < 2 || box.height < 2 || style.visibility === "hidden") continue;
+      // A rail down the side leaves the page its height; it covers none of it.
+      if (box.height >= height * 0.9 && box.width < window.innerWidth / 2) continue;
       if (style.position === "sticky") {
         const top = style.top === "auto" ? null : parseFloat(style.top);
         const bottom = style.bottom === "auto" ? null : parseFloat(style.bottom);
@@ -311,20 +316,26 @@ async function expectTappable(target: Locator, what: string): Promise<void> {
  * check that scrolls first passes a field the docked Save sits on as the
  * screen opens. Its corners and middle are each what a tap there reaches.
  * A field taller than the room left for it is checked by its top edge: its
- * two corners and the middle of that edge.
+ * two corners and the middle of that edge; or by its first line, the edge
+ * and the middle of that line, where a tap to type lands.
  */
 async function expectInView(
   target: Locator,
   what: string,
-  part: "whole" | "top edge" = "whole",
+  part: "whole" | "top edge" | "first line" = "whole",
 ): Promise<void> {
   await expect
     .poll(
       () =>
-        target.evaluate((element, edgeOnly) => {
+        target.evaluate((element, mode) => {
           const box = element.getBoundingClientRect();
           const inset = 2;
-          const bottom = edgeOnly ? box.top + inset * 2 : box.bottom;
+          const edgeOnly = mode !== "whole";
+          const style = getComputedStyle(element);
+          const line =
+            Number.parseFloat(style.lineHeight) || Number.parseFloat(style.fontSize) * 1.2;
+          const bottom =
+            mode === "first line" ? box.top + line : edgeOnly ? box.top + inset * 2 : box.bottom;
           if (box.top < 0 || bottom > window.innerHeight) return "out of view";
           const edge = [
             [box.left + inset, box.top + inset],
@@ -336,16 +347,33 @@ async function expectInView(
             [box.left + inset, box.bottom - inset],
             [box.right - inset, box.bottom - inset],
           ] as const;
-          const points = edgeOnly ? edge : [...edge, ...rest];
+          /* The middle of the field's first line, where a tap lands to type. */
+          const middle = [[box.left + box.width / 2, box.top + line / 2]] as const;
+          const points =
+            mode === "first line" ? [...edge, ...middle] : edgeOnly ? edge : [...edge, ...rest];
           const covered = points.some(([x, y]) => {
             const top = document.elementFromPoint(x, y);
             return top === null || !(element.contains(top) || top.contains(element));
           });
           return covered ? "covered" : "in view";
-        }, part === "top edge"),
+        }, part),
       { message: what },
     )
     .toBe("in view");
+}
+
+/* Each answer waits for the test: a route that let one through lets every
+   later one through too. */
+async function holdBack(page: Page, url: string): Promise<() => void> {
+  await page.unroute(url);
+  const held = Promise.withResolvers<undefined>();
+  await page.route(url, async (route) => {
+    await held.promise;
+    await route.continue();
+  });
+  return () => {
+    held.resolve(undefined);
+  };
 }
 
 /* Its text whole, with nothing cut off by an ellipsis or its box. */
@@ -377,6 +405,70 @@ async function expectOnOneLine(word: Locator, what: string): Promise<void> {
   ).toBe(1);
 }
 
+/*
+ * A block's header and tabs at the narrowest screen, at both ends of the
+ * text sizes: the street under the name reads whole, the tabs keep space
+ * between their edges and their words, and the form still opens with its
+ * unit field's first line clear of the docked Save, which the taller tabs and
+ * a wrapping street once pushed under it, and the way back once did too, when
+ * it alone made the stacked header a row taller.
+ */
+async function expectBlockHeaderAndTabs(page: Page, screen: string): Promise<void> {
+  const phone = page.viewportSize();
+  await page.setViewportSize({ width: 320, height: 568 });
+  const tabs = page.getByRole("tab");
+  for (const size of ["16px", CAP]) {
+    await atSize(page, size);
+    const what = `${screen} at 320px and ${size}`;
+    await expectWhole(page.getByText("Ang Mo Kio Ave 3"), `the street on ${what}`);
+    for (const tab of await tabs.all()) {
+      /* The words as drawn, not the padding: each line of the label sits
+         inside its tab with room at both edges, however it wraps, and wraps
+         no further than "All units" over its count. */
+      const lines = await tab.evaluate((element) => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        const box = element.getBoundingClientRect();
+        const drawn = [...range.getClientRects()].filter((line) => line.width > 0);
+        return {
+          rows: new Set(drawn.map((line) => Math.round(line.top))).size,
+          room: Math.min(
+            ...drawn.map((line) => Math.min(line.left - box.left, box.right - line.right)),
+          ),
+        };
+      });
+      expect(lines.rows, `the lines of a tab's words on ${what}`).toBeLessThanOrEqual(2);
+      expect(lines.room, `the room between a tab's edge and its words on ${what}`).toBeGreaterThan(
+        4,
+      );
+    }
+    /* Equal tabs, whatever their words. */
+    const widths = await Promise.all((await tabs.all()).map((tab) => tab.boundingBox()));
+    expect(
+      Math.abs((widths[0]?.width ?? 0) - (widths[1]?.width ?? 1)),
+      `the difference in the tabs' widths on ${what}`,
+    ).toBeLessThan(1);
+    /* At the base size no taller than the 44px target, as before the padding. */
+    if (size === "16px") {
+      expect((await tabs.first().boundingBox())?.height, `the tabs on ${what}`).toBeLessThanOrEqual(
+        44,
+      );
+    }
+    await expect.poll(() => screenFaults(page), { message: what }).toEqual([]);
+  }
+  /* As the form opens, at the largest text: the unit field's top edge in
+     view and uncovered with no scroll (the field itself is taller than the
+     room that screen leaves), and the chrome leaving half the screen. */
+  expect(await page.evaluate(() => window.scrollY), `${screen}, opened scrolled`).toBe(0);
+  await expectInView(
+    page.getByLabel("Unit number"),
+    `the unit number on ${screen} at 320px`,
+    "first line",
+  );
+  expect(await chromeShare(page), `the chrome on ${screen} at 320px`).toBeLessThanOrEqual(0.5);
+  if (phone !== null) await page.setViewportSize(phone);
+}
+
 async function expectFits(page: Page, screen: string, ready: Locator): Promise<void> {
   await expect(ready).toBeVisible();
   await expect.poll(() => screenFaults(page), { message: screen }).toEqual([]);
@@ -399,7 +491,7 @@ const LISTED_UNIT = "#05-123";
 /* #06-201 in the seed: never answered, and nothing asked for. */
 const QUIET_HOUSEHOLD = "00000000-0000-4000-8003-000000000003";
 
-test("a member's screens fit at the largest text", async ({ memberPage: page, adminApi }) => {
+test("a member's screens fit at the largest text @wide", async ({ memberPage: page, adminApi }) => {
   const running = await ensureActiveSession(adminApi);
   const recorded = await page.request.post("/api/visits", {
     data: {
@@ -429,6 +521,11 @@ test("a member's screens fit at the largest text", async ({ memberPage: page, ad
   await unit.click();
   await expectFits(page, "amending a visit", page.getByRole("dialog"));
   await page.keyboard.press("Escape");
+  /* After the press on Add details: waiting for the street is waiting for
+     the session, which is the race #181 still tracks (D-181-8). Opened
+     afresh, as a form is. */
+  await page.goto(`/blocks/${SEED_BLOCK}`);
+  await expectBlockHeaderAndTabs(page, "the block screen");
 
   await page.goto("/history");
   await atCap(page);
@@ -478,9 +575,38 @@ test("a member's screens fit at the largest text", async ({ memberPage: page, ad
   await expectFits(page, "Account", page.getByRole("heading", { level: 1 }));
   // Its Save is docked, so no banner may float over it.
   await expectTappable(page.getByRole("button", { name: "Save name" }), "Save name");
+
+  // The policy link ends the page, and is never under the nav (#273).
+  const policy = page.getByRole("link", { name: "Privacy policy" });
+  await policy.scrollIntoViewIfNeeded();
+  const top = (await policy.boundingBox())?.y ?? Infinity;
+  expect(top, "the link's top is above the nav's").toBeLessThan(await footTop(page));
+  await expectTappable(policy, "Privacy policy");
+
+  await page.goto("/privacy");
+  await atCap(page);
+  await expectFits(page, "the privacy policy", page.getByRole("heading", { level: 1 }));
 });
 
-test("an admin's screens fit at the largest text", async ({ adminPage: page, adminApi }) => {
+test("the privacy policy opens from sign-in, fits at the largest text, and goes back (#273)", async ({
+  page,
+}) => {
+  await page.goto("/sign-in");
+  await atCap(page);
+  const link = page.getByRole("link", { name: "Privacy policy" });
+  await expectFits(page, "Sign in", link);
+
+  await link.click();
+  await page.waitForURL("**/privacy");
+  await atCap(page);
+  await expectFits(page, "the privacy policy", page.getByRole("heading", { level: 1 }));
+  await expect(page.getByText(E2E_OPERATOR).first()).toBeVisible();
+
+  await page.getByRole("link", { name: "Back" }).click();
+  await page.waitForURL("**/sign-in");
+});
+
+test("an admin's screens fit at the largest text @wide", async ({ adminPage: page, adminApi }) => {
   const id = await ensureActiveSession(adminApi);
   await page.goto("/admin/sessions");
   await atCap(page);
@@ -512,7 +638,22 @@ test("an admin's screens fit at the largest text", async ({ adminPage: page, adm
 
   await page.goto("/admin/history");
   await atCap(page);
-  await expectFits(page, "All records", page.locator('main a[href^="/households/"]').first());
+  /* A household's door is a link below lg and a button that opens its history from it. */
+  await expectFits(
+    page,
+    "All records",
+    page
+      .locator('main a[href^="/households/"], main button:has(.sr-only:text-is("History for"))')
+      .locator("visible=true")
+      .first(),
+  );
+  /* Clear filters shows only with a filter set, and "Filters cleared." that takes its place is wider (#365). */
+  await page.getByLabel("Filter by interest level").selectOption("high");
+  await expectFits(
+    page,
+    "All records with a filter set",
+    page.getByRole("button", { name: "Clear filters" }),
+  );
 
   await page.goto("/admin/attention");
   await atCap(page);
@@ -567,7 +708,7 @@ test("a member's page fits at the largest text, whatever the length of their ema
 }) => {
   const added = await adminApi.post("/api/users", {
     data: {
-      email: `nurul.aisyah.binte.rahman.${String(Date.now())}@example.com.sg`,
+      email: `nurul.aisyah.binte.rahman.${randomUUID()}@example.com.sg`,
       name: "Nurul Aisyah",
       password: SEED_PASSWORD,
     },
@@ -846,6 +987,51 @@ test.describe("with a home indicator", () => {
       )
       .toBe(16);
   });
+
+  /* Held above the nav the bar's bottom is the nav's, whose padding covers
+     the indicator. Where no nav is drawn (the offline shell sets these two
+     on <html>, D-77-12) it sits on the screen's edge and fills the strip
+     itself: it had been left floating 34px up with the page showing under. */
+  test("the docked Save sits on the bottom edge, and fills the inset where the nav is gone", async ({
+    memberPage: page,
+  }) => {
+    await page.route(/\/_next\/static\/[^?]*\.css(\?|$)/, async (route) => {
+      const response = await route.fetch();
+      const css = await response.text();
+      await route.fulfill({
+        status: response.status(),
+        contentType: "text/css; charset=utf-8",
+        body: css.replaceAll("env(safe-area-inset-bottom)", "34px"),
+      });
+    });
+    await page.goto(`/blocks/${SEED_BLOCK}`);
+    await untilLive(page);
+    const bar = page.locator('[data-dock="nav"]');
+    /* A short page leaves the bar where it falls; pinned, it meets the foot. */
+    await page.evaluate(() => {
+      const filler = document.createElement("div");
+      filler.style.height = "3000px";
+      document.querySelector('[data-dock="nav"]')?.before(filler);
+      window.scrollTo(0, 0);
+    });
+    const gap = () =>
+      bar.evaluate((element) => {
+        const at = element.getBoundingClientRect();
+        return {
+          below: Math.round(window.innerHeight - at.bottom),
+          padding: getComputedStyle(element).paddingBottom,
+        };
+      });
+    // On the nav, 64px tall with its own 34px: the bar's padding is its own.
+    expect(await gap()).toEqual({ below: 98, padding: "12px" });
+
+    await page.evaluate(() => {
+      const root = document.documentElement.style;
+      root.setProperty("--nav-height", "0px");
+      root.setProperty("--nav-inset", "0px");
+    });
+    expect(await gap()).toEqual({ below: 0, padding: "46px" });
+  });
 });
 
 /* From the default to the cap: the iOS sizes past Large (21px, 23px), and
@@ -966,19 +1152,6 @@ test.describe("as the session answers", () => {
     memberPage: page,
     adminApi,
   }) => {
-    /* Each answer waits for the test: a route that let one through lets
-       every later one through too. */
-    const holdBack = async (url: string): Promise<() => void> => {
-      await page.unroute(url);
-      const held = Promise.withResolvers<undefined>();
-      await page.route(url, async (route) => {
-        await held.promise;
-        await route.continue();
-      });
-      return () => {
-        held.resolve(undefined);
-      };
-    };
     const line = page.locator("#unit-history");
     const seeHistory = line.getByRole("button", { name: "See history" });
     const unit = page.getByLabel("Unit number");
@@ -996,7 +1169,7 @@ test.describe("as the session answers", () => {
        16px, and 17px, an iPhone's default. */
     await listSeededHousehold(adminApi);
     for (const size of ["16px", "17px", CAP]) {
-      const history = await holdBack("**/api/households/*");
+      const history = await holdBack(page, "**/api/households/*");
       await page.goto(`/blocks/${SEED_BLOCK}?unit=${encodeURIComponent(LISTED_UNIT)}`);
       await atSize(page, size);
       await untilLive(page);
@@ -1055,7 +1228,7 @@ test.describe("as the session answers", () => {
       }
     }
 
-    let answer = await holdBack("**/api/sessions/active");
+    let answer = await holdBack(page, "**/api/sessions/active");
     await page.setViewportSize({ width: 320, height: 568 });
     await page.goto(`/blocks/${SEED_BLOCK}`);
     await atCap(page);
@@ -1067,22 +1240,85 @@ test.describe("as the session answers", () => {
 
     await startFollowUpSession(adminApi);
     try {
-      answer = await holdBack("**/api/sessions/active");
-      const history = await holdBack("**/api/households/*");
-      await page.goto(`/blocks/${SEED_BLOCK}?unit=${encodeURIComponent(LISTED_UNIT)}`);
+      /* The listed unit's thread is on top, above the interest level (#275).
+         Tapped from the Session screen, which holds it, the thread is there
+         on the first paint and nothing under it moves as the session
+         answers, bar the notice and the chips that land above it. */
+      await page.unroute("**/api/sessions/active");
+      await page.goto("/");
+      /* A load resets the text size, so it is set before the form first draws. */
       await atCap(page);
+      await expect.poll(() => threadsOnPhone(page)).toBe(1);
+      const row = page
+        .getByRole("region", { name: "Households to revisit" })
+        .locator(`a[href*="?unit=${encodeURIComponent(LISTED_UNIT)}"]`);
+      await expect(row).toBeVisible();
+      answer = await holdBack(page, "**/api/sessions/active");
+      const history = await holdBack(page, "**/api/households/*");
+      /* Taken in the commit that first draws Medium, before any paint and
+         before this test waits on anything. */
+      await page.evaluate(() => {
+        const seen = window as unknown as { firstForm?: { thread: boolean; gap: number } };
+        delete seen.firstForm;
+        const watch = new MutationObserver(() => {
+          const medium = document.querySelector('input[type="radio"][value="medium"]');
+          if (medium === null) return;
+          watch.disconnect();
+          const thread = document.querySelector('[aria-label="What we know about this unit"]');
+          const at = medium.getBoundingClientRect().top;
+          seen.firstForm = {
+            thread: thread !== null,
+            gap: thread === null ? 0 : at - thread.getBoundingClientRect().top,
+          };
+        });
+        watch.observe(document.body, { childList: true, subtree: true });
+      });
+      await row.click();
+      await page.waitForURL(/\/blocks\/.*\?unit=/);
       await untilLive(page);
+      const thread = page.getByRole("region", { name: "What we know about this unit" });
+      await expect(thread).toBeVisible();
+      const medium = page.getByRole("radio", { name: "Medium" });
+      /* The notice and the chips land between the unit field and the thread
+         (#200, accepted in D-200-3): the field holds its place, and Medium
+         keeps its distance from the thread it sits under. */
+      const gapBelowThread = async () => {
+        const [at, top] = await Promise.all([medium.boundingBox(), thread.boundingBox()]);
+        if (at === null || top === null) throw new Error("No Medium or thread to measure");
+        return at.y - top.y;
+      };
       const opened = await unit.boundingBox();
-      expect(opened, "the unit field as the screen opens").not.toBeNull();
+      const gap = await gapBelowThread();
+      /* Measured in the page like the first draw, not by the browser's
+         box: the two can differ by a subpixel on WebKit. */
+      const settled = await page.evaluate(() => {
+        const medium = document.querySelector('input[type="radio"][value="medium"]');
+        const thread = document.querySelector('[aria-label="What we know about this unit"]');
+        if (medium === null || thread === null) throw new Error("No Medium or thread to measure");
+        return medium.getBoundingClientRect().top - thread.getBoundingClientRect().top;
+      });
+      const first = await page.evaluate(
+        () =>
+          (window as unknown as { firstForm?: { thread: boolean; gap: number } }).firstForm ?? null,
+      );
+      expect(first?.thread, "the thread is on the form's first paint, not after the copy").toBe(
+        true,
+      );
+      expect(first?.gap, "Medium under the thread, from the first paint to all landed").toBeCloseTo(
+        settled,
+        0,
+      );
       answer();
-      await expect(page.getByText(/Only units on the list can be recorded/)).toBeVisible();
+      await expect(page.getByText(/You can record any unit in this block/)).toBeVisible();
       await expect(page.getByRole("heading", { level: 1, name: "Blk 123" })).toBeVisible();
+      await expect(page.getByRole("list", { name: "On the list in this block" })).toBeVisible();
       expect(await unit.boundingBox(), "the unit field as a follow-up session answers").toEqual(
         opened,
       );
-
-      await expect(page.getByRole("list", { name: "On the list in this block" })).toBeVisible();
+      expect(await gapBelowThread(), "Medium under the thread as the session answers").toBe(gap);
       await expect(line).toHaveText("Checking this unit's history…");
+      await expect(thread).toBeVisible();
+      await expect(thread).toContainText("Polite but not interested");
       const tapped = [
         line,
         page.getByRole("radio", { name: "Medium" }),
@@ -1093,9 +1329,6 @@ test.describe("as the session answers", () => {
         null,
       );
       history();
-      await expect(
-        page.getByRole("region", { name: "What we know about this unit" }),
-      ).toBeVisible();
       await expect(seeHistory).toBeVisible();
       expect(
         await Promise.all(tapped.map((target) => target.boundingBox())),
@@ -1105,7 +1338,94 @@ test.describe("as the session answers", () => {
       await endActiveSession(adminApi);
     }
   });
+
+  /*
+   * The street under the block's name is held to one line, as the generic
+   * line it replaces is: let to wrap, "Bishan St 13" took one line where
+   * "One unit at a time." took two at 320px and the form rose 28px, and
+   * "Bukit Batok West Avenue 6" took two where it took one at 393px and the
+   * form fell 28px, under a press already on its way (#199).
+   */
+  test("the block's header is as tall for its street as for the line before it", async ({
+    memberPage: page,
+    adminApi,
+  }) => {
+    const header = page.locator("main header").first();
+    const heightOf = async (): Promise<number> => {
+      const box = await header.boundingBox();
+      if (box === null) throw new Error("No header to measure");
+      return Math.round(box.height * 10) / 10;
+    };
+    const unit = page.getByLabel("Unit number");
+    const shapes = [
+      { width: 320, height: 568 },
+      { width: 393, height: 727 },
+    ];
+    const originally = "Ang Mo Kio Ave 3";
+    try {
+      for (const street of ["Bishan St 13", originally, "Bukit Batok West Avenue 6"]) {
+        const renamed = await adminApi.patch(`/api/blocks/${SEED_BLOCK}`, { data: { street } });
+        expect(renamed.ok(), `renaming the block to ${street}`).toBe(true);
+        const release = await holdBack(page, "**/api/sessions/active");
+        await page.goto(`/blocks/${SEED_BLOCK}`);
+        await untilLive(page);
+        await expect(page.getByRole("heading", { level: 1, name: "Record a visit" })).toBeVisible();
+        await expect(page.getByRole("tab", { name: /^All units/ })).toBeVisible();
+
+        const before = new Map<string, { header: number; unit: number }>();
+        for (const shape of shapes) {
+          await page.setViewportSize(shape);
+          for (const size of ["16px", CAP]) {
+            await atSize(page, size);
+            const top = (await unit.boundingBox())?.y ?? -1;
+            before.set(`${String(shape.width)} ${size}`, { header: await heightOf(), unit: top });
+          }
+        }
+        release();
+        await expect(page.getByRole("heading", { level: 1, name: "Blk 123" })).toBeVisible();
+        for (const shape of shapes) {
+          await page.setViewportSize(shape);
+          for (const size of ["16px", CAP]) {
+            await atSize(page, size);
+            const key = `${String(shape.width)} ${size}`;
+            const what = `${street} at ${key}`;
+            const was = before.get(key);
+            expect(await heightOf(), `the header's height for ${what}`).toBe(was?.header);
+            expect((await unit.boundingBox())?.y, `the unit field for ${what}`).toBe(was?.unit);
+            /* No taller than the 44px a header with a subtitle was before. */
+            if (size === "16px")
+              expect(was?.header, `the header at 16px, ${what}`).toBeLessThanOrEqual(44);
+          }
+        }
+      }
+    } finally {
+      await adminApi.patch(`/api/blocks/${SEED_BLOCK}`, { data: { street: originally } });
+      await page.unroute("**/api/sessions/active");
+    }
+  });
 });
+
+/* The units' threads the phone has kept for recording offline (#275). */
+function threadsOnPhone(page: Page): Promise<number> {
+  return page.evaluate(
+    () =>
+      new Promise<number>((resolve) => {
+        const open = indexedDB.open("door-to-door-local");
+        open.onupgradeneeded = () => {
+          open.result.createObjectStore("copy");
+        };
+        open.onsuccess = () => {
+          const db = open.result;
+          const get = db.transaction("copy").objectStore("copy").get("current");
+          get.onsuccess = () => {
+            const copy = get.result as { threads?: unknown[] } | undefined;
+            db.close();
+            resolve(copy?.threads?.length ?? 0);
+          };
+        };
+      }),
+  );
+}
 
 /* The blocks the phone has kept for recording offline. */
 function blocksOnPhone(page: Page): Promise<string[]> {
@@ -1300,13 +1620,11 @@ test.describe("without signal", () => {
     await page.goto("/offline");
     await page.getByRole("button", { name: /^Continue as / }).click();
     const open = async () => {
-      await page.evaluate(() => {
-        window.scrollTo(0, 0);
-      });
       await page.getByRole("button", { name: /^Blk 123/ }).click();
       await expect(page.getByRole("heading", { level: 1, name: "Blk 123" })).toBeVisible();
     };
     await open();
+    await expectBlockHeaderAndTabs(page, "the offline shell's block");
     await expectFormOpensInView(page, "offline");
 
     /* Then with records waiting: two saved here, and the block opened again. */
@@ -1366,9 +1684,9 @@ test.describe("a follow-up session", () => {
     await endActiveSession(adminApi);
   });
 
-  /* As a thumb does: down to the interest level. The door's history lands
-     after it, at the end of the form, so a tap made as it lands meets what
-     it aimed at (#196). */
+  /* As a thumb does: down to the interest level. The unit's thread is above
+     it (#275) and, opened cold, lands late: a spec that scrolls before it
+     does is measuring a page that then shrinks, so wait for it first. */
   async function pickMedium(page: Page): Promise<void> {
     await page.evaluate(() => {
       window.scrollTo(0, document.body.scrollHeight);
@@ -1596,6 +1914,9 @@ test.describe("a follow-up session", () => {
       await page.goto(`/blocks/${SEED_BLOCK}?unit=${encodeURIComponent(LISTED_UNIT)}`);
       await untilLive(page);
       await atCap(page);
+      await expect(
+        page.getByRole("region", { name: "What we know about this unit" }),
+      ).toBeVisible();
       /* Weak signal: the first send hangs until the test lets it go, then
          every one fails. */
       const held = Promise.withResolvers<undefined>();

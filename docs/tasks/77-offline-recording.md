@@ -21,7 +21,7 @@ Owner decisions are marked **(owner)**.
   `copy`, key `current`), opened per operation and never the queue's `door-to-door`.**
   _Why:_ clearing it then cannot touch queued records (D-33-1), the queue needs no
   version bump that an older tab would block, and the worker opens neither (D-32-5).
-- **D-77-3 · Copy contents (owner, option A).** The member's id and name, the outing,
+- **D-77-3 · Copy contents (owner, option A).** _Refined by D-297-5: a copy holding an unknown interest level or religion is kept, not deleted as invalid._ The member's id and name, the outing,
   and per opened block the `Block` plus the full `HouseholdSummary[]` as the online block
   screen got them (name, contact, religion, latest visit with notes, follow-up count).
   Checked with the generated Zod on read; anything invalid is deleted. _Why:_ the shell
@@ -29,14 +29,17 @@ Owner decisions are marked **(owner)**.
   (D-33-8) it is a disposable cache. _Refined by D-117-17:_ `v: 2` adds a follow-up
   session's list; a `v: 1` copy is read as `v: 2` with no list, not deleted. _Refined by
   D-117-48:_ the shell may build a block never opened from that list, with only its
-  listed households; the copy itself is unchanged.
+  listed households. _Refined by D-278-3/4:_ the copy also holds the session's blocks
+  (`outingBlocks`, `v: 4`); the copy is otherwise unchanged.
 - **D-77-4 · Filled from the outing and block screens on success.** A `404` outing
   empties the blocks, another outing resets them, and a block no longer on the outing is
   dropped. A block screen notes the outing too, so a block opened from a link is kept.
-  Other errors write nothing. _Why:_ "blocks opened tonight" means this outing's, and the
-  shell must not offer a block `/visits/sync` would refuse. _Refined by D-117-48:_ with a
-  follow-up session's list saved, the shell offers the list's blocks only.
-- **D-77-5 · Usable for 12 h from the last write (owner).** Exactly 12 h is usable.
+  Other errors write nothing. _Noted by D-313-1:_ "on success" means when the answer lands or
+  when the writer goes live, whichever is later. _Why:_ "blocks opened tonight" means this outing's, and the
+  shell must not offer a block `/visits/sync` would refuse. ~~_Refined by D-117-48:_ with a
+  follow-up session's list saved, the shell offers the list's blocks only.~~ _Superseded by
+  D-278-1:_ a follow-up session's shell offers every block the session has.
+- **D-77-5 · Usable for 12 h from the last write (owner).** _Refined by D-279-17: an expired copy is purged at app start for every owner; by D-279-28: each saved block also expires 12 h after its own read._ Exactly 12 h is usable.
   _Why:_ an evening's outing, inside D-33-9's 24 h, so sent records are still there to
   list. _Refined by D-129-8:_ a copy past its 12 h is deleted when it is read.
 - **D-77-6 · Cleared on every sign-in and sign-out, and whenever a signed-in page sees
@@ -76,7 +79,7 @@ Owner decisions are marked **(owner)**.
   back to the blocks. _Refined by D-117-48:_ after "Continue as" the shell opens the
   block (and unit) the failed address named; in a follow-up session the way back is "The
   list". _Refined by D-117-63:_ the chrome reads the rendered route, not the address, so
-  the hidden nav holds while hydrating.
+  the hidden nav holds while hydrating. _Refined by D-283-6:_ `--nav-inset` is 0 on the shell too, so Save fills the home indicator's inset itself.
 - **D-77-13 · Shell units cannot be tapped, and a record sent after its block's copy
   stays listed, marked "Sent".** Decided by `syncedAt`, not `enqueuedAt`. _Why:_ D-33-13;
   the shell cannot re-read the server, and a record queued before a re-read but sent

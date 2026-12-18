@@ -25,6 +25,7 @@
   --app-interest-medium: oklch(0.72 0.15 75);
   --app-interest-low: oklch(0.65 0.13 40);
   --app-interest-none: oklch(0.62 0.01 250);
+  --app-interest-declined: oklch(0.45 0.02 250);
   /* Amber is too light to read as small text on white; this one is 4.5:1. */
   --app-interest-medium-text: oklch(0.5 0.11 75);
 
@@ -55,8 +56,21 @@
   --reader-size: var(--reader-rem);
 
   /* The bottom nav's height. The offline shell, which has no nav, sets it to
-     0 on <html>, so the Save bar sits on the bottom edge there. */
+     0 on <html>, and so does the left rail from lg (below), so the Save bar
+     sits on the bottom edge there. */
   --nav-height: calc(var(--chrome-rem) * 4);
+  /* The home indicator's room the nav's own padding already covers. Where the
+     nav is not drawn along the bottom (the rail, the offline shell) it is 0,
+     so a bar above-nav sits on the screen's edge and fills the inset with its
+     own padding (dock-pb) rather than leaving a strip under it (D-111-20). */
+  --nav-inset: env(safe-area-inset-bottom);
+  /* A focused line's outline (3px and its offset) falls outside its box, so
+     what scrolls it clear of a fixed edge leaves this much more. */
+  --focus-room: 4px;
+  /* How far the page and its fixed banners stand clear of the left rail: set
+     only from 1024px, and only while the nav is drawn (D-283-5). */
+  --rail-offset: 0px;
+  --rail-width: calc(var(--chrome-rem) * 5);
 
   /*
    * Large text on a phone. CSS has no condition on the screen's height
@@ -102,6 +116,7 @@
     --app-interest-medium: oklch(0.8 0.14 75);
     --app-interest-low: oklch(0.72 0.14 40);
     --app-interest-none: oklch(0.6 0.01 250);
+    --app-interest-declined: oklch(0.95 0.02 250);
     --app-interest-medium-text: oklch(0.8 0.14 75);
 
     --material-edge: oklch(1 0 0 / 0.1);
@@ -126,7 +141,40 @@
   }
 }
 
+/* From 1024px the nav is a left rail, so there is no bottom bar for the Save
+   bar to meet (D-283-6). */
+@media (width >= 64rem) {
+  :root {
+    --nav-height: 0px;
+    --nav-inset: 0px;
+  }
+  :root:has(nav[data-primary-nav]) {
+    --rail-offset: var(--rail-width);
+  }
+}
+
 @theme inline {
+  /* The bands (D-283-1): the roomier phone from sm, the website from lg.
+     use-wide-screen.test.ts ties WIDE_QUERY to --breakpoint-lg. */
+  --breakpoint-sm: 40rem;
+  --breakpoint-lg: 64rem;
+
+  /* Widths in reader-rems, so a column keeps its measure as the text grows
+     (D-283-3); `max-w-column` and the rest come from these. */
+  --container-column: calc(var(--reader-rem) * 48);
+  --container-page: calc(var(--reader-rem) * 80);
+  --container-sheet: calc(var(--reader-rem) * 40);
+  --container-dialog: calc(var(--reader-rem) * 28);
+  --container-panel: calc(var(--reader-rem) * 32);
+  /* The pane beside the planner's table: its table needs 36rem of its own
+     (below) in a 1024px screen, so the pane stays narrow. */
+  --container-plan-pane: calc(var(--reader-rem) * 16);
+
+  /* Where a sheet, a centred dialog and a side panel cast theirs. */
+  --shadow-sheet: 0 -0.5rem 2rem rgb(0 0 0 / 0.18);
+  --shadow-dialog: 0 0.5rem 2rem rgb(0 0 0 / 0.18);
+  --shadow-panel: -0.5rem 0 2rem rgb(0 0 0 / 0.18);
+
   --color-background: var(--app-bg);
   --color-surface: var(--app-surface);
   --color-surface-muted: var(--app-surface-muted);
@@ -143,6 +191,7 @@
   --color-interest-medium: var(--app-interest-medium);
   --color-interest-low: var(--app-interest-low);
   --color-interest-none: var(--app-interest-none);
+  --color-interest-declined: var(--app-interest-declined);
   --color-interest-medium-text: var(--app-interest-medium-text);
 
   /* The platform's own face: SF on Apple devices, Roboto on Android. It ships
@@ -180,7 +229,15 @@
 
 /* Sits just above the fixed bottom nav, clearing the home indicator too. */
 @utility above-nav {
-  bottom: calc(var(--nav-height) + env(safe-area-inset-bottom));
+  bottom: calc(var(--nav-height) + var(--nav-inset));
+}
+
+/* The bottom padding of a bar held above-nav: its own 12px, plus the home
+   indicator's room the nav is not there to cover (--nav-inset). 12px is
+   0.75 of the reader's text size, as the floating banner's pt-3 is; inside
+   chrome-size --reader-rem is 16px, so the docked bar keeps 12px. */
+@utility dock-pb {
+  padding-bottom: calc(var(--reader-rem) * 0.75 + env(safe-area-inset-bottom) - var(--nav-inset));
 }
 
 /* Scrolled to clear of what stays put: the sync row pinned on top (44px,
@@ -204,6 +261,32 @@
   );
 }
 
+/* scroll-clear-nav's bottom alone, to go beside a utility that sets the top
+   (scroll-clear-list-head): a row's sentence is a card on a phone, with
+   nothing else to keep it clear of the nav. */
+@utility scroll-clear-nav-bottom {
+  scroll-margin-bottom: calc(
+    var(--nav-height) + env(safe-area-inset-bottom) + var(--banner-bottom, 0px)
+  );
+}
+
+/* scroll-clear-nav, with room for the outline of the sentence that takes
+   focus, which a row's going leaves where the row was: flush against the nav
+   its ring would sit under it. */
+@utility scroll-clear-sentence {
+  scroll-margin-top: calc(var(--banner-top, 0px) + var(--chrome-rem) * 3.5);
+  scroll-margin-bottom: calc(
+    var(--nav-height) + env(safe-area-inset-bottom) + var(--banner-bottom, 0px) + var(--focus-room)
+  );
+}
+
+/* scroll-clear-sentence's bottom alone, beside scroll-clear-list-head. */
+@utility scroll-clear-sentence-bottom {
+  scroll-margin-bottom: calc(
+    var(--nav-height) + env(safe-area-inset-bottom) + var(--banner-bottom, 0px) + var(--focus-room)
+  );
+}
+
 /* A sheet's scrolling body: what takes focus is brought 16px clear of the
    SheetActions docked at its foot, as tall as the bar is drawn
    (--sheet-actions, measured in sheet.tsx). That is 80px at the base size
@@ -222,7 +305,7 @@
    pinned (docked-actions.tsx). */
 @utility below-by-nav {
   position: relative;
-  top: calc(var(--nav-height) + env(safe-area-inset-bottom));
+  top: calc(var(--nav-height) + var(--nav-inset));
 }
 
 /*
@@ -329,7 +412,7 @@
 }
 
 /*
- * As tall as its words would be if they read data-hold instead, as well as
+ * As wide and as tall as its words would be if they read data-hold instead, as well as
  * its own: the held words are laid out invisibly in the same cell, so the
  * words changing to them moves nothing below. They come from CSS, so they
  * are in no text a test or a screen reader reads. Its words go in one child.
@@ -397,6 +480,21 @@
   container: saved-line / inline-size;
 }
 
+/* The line's least height with an offer and Back to the list under it: two
+   compact targets, the padding and the border. Where the offer sits beside
+   the words it is hidden until it arrives, so without this the first row
+   grows from a text line to a target as the send lands. */
+@utility min-h-offer-back {
+  min-height: calc(
+    10px + 2 *
+      clamp(
+        max(44px, calc(var(--reader-rem) * 1.5)),
+        calc(var(--reader-rem) * 2.75 - var(--short-by)),
+        calc(var(--reader-rem) * 2.75)
+      )
+  );
+}
+
 @utility offer-row {
   @container saved-line (width < 18.75rem) {
     flex-basis: 100%;
@@ -430,6 +528,141 @@
     calc(var(--reader-rem) * 1.25 - var(--short-by)),
     calc(var(--reader-rem) * 1.25)
   );
+}
+
+/*
+ * A table, only where there is room for one: from lg, and when its own box
+ * (a `@container/data-table` wrapper) is 36rem wide. Anywhere else, large
+ * text and the roomier phone included, the rows stay the cards they are on a
+ * phone (D-283-14). In root rems, so the text size moves it.
+ */
+@custom-variant tabular {
+  @media (width >= 64rem) {
+    @container data-table (width >= 36rem) {
+      @slot;
+    }
+  }
+}
+
+/*
+ * The Sessions table, which has six columns and an action: a table from lg
+ * once its box is 46rem wide, where `tabular` asks for 36rem. It needs about
+ * 41rem in the widest font measured (DejaVu Sans, 40.8rem at every size; the
+ * title may wrap anywhere), so 46rem leaves 5rem to spare; at 24px text on a
+ * 1024px screen (about 40rem) and larger it keeps the cards instead.
+ */
+@custom-variant wide-table {
+  @media (width >= 64rem) {
+    @container data-table (width >= 46rem) {
+      @slot;
+    }
+  }
+}
+
+/*
+ * The admin lists' tables (Needs a return visit, Records), which have six
+ * columns: a table from lg once its box is 50rem wide. With a long note in
+ * the session, Needs a return visit needs 39.9rem and Records 45.4rem in the
+ * default font and 48.3rem in Verdana, the widest face measured, the same at
+ * every size from 16 to 24px. So 50rem leaves 1.7rem to spare in the worst
+ * case. Records' Member cell has a minimum of 8rem, since a team chip may
+ * wrap anywhere (a long name must never widen the table) and would otherwise
+ * shrink to a letter or two when a long note takes the room. Under 50rem, 24px
+ * text on a 1024px screen included, the rows keep their cards.
+ */
+@custom-variant list-table {
+  @media (width >= 64rem) {
+    @container data-table (width >= 50rem) {
+      @slot;
+    }
+  }
+}
+
+/*
+ * The planner's two panes (the picker's rows beside their filters, All records'
+ * households beside theirs), only where the list keeps its 36rem table beside
+ * the pane (16 reader-rem), the gap and the form's padding: a `@container/plan`
+ * wrapper 55rem wide, from lg. Under that the pane stacks under the list, as
+ * on a phone, rather than squeeze it narrower than the pane (D-283-16).
+ */
+@custom-variant planner {
+  @media (width >= 64rem) {
+    @container plan (width >= 55rem) {
+      @slot;
+    }
+  }
+}
+
+/*
+ * The pinned bar's drawn height (its 44px minimum, without the margin the
+ * held row has below it), while it is pinned (the bar marks itself
+ * data-sync-pinned). Quiet, it scrolls away with the page and holds nothing.
+ */
+:root:has([data-sync-pinned]) {
+  --sync-row: calc(var(--chrome-rem) * 2.75);
+}
+
+/*
+ * Where a sticky pane sticks: under the pinned sync row, if there is one, and
+ * any banner. A sheet's body is its own scroller, past all of that.
+ */
+@utility sticky-below-sync {
+  top: calc(var(--banner-top, 0px) + var(--sync-row, 0px));
+
+  [data-sheet-body] & {
+    top: 0;
+  }
+}
+
+/* A row brought into view clears a sticky table header (44px at the reader's
+   size). Focus scrolls the control itself, not its row, so they carry it too,
+   but only where the head is sticky: as cards a tile taller than the room
+   left after that margin was lined up by its top, its foot under the bar. */
+@utility scroll-clear-table-head {
+  --head-clear: calc(var(--banner-top, 0px) + var(--sync-row, 0px) + var(--reader-rem) * 2.75);
+  scroll-margin-top: var(--head-clear);
+
+  @media (width >= 64rem) {
+    @container data-table (width >= 36rem) {
+      & :is(input, label, button) {
+        scroll-margin-top: var(--head-clear);
+      }
+    }
+  }
+
+  [data-sheet-body] & {
+    --head-clear: calc(var(--reader-rem) * 2.75);
+  }
+}
+
+/* scroll-clear-table-head, for the tables that are one from 50rem (list-table). */
+@utility scroll-clear-list-head {
+  --head-clear: calc(var(--banner-top, 0px) + var(--sync-row, 0px) + var(--reader-rem) * 2.75);
+  scroll-margin-top: var(--head-clear);
+
+  @media (width >= 64rem) {
+    @container data-table (width >= 50rem) {
+      & :is(input, label, button) {
+        scroll-margin-top: var(--head-clear);
+      }
+    }
+  }
+}
+
+/*
+ * space-y-5 between a screen's parts, or 0.5 reader-rem on a short screen:
+ * the offline shell's banner can wrap to three lines, and 1.25 reader-rems
+ * above and below it left the unit field's first line under the docked Save
+ * at 320x568 and 32px.
+ */
+@utility space-y-compact {
+  :where(& > :not(:last-child)) {
+    margin-bottom: clamp(
+      calc(var(--reader-rem) * 0.5),
+      calc(var(--reader-rem) * 1.25 - var(--short-by)),
+      calc(var(--reader-rem) * 1.25)
+    );
+  }
 }
 
 /* The sync bar, pinned under any banner and beneath every sheet. */
@@ -509,6 +742,26 @@
   &:active:not(:disabled) {
     opacity: 1;
     background-color: var(--app-surface-muted);
+    transition-duration: 0s;
+  }
+}
+
+/* A row pressed anywhere in a label it holds, as a tap on its tick is, or on
+   its one row action (`data-row-action`), whose box spans the row. */
+@utility press-row-within {
+  &:has(label:active, [data-row-action]:active) {
+    background-color: var(--app-surface-muted);
+  }
+}
+
+/* A cell that dims with its row's link on a press (`group/row`), though it is
+   not tappable itself: the base layer's own dim, for a cell the link covers. */
+@utility press-dim-with-row {
+  transition-property: opacity;
+  transition-duration: var(--press-release);
+  transition-timing-function: var(--ease-out-soft);
+  .group\/row:has(a:active) & {
+    opacity: 0.6;
     transition-duration: 0s;
   }
 }

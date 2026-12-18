@@ -4,7 +4,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { FollowUpSheet } from "@/components/follow-ups/follow-up-sheet";
 import { PromoteButton } from "@/components/follow-ups/promote-button";
 import { BackLink } from "@/components/ui/back-link";
-import { HouseholdHistoryPanel } from "@/components/households/household-history";
+import {
+  type HistoryPanelHandle,
+  HouseholdHistoryPanel,
+} from "@/components/households/household-history";
+import { ListNote } from "@/components/ui/list-note";
 import { VisitByline } from "@/components/visits/visit-byline";
 import type { HouseholdHistory } from "@/generated/types.gen";
 import { apiFetch } from "@/lib/api-client";
@@ -17,15 +21,11 @@ import {
   waitingLabel,
 } from "@/lib/follow-ups/rights";
 import { historyPath } from "@/lib/households/history-pages";
+import { answered, failed, type Held, type Read } from "@/lib/lists/held";
 import { useActiveSession } from "@/lib/hooks/use-active-session";
 import { useRole } from "@/lib/hooks/use-role";
 import { SheetPresence } from "@/components/ui/sheet";
 import { UnitNumber, WholeWords } from "@/components/ui/unit-number";
-
-type State =
-  | { status: "loading" }
-  | { status: "ready"; history: HouseholdHistory }
-  | { status: "error"; message: string };
 
 /*
  * A unit's timeline, reached from a history record or a follow-up note: the
@@ -36,42 +36,46 @@ type State =
  * own history is what is private; a door's history is shared.
  */
 export function HouseholdScreen({ householdId }: { householdId: string }) {
-  const [state, setState] = useState<State>({ status: "loading" });
+  const [state, setState] = useState<Held<HouseholdHistory>>({ status: "loading" });
   const [adding, setAdding] = useState(false);
   const [sent, setSent] = useState<string | null>(null);
+  const sentLine = useRef<HTMLParagraphElement>(null);
   const { userId, isAdmin } = useRole();
   const active = useActiveSession();
   /* Two quick changes re-read twice; only the newest answer may land. */
   const generation = useRef(0);
 
-  const load = useCallback(async () => {
-    const mine = ++generation.current;
-    try {
-      const history = await apiFetch<HouseholdHistory>(historyPath(householdId));
-      if (mine === generation.current) setState({ status: "ready", history });
-    } catch (error) {
-      /* A failed re-read after a change keeps the unit on screen, so a late
-         failure cannot replace a newer answer either. */
-      setState((current) =>
-        current.status === "ready"
-          ? current
-          : {
-              status: "error",
-              message: failureLine(error, "Could not load this unit."),
-            },
-      );
-    }
-  }, [householdId]);
+  const panel = useRef<HistoryPanelHandle>(null);
+
+  const load = useCallback(
+    async (read: Read) => {
+      const mine = ++generation.current;
+      try {
+        const history = await apiFetch<HouseholdHistory>(historyPath(householdId));
+        if (mine !== generation.current) return;
+        panel.current?.fresh();
+        setState((current) => answered(current, history, read));
+      } catch (error) {
+        /* A late failure must not say a fresher answer is out of date. */
+        if (mine !== generation.current) return;
+        panel.current?.failed(read);
+        setState((current) =>
+          failed(current, read, failureLine(error, "Could not load this unit.")),
+        );
+      }
+    },
+    [householdId],
+  );
 
   useEffect(() => {
-    const timer = setTimeout(() => void load(), 0);
+    const timer = setTimeout(() => void load("first"), 0);
     return () => {
       clearTimeout(timer);
     };
   }, [load]);
 
   const reload = () => {
-    void load();
+    void load("reload");
   };
 
   /* Reached from history, follow-ups and the admin lists alike, so back goes
@@ -101,7 +105,8 @@ export function HouseholdScreen({ householdId }: { householdId: string }) {
     );
   }
 
-  const { household, block, visits, followUps } = state.history;
+  const history = state.data;
+  const { household, block, visits, followUps } = history;
   /* Newest first, so the first is the latest knock. */
   const latest = visits[0];
   const action = householdAction(followUps, { userId, isAdmin });
@@ -132,6 +137,10 @@ export function HouseholdScreen({ householdId }: { householdId: string }) {
                note on the list, and its author is not told it was declined. */
             <PromoteButton
               suggestion={action.suggestion}
+              onOpen={() => {
+                setSent(null);
+              }}
+              returnFocus={sentLine}
               onPromoted={(message) => {
                 setSent(message);
                 reload();
@@ -164,14 +173,17 @@ export function HouseholdScreen({ householdId }: { householdId: string }) {
       </div>
 
       {sent === null ? null : (
-        <p role="status" className="notice-success">
+        <p ref={sentLine} tabIndex={-1} role="status" className="scroll-clear-nav notice-success">
           {sent}
         </p>
       )}
 
+      <ListNote note={state.note} onRetry={() => load("retry")} />
+
       <HouseholdHistoryPanel
+        ref={panel}
         key={household.id}
-        history={state.history}
+        history={history}
         active={active}
         onChanged={reload}
         anchorVisits
@@ -186,6 +198,7 @@ export function HouseholdScreen({ householdId }: { householdId: string }) {
               visitId: null,
               unitNumber: household.unitNumber,
             }}
+            returnFocus={sentLine}
             onClose={() => {
               setAdding(false);
             }}

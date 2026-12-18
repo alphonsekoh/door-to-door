@@ -1,14 +1,16 @@
 "use client";
 
+import { BusyLabel } from "@/components/ui/busy-label";
 import { useRef, useState, type RefObject } from "react";
 import { InterestPicker } from "@/components/ui/interest-picker";
+import { OutcomeOnlyNote } from "@/components/visits/outcome-only-note";
 import { NotSavedDialog } from "@/components/ui/not-saved-dialog";
 import { Sheet, SheetActions, SheetPresence } from "@/components/ui/sheet";
 import type { Block, InterestLevel, RecordedVisit, User } from "@/generated/types.gen";
 import { apiFetch } from "@/lib/api-client";
 import { failureLine } from "@/lib/failure-line";
 import { useFailureInView } from "@/lib/hooks/use-failure-in-view";
-import { useRefusalFocus } from "@/lib/hooks/use-refusal-focus";
+import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import {
   type NotSaved,
   type NotSavedField,
@@ -21,6 +23,7 @@ import {
 } from "@/lib/not-saved";
 import { normaliseUnitNumber, unitNumberFault } from "@/lib/units/unit-number";
 import { uuidv7 } from "@/lib/uuid";
+import { isOutcomeOnly, keepOutcomeOnly } from "@/lib/visits/outcome-only";
 
 /* In the order the form shows them. */
 const FIELDS = [
@@ -55,6 +58,7 @@ export function RecordOnBehalfForm({
   const [unitNumber, setUnitNumber] = useState("");
   const [interestLevel, setInterestLevel] = useState<InterestLevel | null>(null);
   const [description, setDescription] = useState("");
+  const outcomeOnly = interestLevel !== null && isOutcomeOnly(interestLevel);
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [notSaved, setNotSaved] = useState<NotSaved | null>(null);
@@ -66,7 +70,7 @@ export function RecordOnBehalfForm({
   /* Back on Save, inside the sheet, from the page it fell to. Where the
      server's refusal opens Not saved, it then opens from Save, and its OK
      still goes to the field it names (D-119-15). */
-  const { notePress, refused: saveRefused } = useRefusalFocus();
+  const { notePress, giveBack: saveGiveBack } = usePressFocus();
   const said = useFailureInView<HTMLParagraphElement>(failure);
   const fieldRefs: Partial<Record<NotSavedField, RefObject<HTMLElement | null>>> = {
     memberId: memberField,
@@ -107,15 +111,17 @@ export function RecordOnBehalfForm({
     try {
       const visit = await apiFetch<RecordedVisit>("/visits", {
         method: "POST",
-        body: JSON.stringify({
-          id: uuidv7(),
-          blockId,
-          unitNumber: unit,
-          interestLevel,
-          description,
-          memberId,
-          clientCreatedAt: new Date().toISOString(),
-        }),
+        body: JSON.stringify(
+          keepOutcomeOnly({
+            id: uuidv7(),
+            blockId,
+            unitNumber: unit,
+            interestLevel,
+            description,
+            memberId,
+            clientCreatedAt: new Date().toISOString(),
+          }),
+        ),
       });
       onRecorded(visit, unit);
     } catch (error) {
@@ -126,7 +132,7 @@ export function RecordOnBehalfForm({
           : failureLine(error, "Could not record that visit."),
       );
       setNotSaved(refused);
-      saveRefused();
+      saveGiveBack();
     } finally {
       setSaving(false);
     }
@@ -217,20 +223,24 @@ export function RecordOnBehalfForm({
             />
           </div>
 
-          <div>
-            <label htmlFor="behalf-notes" className="mb-1 block text-body font-medium">
-              Notes
-            </label>
-            <textarea
-              id="behalf-notes"
-              rows={3}
-              value={description}
-              onChange={(event) => {
-                setDescription(event.target.value);
-              }}
-              className="field py-2"
-            />
-          </div>
+          <OutcomeOnlyNote show={outcomeOnly} typed={description.trim() !== ""} notesOnly />
+
+          {outcomeOnly ? null : (
+            <div>
+              <label htmlFor="behalf-notes" className="mb-1 block text-body font-medium">
+                Notes
+              </label>
+              <textarea
+                id="behalf-notes"
+                rows={3}
+                value={description}
+                onChange={(event) => {
+                  setDescription(event.target.value);
+                }}
+                className="field py-2"
+              />
+            </div>
+          )}
 
           {/* Beside Save, out of its bar, as in the amend sheet (D-225-1):
               said atop the form, it was scrolled away from where Save is
@@ -247,7 +257,7 @@ export function RecordOnBehalfForm({
               disabled={saving}
               className="min-h-14 w-full btn-primary rounded-xl text-title font-semibold"
             >
-              {saving ? "Saving…" : "Save the record"}
+              <BusyLabel busy={saving} label="Save the record" busyLabel="Saving…" />
             </button>
           </SheetActions>
         </form>

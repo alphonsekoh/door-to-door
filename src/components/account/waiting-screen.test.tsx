@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { WaitingScreen, type WaitingAccount } from "@/components/account/waiting-screen";
 import type * as ApiClientModule from "@/lib/api-client";
-import { nextFrame } from "../../../test/next-frame";
+import { focusDropped, pressByKey } from "../../../test/focus-dropped";
 
 const { apiFetch, update, signOut, signOutAndForget, reloadPage } = vi.hoisted(() => ({
   apiFetch: vi.fn(),
@@ -105,7 +105,7 @@ describe("WaitingScreen, waiting for approval (#249)", () => {
     const save = screen.getByRole("button", { name: "Save name" });
     await user.click(save);
     expect(screen.getByRole("button", { name: "Saving…" })).toBeDisabled();
-    await nextFrame();
+    await focusDropped();
 
     refuse(new TypeError("Failed to fetch"));
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not save your name.");
@@ -121,6 +121,28 @@ describe("WaitingScreen, waiting for approval (#249)", () => {
       "Your name needs at least one letter.",
     );
     expect(reloadPage).not.toHaveBeenCalled();
+  });
+
+  it("gives focus back to Save name once the name is saved", async () => {
+    const user = userEvent.setup();
+    let finish: (value: unknown) => void = () => undefined;
+    apiFetch.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    render(<WaitingScreen account={pending} />);
+    const save = screen.getByRole("button", { name: "Save name" });
+    await pressByKey(user, save);
+    expect(screen.getByRole("button", { name: "Saving…" })).toBeDisabled();
+    await focusDropped();
+
+    finish({ name: "Pat" });
+    expect(await screen.findByRole("status")).toHaveTextContent("Name saved.");
+    await waitFor(() => {
+      expect(save).toBeEnabled();
+    });
+    expect(save).toHaveFocus();
   });
 
   it("draws the page again when the request was rejected meanwhile, to say so", async () => {

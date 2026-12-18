@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
+import { scrollTarget } from "@/lib/hooks/use-press-focus";
 
 /*
  * What makes a sheet or dialog a modal rather than a box drawn over the page:
@@ -32,6 +33,12 @@ const FOCUSABLE = [
 ].join(",");
 
 const layers: Layer[] = [];
+let opens = 0;
+
+/* How many modals have opened: a list tells a press that opened one from a press that did not (D-350-2). */
+export function modalsOpened(): number {
+  return opens;
+}
 const madeInert = new Set<Element>();
 let lockedOverflow = "";
 /* Created on first open: this module is also evaluated during server
@@ -119,7 +126,14 @@ function labelOf(field: HTMLElement): HTMLLabelElement | undefined {
  * since `nearest` lines up the foot of a label taller than the room.
  */
 function bringIntoView(field: HTMLElement): void {
-  field.scrollIntoView({ block: "nearest" });
+  const box = field.getBoundingClientRect();
+  if (box.height > window.innerHeight) {
+    // Too tall to fit: `nearest` would line its foot up with the screen's,
+    // however much of it is already showing. Only when none of it is, go to its top.
+    if (box.bottom <= 0 || box.top >= window.innerHeight) field.scrollIntoView({ block: "start" });
+    return;
+  }
+  scrollTarget(field).scrollIntoView({ block: "nearest" });
   const label = labelOf(field);
   if (label === undefined) return;
   const top = label.getBoundingClientRect().top;
@@ -136,6 +150,7 @@ function bringIntoView(field: HTMLElement): void {
 function giveFocusBack(
   returnFocus: RefObject<HTMLElement | null> | undefined,
   trigger: Element | null,
+  overlay: HTMLElement,
 ): void {
   const named = returnFocus?.current;
   if (named?.isConnected === true) {
@@ -143,7 +158,22 @@ function giveFocusBack(
     bringIntoView(named);
   } else if (trigger instanceof HTMLElement && trigger.isConnected) {
     trigger.focus({ preventScroll: true });
+    // Not scrolled while it is whole on screen, so a list does not jump; but
+    // a row that moved while the modal was up can have left it far off screen,
+    // or under the nav. Only the bottom margin counts: the top one is a constant
+    // the sync row needs even when it is not pinned, so it would jump the page.
+    // The scroll target, not the trigger: a stretched-link button is 1px, and
+    // its row is what must clear the nav (D-304-14).
+    const target = scrollTarget(trigger);
+    const box = target.getBoundingClientRect();
+    const bottom = Number.parseFloat(getComputedStyle(target).scrollMarginBottom) || 0;
+    if (box.top < 0 || box.bottom > window.innerHeight - bottom)
+      target.scrollIntoView({ block: "nearest" });
   }
+  // A tap makes the trigger <body>, which focus() cannot take, and WebKit keeps focus in a
+  // closing sheet: let go of it, so the page has focus as the exit starts (D-350-6).
+  if (document.activeElement instanceof HTMLElement && overlay.contains(document.activeElement))
+    document.activeElement.blur();
 }
 
 /*
@@ -172,7 +202,7 @@ export function useModal<Panel extends HTMLElement = HTMLDivElement>(
   const panel = useRef<Panel>(null);
   /* Callers pass a fresh closure every render; the modal opens once. */
   const close = useRef(onClose);
-  useEffect(() => {
+  useLayoutEffect(() => {
     close.current = onClose;
   });
 
@@ -201,6 +231,7 @@ export function useModal<Panel extends HTMLElement = HTMLDivElement>(
     const blocker = layers.findIndex((open) => open.blocking);
     if (layer.blocking || blocker === -1) layers.push(layer);
     else layers.splice(blocker, 0, layer);
+    opens += 1;
     syncInert();
     document.addEventListener("keydown", onKey);
     // Without a scroll: a modal opens at its top, so a long one's heading is
@@ -216,7 +247,7 @@ export function useModal<Panel extends HTMLElement = HTMLDivElement>(
       syncInert();
       if (layers.length === 0) document.body.style.overflow = lockedOverflow;
       // Focus stays in a blocking modal when something beneath it closes.
-      if (layers.at(-1)?.blocking !== true) giveFocusBack(returnFocus, trigger);
+      if (layers.at(-1)?.blocking !== true) giveFocusBack(returnFocus, trigger, overlayElement);
     };
     // Ref objects, so this still runs once per open.
   }, [initialFocus, active, returnFocus]);

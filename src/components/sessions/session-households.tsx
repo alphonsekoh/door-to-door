@@ -1,12 +1,15 @@
 "use client";
 
+import { BusyLabel } from "@/components/ui/busy-label";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { HouseholdPicker } from "@/components/sessions/household-picker";
+import { LeftLine, withLeftLine } from "@/components/ui/left-line";
+import { ListNote } from "@/components/ui/list-note";
+import { SavedLine } from "@/components/ui/saved-line";
 import { ConfirmDialog, Sheet, SheetActions, SheetPresence } from "@/components/ui/sheet";
 import { UnitNumber } from "@/components/ui/unit-number";
 import type {
-  FollowUp,
   OutingSession,
   SessionBlock,
   SessionHousehold,
@@ -15,8 +18,9 @@ import type {
 import { apiFetch } from "@/lib/api-client";
 import { failureLine } from "@/lib/failure-line";
 import { useFailureInView } from "@/lib/hooks/use-failure-in-view";
-import { loadAllListed } from "@/lib/follow-ups/listed";
-import { addBlocker, groupForPicking } from "@/lib/follow-ups/pick";
+import { loadAllListedHouseholds } from "@/lib/follow-ups/listed";
+import { addBlocker } from "@/lib/follow-ups/pick";
+import { type PlanRow, toPlanRows } from "@/lib/follow-ups/plan";
 import { groupByBlock } from "@/lib/follow-ups/revisits";
 import {
   REMOVE_BLOCKED,
@@ -26,10 +30,12 @@ import {
   removeBlocker,
   stateLabel,
 } from "@/lib/follow-ups/session-households";
-import { useRefusalFocus } from "@/lib/hooks/use-refusal-focus";
+import { useLeftRow } from "@/lib/hooks/use-left-row";
+import { answered, failed as failedRead, type Held, type Read } from "@/lib/lists/held";
+import { leftRowAttr } from "@/lib/lists/left-row";
+import { usePressFocus } from "@/lib/hooks/use-press-focus";
 
-type State =
-  { status: "loading" } | { status: "ready"; entries: SessionHousehold[] } | { status: "error" };
+const FAILED = "Could not load this session's households.";
 
 /*
  * What a follow-up session goes back to: the households its admin picked,
@@ -55,41 +61,64 @@ export function SessionHouseholds({
   /* How many are on members' list, after each read: Start waits on it. */
   onCounted: (onList: number) => void;
 }) {
-  const [state, setState] = useState<State>({ status: "loading" });
+  const [state, setState] = useState<Held<SessionHousehold[]>>({ status: "loading" });
   const [adding, setAdding] = useState(false);
-  const [removing, setRemoving] = useState<SessionHousehold | null>(null);
+  /* With where the row was: among its block's, or among the blocks if it was
+     the block's last (D-300-4). */
+  const [removing, setRemoving] = useState<{
+    entry: SessionHousehold;
+    row: { list: string; id: string; at: number };
+  } | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const generation = useRef(0);
+  /* An interval poll waits while another read is out: it would be the
+     newest, and drop that read's answer or its failure line. */
+  const out = useRef(0);
   /* Synchronous, so two taps in one frame send one request (D-74-44). */
   const removingNow = useRef(false);
   /* Noted on the row's Remove, never on its confirm: a refusal ends there,
      where D-90-9 returns focus too. */
-  const { notePress, refused } = useRefusalFocus();
+  const left = useLeftRow();
+  const { notePress, giveBack } = left;
   const sessionId = session.id;
   const ended = session.status === "ended";
 
-  const load = useCallback(async () => {
-    const mine = ++generation.current;
-    try {
-      const list = await apiFetch<SessionHouseholdList>(`/sessions/${sessionId}/households`);
-      if (mine !== generation.current) return;
-      setState({ status: "ready", entries: list.data });
-      onCounted(list.data.filter((entry) => entry.onList).length);
-    } catch {
-      if (mine === generation.current) setState({ status: "error" });
-    }
-  }, [sessionId, onCounted]);
+  const { failed, fresh } = left;
+  const load = useCallback(
+    async (read: Read) => {
+      if (read === "poll" && out.current > 0) return;
+      out.current += 1;
+      const mine = ++generation.current;
+      try {
+        const list = await apiFetch<SessionHouseholdList>(`/sessions/${sessionId}/households`);
+        if (mine !== generation.current) return;
+        setState((previous) => answered(previous, list.data, read));
+        onCounted(list.data.filter((entry) => entry.onList).length);
+        fresh();
+      } catch {
+        if (mine === generation.current) {
+          failed(read);
+          setState((previous) => failedRead(previous, read, FAILED));
+        }
+      } finally {
+        out.current -= 1;
+      }
+    },
+    [sessionId, onCounted, failed, fresh],
+  );
 
   useEffect(() => {
-    const timer = setTimeout(() => void load(), 0);
+    /* The screen's own poll: a failure says nothing here (D-301-3). */
+    const timer = setTimeout(() => void load("poll"), 0);
     return () => {
       clearTimeout(timer);
     };
   }, [load, tick]);
 
-  async function remove(entry: SessionHousehold): Promise<void> {
+  async function remove(open: NonNullable<typeof removing>): Promise<void> {
+    const { entry } = open;
     if (removingNow.current) return;
     removingNow.current = true;
     setBusy(true);
@@ -99,20 +128,25 @@ export function SessionHouseholds({
       await apiFetch(`/sessions/${sessionId}/households/${entry.household.id}`, {
         method: "DELETE",
       });
-      setNotice("Removed from this session. It is still on the follow-up list.");
+      left.leave(open.row, "Removed from this session. It is still on the follow-up list.");
     } catch (error) {
       setFailure(failureLine(error, "Could not remove that household."));
-      refused();
+      giveBack();
     } finally {
       removingNow.current = false;
       setRemoving(null);
       setBusy(false);
     }
-    await Promise.all([load(), onChanged()]);
+    await Promise.all([load("reload"), onChanged()]);
   }
 
-  const entries = state.status === "ready" ? state.entries : [];
+  const entries = state.status === "ready" ? state.data : [];
   const seen = state.status === "ready" ? membersSee(entries, session.status) : null;
+  const groups = groupByBlock(entries);
+  const goneBlock = left.placed(
+    "blocks",
+    groups.map((group) => group.block.id),
+  );
 
   return (
     <section aria-labelledby="session-households" className="space-y-2">
@@ -125,6 +159,7 @@ export function SessionHouseholds({
           <button
             type="button"
             onClick={() => {
+              left.clear();
               setNotice(null);
               setFailure(null);
               setAdding(true);
@@ -143,6 +178,10 @@ export function SessionHouseholds({
       ) : null}
       {seen === null ? null : <p className="text-caption text-foreground-muted">{seen}</p>}
 
+      {state.status === "ready" ? (
+        <ListNote note={state.note} onRetry={() => load("retry")} />
+      ) : null}
+
       {notice === null ? null : (
         <p role="status" className="text-body text-foreground-muted">
           {notice}
@@ -158,38 +197,73 @@ export function SessionHouseholds({
         <p className="text-body text-foreground-muted">Loading the households…</p>
       ) : state.status === "error" ? (
         <div role="alert" className="rounded-xl border border-border bg-surface-muted p-4">
-          <p className="text-body">Could not load this session&apos;s households.</p>
+          <p className="text-body">{state.message}</p>
           <button
             type="button"
-            onClick={() => void load()}
+            onClick={() => void load("first")}
             className="mt-3 min-h-11 btn-primary rounded-lg px-4 text-body font-medium"
           >
             Try again
           </button>
         </div>
       ) : (
-        groupByBlock(entries).map((group) => (
-          <div key={group.block.id}>
-            <p className="mb-1 text-caption font-semibold whitespace-nowrap text-foreground-muted">
-              Blk {group.block.name}
-            </p>
-            <ul className="overflow-hidden rounded-xl border border-border bg-surface">
-              {group.entries.map((entry) => (
-                <HouseholdRow
-                  key={entry.household.id}
-                  entry={entry}
-                  entries={entries}
-                  session={session}
-                  blocks={blocks}
-                  onRemove={() => {
-                    notePress();
-                    setRemoving(entry);
-                  }}
-                />
-              ))}
-            </ul>
-          </div>
-        ))
+        withLeftLine(
+          groups,
+          goneBlock,
+          (group) => group.block.id,
+          (group, groupIndex) => {
+            const goneEntry = left.placed(
+              `block:${group.block.id}`,
+              group.entries.map((entry) => entry.household.id),
+            );
+            return (
+              <div {...leftRowAttr("blocks", group.block.id)}>
+                <p className="mb-1 text-caption font-semibold whitespace-nowrap text-foreground-muted">
+                  Blk {group.block.name}
+                </p>
+                <ul className="overflow-hidden rounded-xl border border-border bg-surface">
+                  {withLeftLine(
+                    group.entries,
+                    goneEntry,
+                    (entry) => entry.household.id,
+                    (entry, index) => (
+                      <HouseholdRow
+                        list={`block:${group.block.id}`}
+                        entry={entry}
+                        entries={entries}
+                        session={session}
+                        blocks={blocks}
+                        said={
+                          left.said(`block:${group.block.id}`, entry.household.id) ??
+                          (group.entries.length === 1 ? left.said("blocks", group.block.id) : null)
+                        }
+                        onRemove={() => {
+                          notePress();
+                          left.clear();
+                          setRemoving({
+                            entry,
+                            row:
+                              group.entries.length > 1
+                                ? {
+                                    list: `block:${group.block.id}`,
+                                    id: entry.household.id,
+                                    at: index,
+                                  }
+                                : { list: "blocks", id: group.block.id, at: groupIndex },
+                          });
+                        }}
+                      />
+                    ),
+                    (sentence) => (
+                      <LeftLine rows={left} left={sentence} />
+                    ),
+                  )}
+                </ul>
+              </div>
+            );
+          },
+          (sentence) => <LeftLine rows={left} left={sentence} as="div" />,
+        )
       )}
 
       <SheetPresence>
@@ -203,7 +277,7 @@ export function SessionHouseholds({
             onAdded={async (message) => {
               setAdding(false);
               setNotice(message);
-              await Promise.all([load(), onChanged()]);
+              await Promise.all([load("reload"), onChanged()]);
             }}
           />
         ) : null}
@@ -212,11 +286,12 @@ export function SessionHouseholds({
       <SheetPresence>
         {removing === null ? null : (
           <ConfirmDialog
-            title={`Remove ${removing.household.unitNumber} from this session?`}
+            title={`Remove ${removing.entry.household.unitNumber} from this session?`}
             detail="It stays on the follow-up list for a later session. Members will stop seeing it in this one."
             confirmLabel="Remove from session"
             cancelLabel="Keep it"
             busy={busy}
+            returnFocus={left.line}
             onConfirm={() => void remove(removing)}
             onCancel={() => {
               setRemoving(null);
@@ -229,18 +304,24 @@ export function SessionHouseholds({
 }
 
 function HouseholdRow({
+  list,
   entry,
   entries,
   session,
   blocks,
+  said,
   onRemove,
 }: {
+  list: string;
   entry: SessionHousehold;
   entries: readonly SessionHousehold[];
   session: OutingSession;
   blocks: readonly SessionBlock[];
+  /* What a Remove that saved says once the re-read failed (D-315-5). */
+  said: string | null;
   onRemove: () => void;
 }) {
+  const controls = useRef<HTMLDivElement>(null);
   const state = householdState(entry);
   const label = stateLabel(state, session.status);
   const note = pickNote(entry);
@@ -248,7 +329,10 @@ function HouseholdRow({
   const door = `Blk ${entry.block.name} · ${entry.household.unitNumber}`;
 
   return (
-    <li className="border-b border-border last:border-b-0">
+    <li
+      {...leftRowAttr(list, entry.household.id)}
+      className="border-b border-border last:border-b-0"
+    >
       {/* At large text the state drops under the unit rather than squeeze it. */}
       <Link
         href={`/households/${entry.household.id}`}
@@ -273,8 +357,12 @@ function HouseholdRow({
           </span>
         )}
       </Link>
+      <SavedLine words={said} controls={controls} className="px-4 pt-2" />
       {/* Beside the row, never inside its link. */}
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 pb-2">
+      <div
+        ref={controls}
+        className="flex scroll-clear-nav flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 pb-2"
+      >
         {state === "off_list" ? (
           <p className="text-caption text-foreground-muted">Members don&apos;t see it.</p>
         ) : null}
@@ -295,7 +383,7 @@ function HouseholdRow({
   );
 }
 
-type Listed = { status: "loading" } | { status: "ready"; notes: FollowUp[] } | { status: "error" };
+type Listed = { status: "loading" } | { status: "ready"; rows: PlanRow[] } | { status: "error" };
 
 /*
  * Households on the follow-up list that this session has not picked, none
@@ -320,7 +408,7 @@ function AddHouseholdsSheet({
   /* Synchronous, so two taps in one frame send one request (D-74-44). */
   const sending = useRef(false);
   /* Back on Add, inside the sheet, from the page it fell to. */
-  const { notePress, refused } = useRefusalFocus();
+  const { notePress, giveBack } = usePressFocus();
   /* Counts the lists read again after a failure, as each is drawn: one that
      empties the pick puts its note in Add's bar, which grows over the kept
      failure, so it is brought into view again, as on Create draft (D-226-4). */
@@ -331,7 +419,7 @@ function AddHouseholdsSheet({
     const mine = ++generation.current;
     let answer: Listed;
     try {
-      answer = { status: "ready", notes: await loadAllListed() };
+      answer = { status: "ready", rows: toPlanRows(await loadAllListedHouseholds(), new Date()) };
     } catch {
       answer = { status: "error" };
     }
@@ -347,14 +435,11 @@ function AddHouseholdsSheet({
     };
   }, [load]);
 
-  const groups =
+  const rows =
     listed.status === "ready"
-      ? groupForPicking(listed.notes.filter((note) => !pickedIds.includes(note.householdId)))
+      ? listed.rows.filter((row) => !pickedIds.includes(row.householdId))
       : [];
-  const chosen = groups
-    .flatMap((group) => group.households)
-    .filter((household) => ticked.has(household.householdId))
-    .map((household) => household.householdId);
+  const chosen = rows.map((row) => row.householdId).filter((id) => ticked.has(id));
   const blocker = addBlocker(chosen.length);
 
   async function add(): Promise<void> {
@@ -375,7 +460,7 @@ function AddHouseholdsSheet({
       );
     } catch (error) {
       setFailure(failureLine(error, "Could not add those households."));
-      refused();
+      giveBack();
       // One may have left the list since it was read.
       void load({ afterRefusal: true });
     } finally {
@@ -406,7 +491,7 @@ function AddHouseholdsSheet({
               Try again
             </button>
           </div>
-        ) : groups.length === 0 ? (
+        ) : rows.length === 0 ? (
           <div className="rounded-xl border border-dashed border-border bg-surface-muted p-5">
             <p className="text-body">
               Every household on the follow-up list is already in this session.
@@ -419,7 +504,7 @@ function AddHouseholdsSheet({
             </Link>
           </div>
         ) : (
-          <HouseholdPicker groups={groups} ticked={ticked} onChange={setTicked} />
+          <HouseholdPicker rows={rows} ticked={ticked} onChange={setTicked} />
         )}
       </div>
 
@@ -439,9 +524,11 @@ function AddHouseholdsSheet({
           onClick={() => void add()}
           className="min-h-14 w-full btn-primary rounded-xl text-title font-semibold"
         >
-          {busy
-            ? "Adding…"
-            : `Add ${String(chosen.length)} ${chosen.length === 1 ? "household" : "households"}`}
+          <BusyLabel
+            busy={busy}
+            label={`Add ${String(chosen.length)} ${chosen.length === 1 ? "household" : "households"}`}
+            busyLabel="Adding…"
+          />
         </button>
       </SheetActions>
     </Sheet>

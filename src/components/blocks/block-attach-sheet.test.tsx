@@ -372,6 +372,37 @@ describe("BlockAttachSheet", () => {
       expect(scrolled.mock.contexts.at(-1)).toBe(alert);
       expect(focusAtScroll.at(-1)).toBe(button);
     });
+
+    /* The form leaves with the block it added, and Block not listed? takes
+       its place: focus goes there, inside the sheet (#233, D-233-5). */
+    it("goes to Block not listed? once the block is added and the form has gone", async () => {
+      let finish: (value: unknown) => void = () => undefined;
+      const user = userEvent.setup();
+      apiFetch.mockImplementation((_path, init) =>
+        init?.method === "POST"
+          ? new Promise((resolve) => {
+              finish = resolve;
+            })
+          : Promise.resolve(page([block("b1", "125")])),
+      );
+      render(<BlockAttachSheet attachedIds={[]} onAttach={vi.fn()} onClose={vi.fn()} />);
+      await screen.findByText("Blk 125");
+      await user.click(screen.getByRole("button", { name: "Block not listed?" }));
+      await user.type(screen.getByLabelText("Block number"), "123");
+      await user.type(screen.getByLabelText("Street"), "Test Ave");
+      await pressByKey(user, screen.getByRole("button", { name: "Add to the registry" }));
+      await screen.findByRole("button", { name: "Adding…" });
+      await focusDropped();
+
+      const { scrolled } = watchScrolls();
+      finish(block("b2", "123"));
+      const opener = await screen.findByRole("button", { name: "Block not listed?" });
+      expect(opener).toHaveFocus();
+      // The hook's scroll and the sheet's own for a field taking focus.
+      expect(scrolled.mock.contexts).toContain(opener);
+      expect(scrolled.mock.contexts.every((context) => context === opener)).toBe(true);
+      expect(screen.getByRole("dialog")).toContainElement(opener);
+    });
   });
 
   /* Said atop the sheet, a failed press was above the view once the list

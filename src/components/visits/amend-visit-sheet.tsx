@@ -1,15 +1,19 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState } from "react";
+import { BusyLabel } from "@/components/ui/busy-label";
+import { type RefObject, useLayoutEffect, useRef, useState } from "react";
 import { InterestPicker } from "@/components/ui/interest-picker";
+import { OutcomeOnlyNote } from "@/components/visits/outcome-only-note";
 import { VisitByline } from "@/components/visits/visit-byline";
 import type { HouseholdSummary, InterestLevel, Religion, Visit } from "@/generated/types.gen";
 import { amendRoute, describeAmendFailure } from "@/lib/history/amend";
+import type { Amended } from "@/lib/history/amended";
 import { apiFetch } from "@/lib/api-client";
-import { useRefusalFocus } from "@/lib/hooks/use-refusal-focus";
+import { usePressFocus } from "@/lib/hooks/use-press-focus";
 import { useRole } from "@/lib/hooks/use-role";
 import { Sheet, SheetActions } from "@/components/ui/sheet";
 import { UnitNumber } from "@/components/ui/unit-number";
+import { isOutcomeOnly } from "@/lib/visits/outcome-only";
 
 const RELIGIONS: { value: Religion; label: string }[] = [
   { value: "buddhist", label: "Buddhist" },
@@ -43,10 +47,14 @@ type Draft = {
  * Identity fields are never sent as null: clearing a name is not something the
  * model allows, because a later visit that learns nothing must not erase what
  * an earlier one recorded.
+ *
+ * A visit left with an outcome only keeps no notes and updates no identity
+ * (D-289-5), so the level is all that is sent for it.
  */
 export function diffVisit(before: Draft, after: Draft): VisitChanges {
   const changes: VisitChanges = {};
   if (after.interestLevel !== before.interestLevel) changes.interestLevel = after.interestLevel;
+  if (isOutcomeOnly(after.interestLevel)) return changes;
   if (after.description !== before.description) changes.description = after.description;
 
   const name = after.name.trim();
@@ -74,11 +82,15 @@ type Props = {
   /* Teams the server has said the viewer is on now (D-74-17); never read off
      the visit's own snapshot, which is display-only. */
   teamIds?: readonly string[];
+  /* Where focus goes as the sheet closes, when it names one that is drawn
+     (D-90-9, D-300-6). One stable ref for the sheet's life. */
+  returnFocus?: RefObject<HTMLElement | null> | undefined;
   onClose: () => void;
-  onSaved: () => void;
+  /* The server's answer, and the identity sent: what a list needs to patch itself. */
+  onSaved: (amended: Amended) => void;
 };
 
-export function AmendVisitSheet({ entry, teamIds = [], onClose, onSaved }: Props) {
+export function AmendVisitSheet({ entry, teamIds = [], returnFocus, onClose, onSaved }: Props) {
   const { userId, isAdmin } = useRole();
   const original = draftFrom(entry);
   const [draft, setDraft] = useState<Draft>(original);
@@ -89,7 +101,7 @@ export function AmendVisitSheet({ entry, teamIds = [], onClose, onSaved }: Props
   const sending = useRef(false);
   /* Back on Save changes, inside the sheet, from the page it fell to. Above
      the failure's scroll, which comes after focus is back (D-208-4). */
-  const { notePress, refused } = useRefusalFocus();
+  const { notePress, giveBack } = usePressFocus();
   const said = useRef<HTMLParagraphElement>(null);
 
   /*
@@ -111,6 +123,13 @@ export function AmendVisitSheet({ entry, teamIds = [], onClose, onSaved }: Props
   const route = visit === null ? null : amendRoute(visit, { userId, isAdmin, teamIds });
   const mayAmend = route !== null;
   const othersRecord = visit !== null && visit.member.id !== userId;
+
+  const outcomeOnly = isOutcomeOnly(draft.interestLevel);
+  const typedDetails =
+    draft.description !== original.description ||
+    draft.name !== original.name ||
+    draft.contact !== original.contact ||
+    draft.religion !== original.religion;
 
   /* Asked before a flick or a stray tap loses a correction. */
   const discard =
@@ -138,14 +157,22 @@ export function AmendVisitSheet({ entry, teamIds = [], onClose, onSaved }: Props
     setFailure(null);
     setSaving(true);
     try {
-      await apiFetch(`/visits/${target.id}`, {
+      const visit = await apiFetch<Visit>(`/visits/${target.id}`, {
         method: "PATCH",
         body: JSON.stringify(changes),
       });
-      onSaved();
+      const { name, contact, religion } = changes;
+      onSaved({
+        visit,
+        identity: {
+          ...(name === undefined ? {} : { name }),
+          ...(contact === undefined ? {} : { contact }),
+          ...(religion === undefined ? {} : { religion }),
+        },
+      });
     } catch (error) {
       setFailure(describeAmendFailure(error, route));
-      refused();
+      giveBack();
     } finally {
       sending.current = false;
       setSaving(false);
@@ -158,6 +185,7 @@ export function AmendVisitSheet({ entry, teamIds = [], onClose, onSaved }: Props
       title={<UnitNumber value={entry.household.unitNumber} />}
       onClose={onClose}
       discard={discard}
+      returnFocus={returnFocus}
     >
       {visit === null ? (
         <p className="py-6 text-body text-foreground-muted">
@@ -195,18 +223,28 @@ export function AmendVisitSheet({ entry, teamIds = [], onClose, onSaved }: Props
             />
           </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              setDetails((open) => !open);
-            }}
-            aria-expanded={details}
-            className="min-h-11 text-body font-medium btn-text"
-          >
-            {details ? "Hide details" : "Add details"}
-          </button>
+          <OutcomeOnlyNote
+            show={outcomeOnly}
+            typed={typedDetails}
+            removesNotes={
+              original.description !== "" && draft.interestLevel !== original.interestLevel
+            }
+          />
 
-          {details ? (
+          {outcomeOnly ? null : (
+            <button
+              type="button"
+              onClick={() => {
+                setDetails((open) => !open);
+              }}
+              aria-expanded={details}
+              className="min-h-11 text-body font-medium btn-text"
+            >
+              {details ? "Hide details" : "Add details"}
+            </button>
+          )}
+
+          {details && !outcomeOnly ? (
             <div className="space-y-4">
               <div>
                 <label htmlFor="amend-name" className="mb-1 block text-body font-medium">
@@ -260,20 +298,22 @@ export function AmendVisitSheet({ entry, teamIds = [], onClose, onSaved }: Props
             </div>
           ) : null}
 
-          <div>
-            <label htmlFor="amend-description" className="mb-1 block text-body font-medium">
-              Notes
-            </label>
-            <textarea
-              id="amend-description"
-              rows={3}
-              value={draft.description}
-              onChange={(event) => {
-                set("description", event.target.value);
-              }}
-              className="field py-2"
-            />
-          </div>
+          {outcomeOnly ? null : (
+            <div>
+              <label htmlFor="amend-description" className="mb-1 block text-body font-medium">
+                Notes
+              </label>
+              <textarea
+                id="amend-description"
+                rows={3}
+                value={draft.description}
+                onChange={(event) => {
+                  set("description", event.target.value);
+                }}
+                className="field py-2"
+              />
+            </div>
+          )}
 
           {/* Beside Save changes rather than atop the form, as on the record
               form: with the details open or the text large, the top is
@@ -295,7 +335,7 @@ export function AmendVisitSheet({ entry, teamIds = [], onClose, onSaved }: Props
               disabled={saving}
               className="min-h-14 w-full btn-primary rounded-xl text-title font-semibold"
             >
-              {saving ? "Saving…" : "Save changes"}
+              <BusyLabel busy={saving} label="Save changes" busyLabel="Saving…" />
             </button>
           </SheetActions>
         </form>

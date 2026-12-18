@@ -4,6 +4,7 @@ import type {
   InterestBreakdown,
   InterestLevel,
 } from "@/generated/types.gen";
+import { INTEREST_OUTCOMES } from "@/lib/visits/outcome-only";
 
 /*
  * Shaping a member's own history for reading.
@@ -15,28 +16,21 @@ import type {
 
 export type InterestSegment = { level: InterestLevel; label: string; count: number };
 
-const ORDER: { level: InterestLevel; label: string; key: keyof InterestBreakdown }[] = [
-  { level: "high", label: "High", key: "high" },
-  { level: "medium", label: "Medium", key: "medium" },
-  { level: "low", label: "Low", key: "low" },
-  { level: "no_response", label: "No answer", key: "noResponse" },
-];
-
 /*
  * Best outcome first, and zeroes dropped. A row of "High 0 · Medium 0 · Low 0"
  * is noise on a phone, and hiding it makes the outcomes that did happen legible
  * at a glance.
  */
 export function interestSegments(interest: InterestBreakdown): InterestSegment[] {
-  return ORDER.filter((entry) => interest[entry.key] > 0).map((entry) => ({
-    level: entry.level,
+  return INTEREST_OUTCOMES.filter((entry) => interest[entry.key] > 0).map((entry) => ({
+    level: entry.value,
     label: entry.label,
     count: interest[entry.key],
   }));
 }
 
 export function totalRecorded(interest: InterestBreakdown): number {
-  return interest.high + interest.medium + interest.low + interest.noResponse;
+  return INTEREST_OUTCOMES.reduce((sum, entry) => sum + interest[entry.key], 0);
 }
 
 /* Compared in the reader's own zone, which is the one the dates are shown in. */

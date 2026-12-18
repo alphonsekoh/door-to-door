@@ -7,11 +7,12 @@ import {
   totalRecorded,
 } from "@/lib/history/history";
 
-const breakdown = (low = 0, medium = 0, high = 0, noResponse = 0) => ({
+const breakdown = (low = 0, medium = 0, high = 0, noResponse = 0, declined = 0) => ({
   low,
   medium,
   high,
   noResponse,
+  declined,
 });
 
 describe("interestSegments", () => {
@@ -21,6 +22,19 @@ describe("interestSegments", () => {
       "Medium",
       "Low",
       "No answer",
+    ]);
+  });
+
+  it("puts Declined between Low and No answer", () => {
+    expect(interestSegments(breakdown(1, 1, 1, 1, 1)).map((s) => s.label)).toEqual([
+      "High",
+      "Medium",
+      "Low",
+      "Declined",
+      "No answer",
+    ]);
+    expect(interestSegments(breakdown(0, 0, 0, 0, 3))).toEqual([
+      { level: "declined", label: "Declined", count: 3 },
     ]);
   });
 
@@ -47,6 +61,10 @@ describe("totalRecorded", () => {
   it("counts no-response alongside the rest", () => {
     // A block of silent doors is still a full evening's work.
     expect(totalRecorded(breakdown(1, 2, 3, 4))).toBe(10);
+  });
+
+  it("counts a declined visit as recorded", () => {
+    expect(totalRecorded(breakdown(0, 0, 0, 0, 2))).toBe(2);
   });
 
   it("is zero for an empty breakdown", () => {

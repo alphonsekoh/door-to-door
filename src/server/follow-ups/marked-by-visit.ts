@@ -1,11 +1,11 @@
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
-import type { Database } from "@/db/client";
+import type { DbOrTx } from "@/db/client";
 import { followUps } from "@/db/schema";
 import { appendTo, presentOrThrow } from "@/server/db-utils";
 import { liveFollowUp, onRevisitList, type RevisitSession } from "@/server/follow-ups/list-rule";
 
 /* What a new visit there marks: the notes on the session's list still owed. */
-const owedOnList = (tx: Database, session: RevisitSession) =>
+const owedOnList = (tx: DbOrTx, session: RevisitSession) =>
   and(isNull(followUps.doneAt), onRevisitList(tx, session));
 
 /*
@@ -21,7 +21,7 @@ const owedOnList = (tx: Database, session: RevisitSession) =>
  * hand meanwhile keeps whoever did it (D-35-8).
  */
 export async function markDoneByVisit(
-  tx: Database,
+  tx: DbOrTx,
   session: RevisitSession,
   householdId: string,
   visitId: string,
@@ -44,7 +44,7 @@ export async function markDoneByVisit(
  * first had marked them all (D-251-8).
  */
 export async function markDoneByVisits(
-  tx: Database,
+  tx: DbOrTx,
   session: RevisitSession,
   recorded: readonly { householdId: string; visitId: string }[],
   authorId: string,
@@ -79,7 +79,7 @@ export async function markDoneByVisits(
  * stored: a replay, or a client whose answer was lost, is told the same
  * notes, and a note reopened since (which clears the link) is not named.
  */
-export async function notesMarkedDoneBy(db: Database, visitId: string): Promise<string[]> {
+export async function notesMarkedDoneBy(db: DbOrTx, visitId: string): Promise<string[]> {
   const rows = await db
     .select({ id: followUps.id })
     .from(followUps)
@@ -90,7 +90,7 @@ export async function notesMarkedDoneBy(db: Database, visitId: string): Promise<
 
 /* notesMarkedDoneBy for many visits at once, keyed by visit id in lower case. */
 export async function notesMarkedDoneByVisits(
-  db: Database,
+  db: DbOrTx,
   visitIds: readonly string[],
 ): Promise<Map<string, string[]>> {
   const rows = await db

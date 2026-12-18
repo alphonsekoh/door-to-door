@@ -66,9 +66,12 @@ describe("enums are closed", () => {
     expect(zReligion.safeParse("jedi").success).toBe(false);
   });
 
-  it.each(["low", "medium", "high", "no_response"])("accepts interest level %s", (value) => {
-    expect(zInterestLevel.safeParse(value).success).toBe(true);
-  });
+  it.each(["low", "medium", "high", "no_response", "declined"])(
+    "accepts interest level %s",
+    (value) => {
+      expect(zInterestLevel.safeParse(value).success).toBe(true);
+    },
+  );
 
   it("rejects an interest level outside the set", () => {
     expect(zInterestLevel.safeParse("none").success).toBe(false);

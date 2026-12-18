@@ -1,6 +1,6 @@
 import * as React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Database } from "@/db/client";
+import { unconnectedDatabase } from "@/db/testing";
 import type { SessionLike } from "@/server/auth/guards";
 import type { Account } from "@/server/auth/sign-ins";
 
@@ -25,7 +25,7 @@ vi.mock("react", async () => {
 const { currentSession, currentSignIn, currentUser, resolveSession } =
   await import("@/server/auth/session");
 
-const db = {} as Database;
+const db = unconnectedDatabase();
 const SIGN_IN = "22222222-0000-4000-8000-000000000002";
 const account: Account = {
   email: "a@t.local",

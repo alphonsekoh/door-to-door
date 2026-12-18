@@ -17,14 +17,17 @@ export const zReligion = z.enum([
 
 /**
  * `no_response` is a real outcome, not a missing value — most knocks go
- * unanswered.
+ * unanswered. `declined` is someone who came to the door and declined to
+ * talk: an answer, but not an interest level. Both keep the outcome
+ * only (see "Domain model"): no `description`, no identity.
  *
  */
 export const zInterestLevel = z.enum([
     'low',
     'medium',
     'high',
-    'no_response'
+    'no_response',
+    'declined'
 ]);
 
 /**
@@ -83,6 +86,7 @@ export const zErrorCode = z.enum([
     'block_in_use',
     'not_on_follow_up_list',
     'follow_up_exists',
+    'household_erased',
     'rate_limited',
     'unsupported_media_type',
     'content_too_large',
@@ -148,7 +152,13 @@ export const zSessionBlock = z.object({
     activeMembers: z.array(zUserSummary)
 });
 
-export const zOutingSession = z.object({
+/**
+ * Every field of a session, shared by the two shapes a session is
+ * answered in: `OutingSession` is exactly these, and `SessionListEntry`
+ * these and its counts.
+ *
+ */
+export const zSessionFields = z.object({
     id: z.uuid(),
     title: z.string().min(1).max(160),
     kind: zSessionKind,
@@ -158,6 +168,19 @@ export const zOutingSession = z.object({
     createdBy: zUserSummary,
     createdAt: z.iso.datetime()
 });
+
+export const zOutingSession = zSessionFields;
+
+/**
+ * A session as `GET /sessions` lists it: every field of the session,
+ * and how big it is, so a list can show that without a read per
+ * session.
+ *
+ */
+export const zSessionListEntry = zSessionFields.and(z.object({
+    blockCount: z.int().gte(0),
+    visitCount: z.int().gte(0)
+}));
 
 export const zSessionPick = z.object({
     householdId: z.uuid(),
@@ -180,6 +203,7 @@ export const zHousehold = z.object({
     name: z.string().max(160).nullable(),
     contact: z.string().max(64).nullable(),
     religion: zReligion.nullable(),
+    contactWithdrawnAt: z.iso.datetime().nullish(),
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime()
 });
@@ -294,7 +318,7 @@ export const zHouseholdHistory = z.object({
  * the session, and it has at least one `listed`, not removed note that is
  * outstanding or was resolved after both the session started and the
  * household was picked (a draft counts outstanding notes only). This is
- * the set a member may record visits at in that session.
+ * the set whose owed notes a new visit in that session marks done.
  *
  */
 export const zRevisitEntry = z.object({
@@ -375,6 +399,10 @@ export const zAddSessionHouseholdsRequest = z.object({
  * something in it updates it, stored trimmed — a later visit that learns
  * nothing must not erase what an earlier visit recorded.
  *
+ * With an interest level of `no_response` or `declined` (for an amend,
+ * the level the visit has after it), all three are ignored, whatever
+ * they hold: such a visit never updates the household.
+ *
  */
 export const zHouseholdIdentity = z.object({
     name: z.string().max(160).nullish(),
@@ -416,7 +444,10 @@ export const zVisitSyncRequest = z.object({
 /**
  * `applied` — written. `unchanged` — already present and identical, the
  * normal result of a replay. `stale` — an older edit, acknowledged but not
- * applied. `rejected` — invalid; see `error`.
+ * applied. `rejected` — invalid; see `error`. A `rejected` item with
+ * error code `household_erased` will never be accepted: its unit was
+ * erased after it was recorded, and a client should delete what it
+ * holds of it and tell the member.
  *
  */
 export const zVisitSyncResultStatus = z.enum([
@@ -440,6 +471,90 @@ export const zVisitSyncResult = z.object({
  */
 export const zVisitSyncResponse = z.object({
     results: z.array(zVisitSyncResult)
+});
+
+/**
+ * Whose data a request is for: a `household` (the people at a unit) or
+ * a member's `account`.
+ *
+ */
+export const zErasureSubjectKind = z.enum(['household', 'account']);
+
+/**
+ * Where a request stands. `open` waits for an admin; `erased` was
+ * carried out, by an admin or met by the retention job; `withdrawn` was
+ * taken back by an admin before it was carried out. Erased and
+ * withdrawn are final: a withdrawn request is never reopened, a new one
+ * is logged instead.
+ *
+ */
+export const zErasureRequestStatus = z.enum([
+    'open',
+    'erased',
+    'withdrawn'
+]);
+
+/**
+ * Why a request was withdrawn: it was logged by `mistake` (the wrong
+ * unit or account, or the person did not ask), or the person
+ * `changed_mind` before it was carried out. A fixed choice, not free
+ * text, so the request still holds no personal data.
+ *
+ */
+export const zErasureWithdrawReason = z.enum(['mistake', 'changed_mind']);
+
+/**
+ * A person's request to have their data erased, and, once an admin has
+ * carried it out or withdrawn it, the record of that: when, by whom
+ * and, for a withdrawal, why. It holds no personal data of its own: who
+ * asked is the subject itself, never a name.
+ *
+ */
+export const zErasureRequest = z.object({
+    id: z.uuid(),
+    kind: zErasureSubjectKind,
+    status: zErasureRequestStatus,
+    household: zHousehold.nullable(),
+    block: zBlock.nullable(),
+    account: zUserSummary.nullable(),
+    requestedAt: z.iso.datetime(),
+    loggedBy: zUserSummary,
+    loggedAt: z.iso.datetime(),
+    erasedAt: z.iso.datetime().nullable(),
+    erasedBy: zUserSummary.nullable(),
+    withdrawnAt: z.iso.datetime().nullable(),
+    withdrawnBy: zUserSummary.nullable(),
+    withdrawReason: zErasureWithdrawReason.nullable()
+});
+
+export const zCreateErasureRequestRequest = z.object({
+    kind: zErasureSubjectKind,
+    id: z.uuid(),
+    requestedAt: z.iso.datetime().optional()
+});
+
+/**
+ * Withdrawing a request always needs a reason.
+ */
+export const zWithdrawErasureRequestRequest = z.object({
+    reason: zErasureWithdrawReason
+});
+
+/**
+ * What one run of the retention job did. Counts only.
+ */
+export const zRetentionRun = z.object({
+    ranAt: z.iso.datetime(),
+    households: z.int(),
+    accounts: z.int(),
+    signIns: z.int(),
+    more: z.boolean()
+});
+
+export const zErasureRequestList = z.object({
+    data: z.array(zErasureRequest),
+    pagination: zPaginationMeta,
+    lastRetentionRun: zRetentionRun.nullable()
 });
 
 export const zCreateFollowUpRequest = z.object({
@@ -504,7 +619,7 @@ export const zTeamList = z.object({
 });
 
 export const zSessionList = z.object({
-    data: z.array(zOutingSession),
+    data: z.array(zSessionListEntry),
     pagination: zPaginationMeta
 });
 
@@ -575,15 +690,17 @@ export const zHistoryList = z.object({
 });
 
 /**
- * How an outing went, counted by outcome. `noResponse` is a real result
- * and is counted alongside the rest, not treated as a gap.
+ * How an outing went, counted by outcome. `noResponse` and `declined`
+ * are real results and are counted alongside the rest, not treated as
+ * gaps.
  *
  */
 export const zInterestBreakdown = z.object({
     low: z.int(),
     medium: z.int(),
     high: z.int(),
-    noResponse: z.int()
+    noResponse: z.int(),
+    declined: z.int()
 });
 
 /**
@@ -607,6 +724,16 @@ export const zSessionHistoryList = z.object({
 });
 
 /**
+ * How Needs a return visit is ordered.
+ */
+export const zAttentionSort = z.enum([
+    'waiting',
+    'recent',
+    'door',
+    'interest'
+]);
+
+/**
  * A door that showed interest and has been left alone since. This is the
  * list the whole app exists to produce.
  *
@@ -621,6 +748,23 @@ export const zHouseholdAttention = z.object({
 
 export const zHouseholdAttentionList = z.object({
     data: z.array(zHouseholdAttention),
+    pagination: zPaginationMeta
+});
+
+/**
+ * One household on the follow-up list, with what a session planner
+ * weighs: the notes still owed there, its block and its latest visit.
+ *
+ */
+export const zFollowUpHousehold = z.object({
+    household: zHousehold,
+    block: zBlock,
+    notes: z.array(zFollowUp).min(1),
+    latestVisit: zVisit.nullable()
+});
+
+export const zFollowUpHouseholdList = z.object({
+    data: z.array(zFollowUpHousehold),
     pagination: zPaginationMeta
 });
 
@@ -896,6 +1040,7 @@ export const zListHouseholdsResponse = zHouseholdList;
 export const zListHouseholdsNeedingAttentionQuery = z.object({
     minimumInterest: zInterestLevel.optional().default('high'),
     blockId: z.uuid().optional(),
+    sort: zAttentionSort.optional().default('waiting'),
     limit: z.int().gte(1).lte(100).optional().default(50),
     offset: z.int().gte(0).lte(10000).optional().default(0)
 });
@@ -904,6 +1049,16 @@ export const zListHouseholdsNeedingAttentionQuery = z.object({
  * Households worth a return visit.
  */
 export const zListHouseholdsNeedingAttentionResponse = zHouseholdAttentionList;
+
+export const zListHouseholdsOnFollowUpListQuery = z.object({
+    limit: z.int().gte(1).lte(100).optional().default(50),
+    offset: z.int().gte(0).lte(10000).optional().default(0)
+});
+
+/**
+ * Households on the follow-up list.
+ */
+export const zListHouseholdsOnFollowUpListResponse = zFollowUpHouseholdList;
 
 export const zGetHouseholdHistoryPath = z.object({
     id: z.uuid()
@@ -918,6 +1073,67 @@ export const zGetHouseholdHistoryQuery = z.object({
  * The unit, its notes, and a page of its visits.
  */
 export const zGetHouseholdHistoryResponse = zHouseholdHistory;
+
+export const zClearContactWithdrawnPath = z.object({
+    id: z.uuid()
+});
+
+/**
+ * The household, with `contactWithdrawnAt` null.
+ */
+export const zClearContactWithdrawnResponse = zHousehold;
+
+export const zMarkContactWithdrawnPath = z.object({
+    id: z.uuid()
+});
+
+/**
+ * The household, with `contactWithdrawnAt` set.
+ */
+export const zMarkContactWithdrawnResponse = zHousehold;
+
+export const zListErasureRequestsQuery = z.object({
+    status: zErasureRequestStatus.optional().default('open'),
+    limit: z.int().gte(1).lte(100).optional().default(50),
+    offset: z.int().gte(0).lte(10000).optional().default(0)
+});
+
+/**
+ * A page of requests, and the retention job's latest run.
+ */
+export const zListErasureRequestsResponse = zErasureRequestList;
+
+export const zCreateErasureRequestBody = zCreateErasureRequestRequest;
+
+/**
+ * An open request for the same subject, already logged.
+ */
+export const zCreateErasureRequestResponse = zErasureRequest;
+
+export const zEraseErasureRequestPath = z.object({
+    id: z.uuid()
+});
+
+/**
+ * The request, carried out.
+ */
+export const zEraseErasureRequestResponse = zErasureRequest;
+
+export const zWithdrawErasureRequestBody = zWithdrawErasureRequestRequest;
+
+export const zWithdrawErasureRequestPath = z.object({
+    id: z.uuid()
+});
+
+/**
+ * The request, withdrawn.
+ */
+export const zWithdrawErasureRequestResponse = zErasureRequest;
+
+/**
+ * What the run did.
+ */
+export const zRunRetentionResponse = zRetentionRun;
 
 export const zListVisitsQuery = z.object({
     sessionId: z.uuid().optional(),
@@ -962,6 +1178,10 @@ export const zSyncVisitsResponse = zVisitSyncResponse;
 
 export const zListFollowUpsQuery = z.object({
     householdId: z.uuid().optional(),
+    sessionId: z.uuid().optional(),
+    fromSession: z.boolean().optional(),
+    createdSince: z.iso.datetime().optional(),
+    createdBefore: z.iso.datetime().optional(),
     authorId: z.uuid().optional(),
     status: zFollowUpStatus.optional(),
     outstanding: z.boolean().optional(),

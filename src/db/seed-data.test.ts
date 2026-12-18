@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { isOutcomeOnly } from "@/lib/visits/outcome-only";
 import {
   SEED_PASSWORD,
   seedAdmin,
@@ -135,9 +136,19 @@ describe("visits", () => {
   });
 
   it("leaves no_response visits without a description", () => {
-    // A silent door has nothing to say about it.
+    // A silent door has nothing to say about it (D-289).
     const silent = seedVisits.filter((v) => v.interestLevel === "no_response");
     expect(silent.length).toBeGreaterThan(0);
+    expect(silent.every((v) => v.description === "")).toBe(true);
+  });
+
+  it("knows nothing of a unit where nobody ever answered", () => {
+    for (const household of seedHouseholds) {
+      const visitsHere = seedVisits.filter((v) => v.householdId === household.id);
+      if (visitsHere.every((v) => isOutcomeOnly(v.interestLevel))) {
+        expect([household.name, household.contact, household.religion]).toEqual([null, null, null]);
+      }
+    }
   });
 
   it("has at least one household visited more than once", () => {

@@ -1,12 +1,17 @@
 "use client";
 
+import { BusyLabel } from "@/components/ui/busy-label";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { EraseSheet } from "@/components/privacy/erase-sheet";
+import { LeftLine, withLeftLine } from "@/components/ui/left-line";
 import { PageHeader } from "@/components/ui/page-header";
 import { ConfirmDialog, SheetPresence } from "@/components/ui/sheet";
 import type { SignIn, SignInList, User } from "@/generated/types.gen";
 import { ApiRequestError, apiFetch } from "@/lib/api-client";
 import { failureLine } from "@/lib/failure-line";
-import { useRefusalFocus } from "@/lib/hooks/use-refusal-focus";
+import { useLeftRow } from "@/lib/hooks/use-left-row";
+import { leftRowAttr } from "@/lib/lists/left-row";
+import { useRole } from "@/lib/hooks/use-role";
 import { formatDayTime } from "@/lib/history/dates";
 
 const BACK = { href: "/admin/team", label: "Team" };
@@ -20,6 +25,8 @@ const NO_ANSWER = "Could not sign out. Check your connection and try again.";
 type State =
   | { status: "loading" }
   | { status: "ready"; user: User; signIns: SignIn[] }
+  /* Erased from this page: there is nothing left of the account to read. */
+  | { status: "erased" }
   | { status: "error"; message: string };
 
 /*
@@ -38,6 +45,8 @@ export function MemberDetail({ userId }: { userId: string }) {
   const [busy, setBusy] = useState(false);
   const [ending, setEnding] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const [erasing, setErasing] = useState(false);
+  const { userId: callerId } = useRole();
   /*
    * Drawn just above the control pressed, where the admin is looking: at the
    * top of a long list it was off the screen. Not drawn once the list read
@@ -50,7 +59,14 @@ export function MemberDetail({ userId }: { userId: string }) {
   /* Every Sign out is disabled until the list is read again. A refusal gives
      focus back to the one pressed then; Sign out everywhere's is noted on
      it, never on its confirm. */
-  const { notePress, refused } = useRefusalFocus();
+  const left = useLeftRow();
+  const { notePress, giveBack } = left;
+  /* What took the place of Sign out everywhere once it was done, which takes
+     focus from the button it replaced (D-300-7). */
+  const [everywhere, setEverywhere] = useState<string | null>(null);
+  const everywhereLine = useRef<HTMLParagraphElement>(null);
+  /* The erased account's sentence, named as the sheet's return (D-300-6). */
+  const erasedLine = useRef<HTMLParagraphElement>(null);
   /* Only the newest read of the list is shown (D-28-7). */
   const generation = useRef(0);
 
@@ -60,6 +76,7 @@ export function MemberDetail({ userId }: { userId: string }) {
    * the read fails too, and the error screen would drop the row and the alert
    * saying why with it.
    */
+  const { landed, failed } = left;
   const load = useCallback(
     async ({ keepList = false }: { keepList?: boolean } = {}) => {
       const mine = ++generation.current;
@@ -70,15 +87,21 @@ export function MemberDetail({ userId }: { userId: string }) {
         ]);
         if (mine !== generation.current) return;
         setState({ status: "ready", user, signIns: signIns.data });
+        landed(
+          "sign-ins",
+          signIns.data.map((signIn) => signIn.id),
+        );
       } catch (error) {
-        if (mine !== generation.current || keepList) return;
+        if (mine !== generation.current) return;
+        failed();
+        if (keepList) return;
         setState({
           status: "error",
           message: failureLine(error, "Could not load this member."),
         });
       }
     },
-    [userId],
+    [userId, landed, failed],
   );
 
   useEffect(() => {
@@ -96,8 +119,10 @@ export function MemberDetail({ userId }: { userId: string }) {
     if (failure !== null) failureBlock.current?.scrollIntoView({ block: "nearest" });
   }, [failure]);
 
-  async function end(path: string, pressed: string): Promise<void> {
+  /* `at` is the sign-in's place in the list, or null for all of them. */
+  async function end(path: string, pressed: string, at: number | null): Promise<void> {
     setFailure(null);
+    setEverywhere(null);
     setBusy(true);
     setEnding(pressed);
     let failed = false;
@@ -115,6 +140,7 @@ export function MemberDetail({ userId }: { userId: string }) {
         });
       }
     }
+    if (!failed && at !== null) left.leave({ list: "sign-ins", id: pressed, at }, "Signed out.");
     setConfirming(false);
     /* Busy until the list is read again: a second Sign out meanwhile would act
        on rows that are about to change. Read even after a failure, since an
@@ -122,7 +148,11 @@ export function MemberDetail({ userId }: { userId: string }) {
     await load({ keepList: failed });
     setEnding(null);
     setBusy(false);
-    if (failed) refused();
+    if (failed) giveBack();
+    else if (at === null) {
+      setEverywhere(self ? "Signed out of the other devices." : "Signed out everywhere.");
+      giveBack(everywhereLine);
+    }
   }
 
   /* `control`, with the failure about it just above it. */
@@ -149,6 +179,17 @@ export function MemberDetail({ userId }: { userId: string }) {
     );
   }
 
+  if (state.status === "erased") {
+    return (
+      <>
+        <PageHeader title="Member" back={BACK} />
+        <p ref={erasedLine} tabIndex={-1} role="status" className="scroll-clear-nav notice-success">
+          Erased. What they recorded stays, under no name.
+        </p>
+      </>
+    );
+  }
+
   if (state.status === "error") {
     return (
       <>
@@ -171,6 +212,10 @@ export function MemberDetail({ userId }: { userId: string }) {
   const self = signIns.some((signIn) => signIn.current);
   const others = signIns.filter((signIn) => !signIn.current);
   const name = user.name ?? user.email;
+  const gone = left.placed(
+    "sign-ins",
+    signIns.map((signIn) => signIn.id),
+  );
 
   return (
     <>
@@ -184,75 +229,144 @@ export function MemberDetail({ userId }: { userId: string }) {
         {user.deactivatedAt !== null ? (
           <p className="text-body text-foreground-muted">Deactivated, so signed out everywhere.</p>
         ) : signIns.length === 0 ? (
-          <p className="text-body text-foreground-muted">Not signed in anywhere.</p>
+          <>
+            {gone === null ? null : <LeftLine rows={left} left={gone.left} as="div" />}
+            <p className="text-body text-foreground-muted">Not signed in anywhere.</p>
+          </>
         ) : (
           <ul aria-busy={busy} className="space-y-2">
-            {signIns.map((signIn) => (
-              <li key={signIn.id} className="rounded-xl border border-border bg-surface p-4">
-                {/* At large text the tag drops under the device rather than
+            {withLeftLine(
+              signIns,
+              gone,
+              (signIn) => signIn.id,
+              (signIn, index) => (
+                <li
+                  {...leftRowAttr("sign-ins", signIn.id)}
+                  className="rounded-xl border border-border bg-surface p-4"
+                >
+                  {/* At large text the tag drops under the device rather than
                     squeeze it. */}
-                <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                  <span className="text-body font-semibold">{signIn.device}</span>
-                  {signIn.current ? (
-                    <span className="rounded-md border border-interest-high bg-interest-high/20 px-2 py-0.5 text-caption font-medium">
-                      This phone
-                    </span>
-                  ) : null}
-                </p>
-                <p className="mt-1 text-caption text-foreground-muted">
-                  Signed in {formatDayTime(signIn.signedInAt)}
-                </p>
-                <p className="text-caption text-foreground-muted">
-                  Last used {formatDayTime(signIn.lastUsedAt)}
-                </p>
-                {/* Your own phone is signed out from Account, which also
+                  <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                    <span className="text-body font-semibold">{signIn.device}</span>
+                    {signIn.current ? (
+                      <span className="rounded-md border border-interest-high bg-interest-high/20 px-2 py-0.5 text-caption font-medium">
+                        This phone
+                      </span>
+                    ) : null}
+                  </p>
+                  <p className="mt-1 text-caption text-foreground-muted">
+                    Signed in {formatDayTime(signIn.signedInAt)}
+                  </p>
+                  <p className="text-caption text-foreground-muted">
+                    Last used {formatDayTime(signIn.lastUsedAt)}
+                  </p>
+                  {/* Your own phone is signed out from Account, which also
                     clears what it holds. */}
-                {signIn.current
-                  ? null
-                  : withFailure(
-                      signIn.id,
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => {
-                          notePress();
-                          void end(`/users/${userId}/sign-ins/${signIn.id}`, signIn.id);
-                        }}
-                        aria-label={`${ending === signIn.id ? "Signing out" : "Sign out"} ${signIn.device}, last used ${formatDayTime(signIn.lastUsedAt)}`}
-                        className="min-h-11 w-full btn-secondary rounded-lg px-3 text-body font-medium"
-                      >
-                        {ending === signIn.id ? "Signing out…" : "Sign out"}
-                      </button>,
-                      "mt-3",
-                    )}
-              </li>
-            ))}
+                  {signIn.current
+                    ? null
+                    : withFailure(
+                        signIn.id,
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => {
+                            notePress();
+                            left.clear();
+                            void end(`/users/${userId}/sign-ins/${signIn.id}`, signIn.id, index);
+                          }}
+                          aria-label={`${ending === signIn.id ? "Signing out" : "Sign out"} ${signIn.device}, last used ${formatDayTime(signIn.lastUsedAt)}`}
+                          className="min-h-11 w-full btn-secondary rounded-lg px-3 text-body font-medium"
+                        >
+                          <BusyLabel
+                            busy={ending === signIn.id}
+                            label="Sign out"
+                            busyLabel="Signing out…"
+                          />
+                        </button>,
+                        "mt-3",
+                      )}
+                </li>
+              ),
+              (sentence) => (
+                <LeftLine rows={left} left={sentence} />
+              ),
+            )}
           </ul>
         )}
 
-        {others.length === 0
-          ? null
-          : withFailure(
-              EVERYWHERE,
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => {
-                  notePress();
-                  setConfirming(true);
-                }}
-                className="min-h-12 w-full btn-danger-outline rounded-xl text-body font-medium"
-              >
-                {ending === EVERYWHERE
-                  ? "Signing out…"
-                  : self
-                    ? "Sign out other devices"
-                    : "Sign out everywhere"}
-              </button>,
-            )}
+        {others.length === 0 ? (
+          everywhere === null ? null : (
+            <p
+              ref={everywhereLine}
+              tabIndex={-1}
+              className="scroll-clear-nav text-body text-foreground-muted"
+            >
+              {everywhere}
+            </p>
+          )
+        ) : (
+          withFailure(
+            EVERYWHERE,
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                notePress();
+                left.clear();
+                setConfirming(true);
+              }}
+              className="min-h-12 w-full btn-danger-outline rounded-xl text-body font-medium"
+            >
+              <BusyLabel
+                busy={ending === EVERYWHERE}
+                label={self ? "Sign out other devices" : "Sign out everywhere"}
+                busyLabel="Signing out…"
+              />
+            </button>,
+          )
+        )}
       </section>
 
+      {/* Never your own: the server refuses it too. */}
+      {user.id === callerId ? null : (
+        <section aria-labelledby="erase-heading" className="mt-6 space-y-2">
+          <h2 id="erase-heading" className="text-title font-semibold">
+            Erase this account
+          </h2>
+          <p className="text-body text-foreground-muted">
+            Deletes their name, email, Google link, password and sign-ins. What they recorded stays,
+            under no name.
+          </p>
+          <div className="scroll-clear-nav">
+            <button
+              type="button"
+              onClick={() => {
+                left.clear();
+                setErasing(true);
+              }}
+              className="min-h-12 w-full btn-danger-outline rounded-xl text-body font-medium"
+            >
+              Erase this account…
+            </button>
+          </div>
+        </section>
+      )}
+
       <SheetPresence>
+        {erasing ? (
+          <EraseSheet
+            subject={{ kind: "account", id: user.id, label: name }}
+            mode="erase"
+            returnFocus={erasedLine}
+            onClose={() => {
+              setErasing(false);
+            }}
+            onDone={() => {
+              setErasing(false);
+              setState({ status: "erased" });
+            }}
+          />
+        ) : null}
         {confirming ? (
           <ConfirmDialog
             title={self ? "Sign out your other devices?" : `Sign ${name} out everywhere?`}
@@ -263,7 +377,7 @@ export function MemberDetail({ userId }: { userId: string }) {
             }
             confirmLabel={self ? "Sign out other devices" : "Sign out everywhere"}
             busy={busy}
-            onConfirm={() => void end(`/users/${userId}/sign-ins`, EVERYWHERE)}
+            onConfirm={() => void end(`/users/${userId}/sign-ins`, EVERYWHERE, null)}
             onCancel={() => {
               setConfirming(false);
             }}

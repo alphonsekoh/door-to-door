@@ -33,7 +33,7 @@ order gets an index.
   reads they used to gate, and the 404 is thrown once all have answered. _Why:_ a missing
   block or unit has no rows, so the other reads find nothing. _Trade-off:_ a 404 now
   costs those reads too.
-- **D-252-3 · `test/round-trips.ts` counts the round trips made one after another.** It
+- **D-252-3 · `test/round-trips.ts` counts the round trips made one after another.** _Extended by D-283-12, D-283-13:_ `/sessions` and `/households/listed` are pinned. It
   wraps a pool's `query`. Each query counts one more than the deepest query that had
   already answered when it was sent. `src/server/round-trips.integration.test.ts` pins
   each read's depth. _Why:_ a query count (D-20-3) cannot show whether queries waited for

@@ -1,11 +1,12 @@
-import { and, asc, desc, eq, gte, isNotNull, isNull, lt, ne, sql } from "drizzle-orm";
-import type { Database } from "@/db/client";
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, ne, sql } from "drizzle-orm";
+import type { DbOrTx } from "@/db/client";
 import type { FollowUpStatus, Role } from "@/db/schema";
 import { followUps, households, visits } from "@/db/schema";
 import { waitingSentence } from "@/lib/follow-ups/waiting";
 import { firstName } from "@/lib/session/own-name";
 import { sameUuid } from "@/lib/uuid";
 import { firstOrThrow, isConstraintViolation } from "@/server/db-utils";
+import { assertHoldsSomething } from "@/server/privacy/erasure";
 import { isNoteOnActiveRevisitList, liveFollowUp } from "@/server/follow-ups/list-rule";
 import {
   ConflictError,
@@ -25,6 +26,8 @@ import { type FollowUpRow, selectFollowUps } from "@/server/visits/queries";
  *
  * Only an admin decides what is owed: an admin's note goes on the follow-up
  * list (`listed`), while a member's is a suggestion for an admin to review.
+ * The session filter is about where a note came from (its visit), not where it
+ * is attached: a note stays on its household whatever session it came from (D-07-5).
  * Removal is soft everywhere, so a declined suggestion can be explained.
  */
 
@@ -48,12 +51,18 @@ export type ListFollowUpOptions = {
   /* With `deleted` only: removed by someone else (true) or by the author (false). */
   removedByOthers?: boolean | undefined;
   deletedSince?: string | undefined;
+  /* The session of the visit the note was written from. */
+  sessionId?: string | undefined;
+  /* false: written from no visit; true: written from one. */
+  fromSession?: boolean | undefined;
+  createdSince?: string | undefined;
+  createdBefore?: string | undefined;
   limit: number;
   offset: number;
 };
 
 export async function listFollowUps(
-  db: Database,
+  db: DbOrTx,
   options: ListFollowUpOptions,
 ): Promise<{ rows: FollowUpRow[]; total: number }> {
   const conditions = [
@@ -73,6 +82,26 @@ export async function listFollowUps(
     ...(options.deletedSince === undefined
       ? []
       : [gte(followUps.deletedAt, new Date(options.deletedSince))]),
+    // The visit's session, not the note's age: a note written later from an old visit counts there.
+    ...(options.sessionId === undefined
+      ? []
+      : [
+          inArray(
+            followUps.visitId,
+            db
+              .select({ id: visits.id })
+              .from(visits)
+              .where(eq(visits.sessionId, options.sessionId)),
+          ),
+        ]),
+    ...(options.fromSession === true ? [isNotNull(followUps.visitId)] : []),
+    ...(options.fromSession === false ? [isNull(followUps.visitId)] : []),
+    ...(options.createdSince === undefined
+      ? []
+      : [gte(followUps.createdAt, new Date(options.createdSince))]),
+    ...(options.createdBefore === undefined
+      ? []
+      : [lt(followUps.createdAt, new Date(options.createdBefore))]),
   ];
   const filter = and(...conditions);
 
@@ -111,7 +140,7 @@ export async function listFollowUps(
 }
 
 /* A removed note is gone to everyone who would change it. */
-export async function getFollowUp(db: Database, id: string): Promise<FollowUpRow> {
+export async function getFollowUp(db: DbOrTx, id: string): Promise<FollowUpRow> {
   const rows = await selectFollowUps(db)
     .where(and(eq(followUps.id, id), liveFollowUp))
     .limit(1);
@@ -134,7 +163,7 @@ export async function getFollowUp(db: Database, id: string): Promise<FollowUpRow
  * instead.
  */
 async function hasOpenNote(
-  db: Database,
+  db: DbOrTx,
   householdId: string,
   status: FollowUpStatus,
 ): Promise<boolean> {
@@ -160,15 +189,17 @@ async function hasOpenNote(
  * suggesting it at once each find nothing and both write, leaving it listed
  * with a suggestion waiting beside it.
  */
-async function lockHousehold(tx: Database, householdId: string): Promise<void> {
+async function lockHousehold(tx: DbOrTx, householdId: string): Promise<{ erasedAt: Date | null }> {
   const found = await tx
-    .select({ id: households.id })
+    .select({ id: households.id, erasedAt: households.erasedAt })
     .from(households)
     .where(eq(households.id, householdId))
     .for("update");
-  if (found.length === 0) {
+  const household = found[0];
+  if (!household) {
     throw new NotFoundError("No such household.");
   }
+  return household;
 }
 
 export type NewFollowUp = {
@@ -183,7 +214,7 @@ export type NewFollowUp = {
  * and writes nothing; what is stored is the note trimmed.
  */
 export async function createFollowUp(
-  db: Database,
+  db: DbOrTx,
   input: NewFollowUp,
   actor: Actor,
 ): Promise<FollowUpRow> {
@@ -191,12 +222,9 @@ export async function createFollowUp(
   return db.transaction((tx) => insertFollowUp(tx, { ...input, note }, actor));
 }
 
-async function insertFollowUp(
-  db: Database,
-  input: NewFollowUp,
-  actor: Actor,
-): Promise<FollowUpRow> {
-  await lockHousehold(db, input.householdId);
+async function insertFollowUp(db: DbOrTx, input: NewFollowUp, actor: Actor): Promise<FollowUpRow> {
+  const household = await lockHousehold(db, input.householdId);
+  await assertHoldsSomething(db, input.householdId, household);
 
   if (input.visitId != null) {
     const visit = await db
@@ -272,7 +300,7 @@ function isEdit(changes: FollowUpChanges): boolean {
  * session whose list the note is on.
  */
 async function assertMemberMayUpdate(
-  db: Database,
+  db: DbOrTx,
   existing: FollowUpRow,
   changes: FollowUpChanges,
   actor: Actor,
@@ -321,7 +349,7 @@ async function assertMemberMayUpdate(
  * leave it listed with a fresh suggestion waiting. A note never changes
  * household, so where to lock can be read before locking.
  */
-async function lockFollowUp(tx: Database, id: string): Promise<FollowUpRow> {
+async function lockFollowUp(tx: DbOrTx, id: string): Promise<FollowUpRow> {
   const { householdId } = await getFollowUp(tx, id);
   await lockHousehold(tx, householdId);
   await tx.select({ id: followUps.id }).from(followUps).where(eq(followUps.id, id)).for("update");
@@ -335,7 +363,7 @@ async function lockFollowUp(tx: Database, id: string): Promise<FollowUpRow> {
  * owed passes: the undo has nothing left to do.
  */
 async function assertStillMarkedBy(
-  db: Database,
+  db: DbOrTx,
   existing: FollowUpRow,
   visitId: string,
   actor: Actor,
@@ -357,7 +385,7 @@ async function assertStillMarkedBy(
 }
 
 export async function updateFollowUp(
-  db: Database,
+  db: DbOrTx,
   id: string,
   changes: FollowUpChanges,
   actor: Actor,
@@ -369,7 +397,7 @@ export async function updateFollowUp(
 }
 
 async function applyUpdate(
-  db: Database,
+  db: DbOrTx,
   id: string,
   changes: FollowUpChanges,
   actor: Actor,
@@ -458,7 +486,7 @@ async function applyUpdate(
  * a note someone else removed, and to admins.
  */
 export function removeFollowUp(
-  db: Database,
+  db: DbOrTx,
   id: string,
   actor: Actor,
   reason: string,

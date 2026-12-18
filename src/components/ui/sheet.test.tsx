@@ -754,3 +754,17 @@ describe("SheetActions", () => {
     expect(seen).toEqual(["136px"]);
   });
 });
+
+describe("Sheet presentation", () => {
+  it("is a sheet unless it asks to be a panel", () => {
+    render(
+      <Sheet label="Edit" title="Edit" onClose={vi.fn()}>
+        <p>Body</p>
+      </Sheet>,
+    );
+    expect(screen.getByRole("dialog", { name: "Edit" })).toHaveAttribute(
+      "data-presentation",
+      "sheet",
+    );
+  });
+});

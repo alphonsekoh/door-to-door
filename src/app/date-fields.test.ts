@@ -55,7 +55,13 @@ describe("date inputs", () => {
   it("finds the date inputs it is meant to be guarding", () => {
     // A pattern that matches nothing would pass every assertion below.
     expect(dateInputs().map(({ id }) => id)).toEqual(
-      expect.arrayContaining(["history-from", "history-to", "follow-up-due"]),
+      expect.arrayContaining([
+        "history-from",
+        "history-to",
+        "follow-up-due",
+        "follow-ups-from",
+        "follow-ups-to",
+      ]),
     );
   });
 

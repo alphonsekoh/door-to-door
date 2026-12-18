@@ -76,6 +76,19 @@ describe("watchForWaitingWorker", () => {
     expect(onWaiting).toHaveBeenCalledWith(installing.worker);
   });
 
+  it("follows a worker already installing when it subscribes", () => {
+    const { registration, raw } = fakeRegistration();
+    const installing = fakeWorker();
+    raw.installing = installing.worker;
+    const onWaiting = vi.fn();
+    watchForWaitingWorker(registration, () => true, onWaiting);
+    expect(onWaiting).not.toHaveBeenCalled();
+
+    installing.raw.state = "installed";
+    installing.listeners.get("statechange")?.();
+    expect(onWaiting).toHaveBeenCalledWith(installing.worker);
+  });
+
   it("ignores states other than installed, and an update with no worker", () => {
     const { registration, raw, listeners } = fakeRegistration();
     const installing = fakeWorker();
@@ -182,6 +195,27 @@ describe("hasRecordsToSend", () => {
       record("ben", "queued"),
     );
     await expect(hasRecordsToSend("ann", queue)).resolves.toBe(false);
+  });
+
+  it("lets an update through past a sent record whose server copy holds a newer level (#297)", async () => {
+    // Read strictly, it would be salvaged back to queued and hold the update shut for ever.
+    const sent = {
+      ...record("ann", "synced"),
+      syncedAt: Date.now(),
+      serverVisit: {
+        id: record("ann", "synced").id,
+        householdId: "0190a000-0000-7000-8000-0000000000aa",
+        sessionId: "0190a000-0000-7000-8000-0000000000cc",
+        member: { id: "0190a000-0000-7000-8000-00000000000b", name: "Ben" },
+        team: null,
+        interestLevel: "maybe" as never,
+        description: "",
+        clientCreatedAt: "2026-10-15T09:00:00.000Z",
+        createdAt: "2026-10-15T09:00:00.000Z",
+        updatedAt: "2026-10-15T09:00:00.000Z",
+      },
+    };
+    await expect(hasRecordsToSend("ann", over(sent))).resolves.toBe(false);
   });
 
   it("is false with nobody signed in", async () => {

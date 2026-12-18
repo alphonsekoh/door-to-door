@@ -41,7 +41,7 @@ test("an admin takes an outing from draft to reopened", async ({ adminPage }) =>
   await adminPage.getByLabel("Name this session").fill(TITLE);
   await adminPage.getByRole("button", { name: "Create draft" }).click();
 
-  const row = adminPage.getByRole("listitem").filter({ hasText: TITLE });
+  const row = adminPage.getByRole("row").filter({ hasText: TITLE });
   await expect(row).toBeVisible();
   await expect(row).toContainText("Draft");
 
@@ -114,7 +114,7 @@ test("a second outing cannot be started while one is running", async ({
 
   /* Scoped to the row: Next renders its own route announcer with role="alert",
      so an unscoped query is ambiguous the moment the app has navigated. */
-  const row = adminPage.getByRole("listitem").filter({ hasText: CLASHING_TITLE });
+  const row = adminPage.getByRole("row").filter({ hasText: CLASHING_TITLE });
   await expect(row).toBeVisible();
   // Newer drafts above it, so its Start can be set on the nav at the default text.
   for (let made = 0; made < 4; made += 1) {
@@ -199,7 +199,7 @@ test("an End refused because the session ended elsewhere shows it ended, and reo
   adminApi,
 }) => {
   await adminPage.goto("/admin/sessions");
-  const row = adminPage.getByRole("listitem").filter({ hasText: TITLE });
+  const row = adminPage.getByRole("row").filter({ hasText: TITLE });
   const end = row.getByRole("button", { name: "End session" });
   await expect(end).toBeVisible();
   await endActiveSession(adminApi);
@@ -210,7 +210,7 @@ test("an End refused because the session ended elsewhere shows it ended, and reo
     .getByRole("button", { name: "End session" })
     .press("Enter");
 
-  await expect(row.getByText("Ended", { exact: true })).toBeVisible();
+  await expect(row.getByText("Ended", { exact: true }).locator("visible=true")).toBeVisible();
   await expect(end).toHaveCount(0);
   /* Only once the row is read again: before that the sentence is said
      under End, and an alert the re-read dropped passed here. */

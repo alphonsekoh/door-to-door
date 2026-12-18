@@ -36,7 +36,9 @@ export function BottomNav() {
   /*
    * Glass, exactly --nav-height tall, so the Save bar docked on it meets it
    * edge to edge with nothing showing through between. When one is docked
-   * the two read as one slab and the nav drops its own lit edge.
+   * the two read as one slab and the nav drops its own lit edge. From lg it
+   * is a left rail instead, full height, with --nav-height 0 and no bottom
+   * bar for a Save bar to meet.
    *
    * Drawn at the 16px base whatever the text size, as an iPhone's tab bar
    * is: grown with the text, it took a fifth of the screen at the largest.
@@ -47,14 +49,18 @@ export function BottomNav() {
   return (
     <nav
       aria-label="Primary"
-      className="material-chrome fixed inset-x-0 bottom-0 z-40 inset-safe-bottom chrome-size [body:has([data-docked])_&]:shadow-none"
+      data-primary-nav=""
+      className="material-chrome fixed inset-x-0 bottom-0 z-40 inset-safe-bottom chrome-size lg:inset-y-0 lg:right-auto lg:w-(--rail-width) lg:border-r lg:border-border lg:shadow-none max-lg:[body:has([data-docked])_&]:shadow-none"
     >
-      <ul className="mx-auto flex h-(--nav-height) max-w-screen-sm">
+      <ul className="mx-auto flex h-(--nav-height) max-w-column lg:h-full lg:max-w-none lg:flex-col lg:pt-[env(safe-area-inset-top)]">
         {items.map((item) => {
           const active = isActiveRoute(pathname, item);
           const badge = item.adminOnly === true && waiting !== null && waiting > 0 ? waiting : null;
           return (
-            <li key={item.href} className="@container flex-1">
+            <li
+              key={item.href}
+              className={`@container flex-1 lg:h-16 lg:flex-none ${item.href === "/account" ? "lg:mt-auto" : ""}`}
+            >
               <Link
                 href={item.href}
                 aria-current={active ? "page" : undefined}

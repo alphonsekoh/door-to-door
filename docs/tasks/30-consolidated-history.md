@@ -25,11 +25,12 @@ never revisited.
   `= + - @` behind leading whitespace, control or format characters. _Refined by
   D-163-1 to D-163-3:_ a `;` or line break inside a value that leads to a sign or tab
   gets its own `'`; a `,` gets none; no `sep=` line.
-- **D-30-5 · `to` dates extend to end of day.**
+- **D-30-5 · `to` dates extend to end of day.** _Refined by D-364-1 (#364):_ the day is the
+  viewer's local day, not a UTC one.
 - **D-30-6 · Search stays client-side** (D-29-5); export applies the same search.
   _Extended by D-246-1_ to the attention list, with one matcher (D-246-2).
 
 ## Device-pass decisions (same PR)
 
 - **D-30-7 · Layers:** nav `z-40`, sheets `z-50`, dialogs `z-60`; guarded by a test.
-- **D-30-8 · Tap targets at least 44px (`min-h-11`).**
+- **D-30-8 · Tap targets at least 44px (`min-h-11`).** _Extended by D-283-8, D-283-14:_ the rule holds at every width, sort header buttons are 44px wide too, and hover only under `(hover: hover)`.
