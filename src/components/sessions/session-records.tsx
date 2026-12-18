@@ -14,6 +14,7 @@ import { useAddressFilters } from "@/lib/hooks/use-address-filters";
 import { afterAmend, leftAfterRead, resentWords, type ResentAmend } from "@/lib/history/amended";
 import { useLeftRow } from "@/lib/hooks/use-left-row";
 import { answered, failed, type Held, patched, pickFailed, type Read } from "@/lib/lists/held";
+import { wholeListEmpty } from "@/lib/lists/whole-list-empty";
 import {
   ownHistoryRequest,
   parseScope,
@@ -23,7 +24,34 @@ import {
 
 const PAGE_SIZE = 50;
 
-type Records = { entries: HistoryEntry[]; total: number };
+/* `scope` and `filtered` are what the rows were read for, not what is chosen now (#376). */
+type Records = { entries: HistoryEntry[]; total: number; scope: RecordScope; filtered: boolean };
+
+const NO_MATCH = "Nothing here matches those filters.";
+
+type Filters = { blockId: string; interestLevel: InterestLevel | "" };
+
+/* One test for "filtered", for what the rows were read for and for what is chosen now, so they cannot drift (#376). */
+const narrowedBy = (filters: Filters) => filters.blockId !== "" || filters.interestLevel !== "";
+
+/* Rows kept from the other scope say nothing for this one (#376, as D-371-4): no line is seen or
+   read until its read lands. The box stays, hidden, so the page does not shrink and move the
+   toggle that was just tapped. */
+function emptyLine(
+  data: Records,
+  scope: RecordScope,
+  narrowed: boolean,
+): { text: string; hidden: boolean } {
+  const hidden = data.scope !== scope;
+  if (!wholeListEmpty(data.filtered, narrowed)) return { text: NO_MATCH, hidden };
+  return {
+    text:
+      data.scope === "team"
+        ? "Neither you nor your team recorded anything in this session."
+        : "You recorded nothing in this session.",
+    hidden,
+  };
+}
 
 /* Derived from the records themselves rather than fetched: the only blocks
    worth offering are the ones this member actually worked that evening. */
@@ -90,11 +118,20 @@ export function SessionRecords({ sessionId }: { sessionId: string }) {
           else leaveRow({ ...row, replaced: true }, sent.words);
         }
         setState((previous) =>
-          answered(previous, { entries: page.data, total: page.pagination.total }, read),
+          answered(
+            previous,
+            {
+              entries: page.data,
+              total: page.pagination.total,
+              scope: view,
+              filtered: narrowedBy(filters),
+            },
+            read,
+          ),
         );
         /* Only an unfiltered load can see every block; a filtered one would
            narrow the picker to whatever is already selected. */
-        if (filters.blockId === "" && filters.interestLevel === "") {
+        if (!narrowedBy(filters)) {
           setBlocks(blocksIn(page.data));
         }
       } catch (error) {
@@ -167,6 +204,7 @@ export function SessionRecords({ sessionId }: { sessionId: string }) {
 
   const { entries, total } = state.data;
   const { note } = state;
+  const line = emptyLine(state.data, scope, narrowedBy({ blockId, interestLevel }));
   const gone = rows.placed("records", []);
 
   return (
@@ -231,12 +269,11 @@ export function SessionRecords({ sessionId }: { sessionId: string }) {
             /* A list left empty says what happened above its empty line. */
             <EmptyUnderLine>
               {gone === null ? null : <LeftLine rows={rows} left={gone.left} as="div" />}
-              <p className="rounded-xl border border-dashed border-border bg-surface-muted p-5 text-body text-foreground-muted">
-                {blockId !== "" || interestLevel !== ""
-                  ? "Nothing here matches those filters."
-                  : scope === "team"
-                    ? "Neither you nor your team recorded anything in this session."
-                    : "You recorded nothing in this session."}
+              <p
+                aria-hidden={line.hidden ? true : undefined}
+                className={`rounded-xl border border-dashed border-border bg-surface-muted p-5 text-body text-foreground-muted ${line.hidden ? "invisible" : ""}`}
+              >
+                {line.text}
               </p>
             </EmptyUnderLine>
           ) : (
@@ -276,7 +313,7 @@ export function SessionRecords({ sessionId }: { sessionId: string }) {
                       taken: (entry) => !left || entry.visit.id !== amended.visit.id,
                       shown: () => true,
                     });
-                    return { entries: kept, total: remaining };
+                    return { ...data, entries: kept, total: remaining };
                   }),
                 );
                 return left;

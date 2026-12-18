@@ -27,6 +27,7 @@ server change.
     filters." while every filter reads "any", until the read lands. Clearing a filter on a truly
     empty list shows the matches line until the read lands, then the whole-list line (on To
     review the box grows 66 to 118px as it lands).
+  - _Applied to a member's session records by D-376-1._
 - **D-371-2 - What the rows were read for is stored in the same state update as the rows.**
   _Why:_ the two cannot disagree. Per screen:
   - Records: `hasServerFilter`.
@@ -44,6 +45,8 @@ server change.
   is true of the tab shown, and a tab click already shows "Loading...". The first build showed
   the left tab's line (e.g. "Nothing has been dismissed." under To review), found in the device
   check.
+  - _Applied to a member's session records by D-376-2, which keeps the hidden line's room
+    (`invisible`, `aria-hidden`) instead of removing the box; this list still removes it._
 - **D-371-5 - Unchanged:** the `ClearFilters` button's `filtered` (current filters),
   "Filters cleared." (D-365-10), what each screen clears (D-365-8), the rows-held behaviour
   (D-246-8, D-301), and the `pickFailed` path, which still hides the list's place.
@@ -73,6 +76,7 @@ Same on dev, not in this PR:
 
 - A member's Session records (`src/components/sessions/session-records.tsx`) has the same
   pattern: "You recorded nothing in this session." shows while an "Any interest" read is out.
+  Fixed by #376.
 - On the Follow-up list, Back or Forward draws the old tab's notes with the new tab's controls
   until the read lands.
 - `/history`'s address is normalised before the screen reads it, so a raw dropped date cannot
