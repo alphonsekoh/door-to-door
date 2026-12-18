@@ -237,6 +237,7 @@ describe("Delete draft", () => {
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Could not delete this draft.");
     expect(alert).not.toHaveTextContent("Failed to fetch");
+    expect(alert).not.toHaveClass("mt-2");
     await dialogGone();
     await waitFor(() => {
       expect(button).toHaveFocus();
@@ -280,5 +281,92 @@ describe("Delete draft", () => {
 
     expect(await screen.findByText("Could not load the sessions.")).toBeInTheDocument();
     expect(screen.queryByText("Draft deleted.")).not.toBeInTheDocument();
+  });
+
+  describe("its sentence goes at the list's next change", () => {
+    const deleteSecond = async (user: ReturnType<typeof userEvent.setup>) => {
+      remove = () => {
+        rows = [session("s1", "First"), session("s3", "Third")];
+        return undefined;
+      };
+      await pressByKey(user, await opener("Second"));
+      await user.click(confirmButton());
+      await screen.findByText("Draft deleted.");
+    };
+
+    it("when another row's action lands", async () => {
+      const user = userEvent.setup();
+      render(<AdminSessions />);
+      await deleteSecond(user);
+
+      apiFetch.mockImplementation((path: string) =>
+        path === "/sessions/s1/start"
+          ? Promise.resolve(session("s1", "First", "active"))
+          : Promise.resolve(page(rows)),
+      );
+      const first = screen.getByText("First").closest("tr") as HTMLElement;
+      await user.click(within(first).getByRole("button", { name: "Start session" }));
+
+      await waitFor(() => {
+        expect(screen.queryByText("Draft deleted.")).not.toBeInTheDocument();
+      });
+    });
+
+    it("when a new session is created", async () => {
+      const user = userEvent.setup();
+      render(<AdminSessions />);
+      await deleteSecond(user);
+
+      apiFetch.mockImplementation((path: string) =>
+        path === "/sessions"
+          ? Promise.resolve(session("s4", "Fourth"))
+          : Promise.resolve(page(rows)),
+      );
+      await user.click(screen.getByRole("button", { name: "New session" }));
+      await user.type(screen.getByLabelText("Name this session"), "Fourth");
+      await user.click(screen.getByRole("button", { name: "Create draft" }));
+
+      await waitFor(() => {
+        expect(screen.queryByText("Draft deleted.")).not.toBeInTheDocument();
+      });
+    });
+  });
+
+  it("draws the sentence as a row of the Sessions table, so a table does not get a block", async () => {
+    const user = userEvent.setup();
+    render(<AdminSessions />);
+    remove = () => {
+      rows = [session("s1", "First"), session("s3", "Third")];
+      return undefined;
+    };
+    await pressByKey(user, await opener("Second"));
+    await user.click(confirmButton());
+
+    const row = (await screen.findByText("Draft deleted.")).closest("tr");
+    expect(row).toHaveClass("wide-table:table-row");
+    expect(within(row as HTMLElement).getByRole("cell")).toHaveAttribute("colspan", "7");
+  });
+
+  it("drops its failure line when the draft becomes another status", async () => {
+    const user = userEvent.setup();
+    apiFetch.mockImplementation((path: string, init?: RequestInit) =>
+      init?.method === "DELETE"
+        ? Promise.reject(new TypeError("Failed to fetch"))
+        : Promise.resolve(page(rows)),
+    );
+    render(<AdminSessions />);
+    await pressByKey(user, await opener("Second"));
+    await user.click(confirmButton());
+    await screen.findByText("Could not delete this draft.");
+
+    // Started elsewhere; another row's action reads the list again.
+    rows = [session("s1", "First"), session("s2", "Second", "active"), session("s3", "Third")];
+    apiFetch.mockImplementation(() => Promise.resolve(page(rows)));
+    const first = screen.getByText("First").closest("tr") as HTMLElement;
+    await user.click(within(first).getByRole("button", { name: "Start session" }));
+
+    await waitFor(() => {
+      expect(screen.queryByText("Could not delete this draft.")).not.toBeInTheDocument();
+    });
   });
 });

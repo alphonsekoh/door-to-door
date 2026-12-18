@@ -97,10 +97,16 @@ export function SessionDetail({ sessionId }: { sessionId: string }) {
   }, [load, gone]);
 
   async function attach(blockIds: string[]): Promise<void> {
-    await apiFetch(`/sessions/${sessionId}/blocks`, {
-      method: "POST",
-      body: JSON.stringify({ blockIds }),
-    });
+    try {
+      await apiFetch(`/sessions/${sessionId}/blocks`, {
+        method: "POST",
+        body: JSON.stringify({ blockIds }),
+      });
+    } catch (error) {
+      /* Deleted meanwhile: the read says so, and the sheet keeps the server's sentence. */
+      if (error instanceof ApiRequestError && error.status === 404) void load("reload");
+      throw error;
+    }
     setAttaching(false);
     /*
      * Said out loud because it is the contingency path: an admin adding a
@@ -136,7 +142,9 @@ export function SessionDetail({ sessionId }: { sessionId: string }) {
     return (
       <>
         <PageHeader title="Session" back={BACK} />
-        <p className="text-body">No such session. It may have been a draft that was deleted.</p>
+        <p role="alert" className="text-body">
+          No such session. It may have been a draft that was deleted.
+        </p>
       </>
     );
   }
@@ -225,6 +233,7 @@ export function SessionDetail({ sessionId }: { sessionId: string }) {
         }
         onDone={() => void load("reload")}
         onStale={() => void load("reload")}
+        onGone={() => void load("reload")}
       />
 
       <div>

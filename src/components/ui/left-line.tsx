@@ -35,7 +35,8 @@ const TABLE = {
  * It is drawn once the row has gone, so focus moves as it is drawn
  * (`arrived`), whichever came first, the sheet's close or the re-read. As a
  * `tr` it is one cell across the table's columns, padded as the table's are
- * and clearing the sticky head.
+ * (`table`: the lists' tables clear a sticky head; the Sessions table, a
+ * table from 46rem with none, does not).
  */
 export function LeftLine({
   rows,

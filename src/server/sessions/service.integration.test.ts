@@ -511,10 +511,15 @@ describe("deleteDraftSession", () => {
       HOUSEHOLD,
       BLOCK_A,
     ]);
+    // On the team, so only the visit check stands before the team delete (restrict).
+    const team = await pool.query<{ id: string }>(
+      `SELECT id FROM session_teams WHERE session_id = $1`,
+      [session.id],
+    );
     await pool.query(
-      `INSERT INTO visits (id, household_id, session_id, member_id, interest_level, deleted_at)
-       VALUES (gen_random_uuid(), $1,$2,$3,'low', now())`,
-      [HOUSEHOLD, session.id, MEMBER],
+      `INSERT INTO visits (id, household_id, session_id, member_id, team_id, interest_level, deleted_at)
+       VALUES (gen_random_uuid(), $1,$2,$3,$4,'low', now())`,
+      [HOUSEHOLD, session.id, MEMBER, team.rows[0]?.id],
     );
     const before = await intact(session.id);
 

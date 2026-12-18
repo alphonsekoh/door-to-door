@@ -349,6 +349,7 @@ describe("SessionDetail", () => {
     expect(
       await screen.findByText("No such session. It may have been a draft that was deleted."),
     ).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("No such session.");
     expect(screen.getByRole("heading", { name: "Session" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Sessions/ })).toHaveAttribute(
       "href",
@@ -358,6 +359,52 @@ describe("SessionDetail", () => {
   });
 
   describe("when the draft is deleted while the page is open", () => {
+    const NOT_FOUND = new ApiRequestError(404, {
+      error: { code: "not_found", message: "No such session." },
+    });
+    const goneSoon = () => {
+      let deleted = false;
+      apiFetch.mockImplementation((path: string, init?: RequestInit) => {
+        if (init?.method === "POST") {
+          deleted = true;
+          return Promise.reject(NOT_FOUND);
+        }
+        if (deleted) return Promise.reject(NOT_FOUND);
+        if (path === "/blocks?limit=50") {
+          return Promise.resolve({
+            data: [{ id: "b1", name: "123", street: "Test Ave", postalCode: null, createdAt: AT }],
+            pagination: { limit: 50, offset: 0, total: 1, hasMore: false },
+          });
+        }
+        return Promise.resolve(path.endsWith("/blocks") ? [] : session("draft"));
+      });
+    };
+
+    it("says it is gone as soon as Start answers 404, not at the next poll", async () => {
+      const user = userEvent.setup();
+      goneSoon();
+      render(<SessionDetail sessionId="s1" />);
+      await user.click(await screen.findByRole("button", { name: "Start session" }));
+
+      expect(
+        await screen.findByText("No such session. It may have been a draft that was deleted."),
+      ).toBeInTheDocument();
+      expect(screen.queryByText("June outing")).not.toBeInTheDocument();
+    });
+
+    it("says it is gone as soon as attaching blocks answers 404", async () => {
+      const user = userEvent.setup();
+      goneSoon();
+      render(<SessionDetail sessionId="s1" />);
+      await user.click(await screen.findByRole("button", { name: "Add blocks" }));
+      await user.click(await screen.findByRole("button", { name: /Blk 123/ }));
+      await user.click(screen.getByRole("button", { name: "Attach 1 block" }));
+
+      expect(
+        await screen.findByText("No such session. It may have been a draft that was deleted."),
+      ).toBeInTheDocument();
+    });
+
     it("says it is gone on the poll that answers 404, and reads no more", async () => {
       vi.useFakeTimers({ ...FAKE_CLOCK, shouldAdvanceTime: true });
       let deleted = false;

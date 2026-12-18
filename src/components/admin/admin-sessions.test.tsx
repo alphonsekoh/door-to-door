@@ -156,6 +156,8 @@ describe("AdminSessions", () => {
 
       const alert = await screen.findByRole("alert");
       expect(alert).toHaveTextContent(clash);
+      // The cell's own gap spaces it: a margin too would double the 8px.
+      expect(alert).not.toHaveClass("mt-2");
       const row = screen.getByText("Draft outing").closest("tr");
       if (row === null) throw new Error("no row for Draft outing");
       expect(row).toContainElement(alert);

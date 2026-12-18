@@ -80,6 +80,12 @@ export function AdminSessions({ notices }: { notices?: ReactNode }) {
     });
   }, [failed]);
 
+  /* Another change to the list: a row's sentence goes with it (D-300-2). */
+  const changed = useCallback(async () => {
+    left.clear();
+    await load();
+  }, [left, load]);
+
   useEffect(() => {
     const timer = setTimeout(() => void load(), 0);
     return () => {
@@ -89,7 +95,7 @@ export function AdminSessions({ notices }: { notices?: ReactNode }) {
 
   return (
     <div data-wide="" className="space-y-4">
-      <CreateSessionForm onCreated={() => void load()} />
+      <CreateSessionForm onCreated={() => void changed()} />
       {notices}
 
       {/* Two a row while each has 12ch, one a row past that: squeezed, "All
@@ -127,7 +133,8 @@ export function AdminSessions({ notices }: { notices?: ReactNode }) {
           sessions={state.sessions}
           read={reads}
           left={left}
-          onChanged={() => void load()}
+          onChanged={() => void changed()}
+          onDeleted={() => void load()}
         />
       )}
     </div>
@@ -145,11 +152,14 @@ function SessionRows({
   read,
   left,
   onChanged,
+  onDeleted,
 }: {
   sessions: SessionListEntry[];
   read: number;
   left: LeftRows;
+  /* Any change but a delete's. */
   onChanged: () => void;
+  onDeleted: () => void;
 }) {
   const gone = left.placed(
     "sessions",
@@ -196,7 +206,7 @@ function SessionRows({
             (session) => session.id,
             (session, index) => (
               /* At large text the action drops under the title rather than
-               squeeze it to a sliver that paints over the button. */
+                 squeeze it to a sliver that paints over the button. */
               <tr
                 {...leftRowAttr("sessions", session.id)}
                 role="row"
@@ -260,6 +270,7 @@ function SessionRows({
                       spec={sessionAction(session.status)}
                       read={read}
                       primary={false}
+                      stacked
                       onDone={onChanged}
                       onStale={onChanged}
                     />
@@ -268,8 +279,8 @@ function SessionRows({
                       read={read}
                       at={index}
                       left={left}
-                      onDeleted={onChanged}
-                      onStale={onChanged}
+                      onDeleted={onDeleted}
+                      onStale={onDeleted}
                     />
                   </div>
                 </td>

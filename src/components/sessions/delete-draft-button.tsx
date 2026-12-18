@@ -47,16 +47,26 @@ export function DeleteDraftButton({
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
-  /* A 409's sentence, with the read it came at: it stays through the next
-     read drawn, which shows the state it names, and goes at the one after. */
-  const [refused, setRefused] = useState<{ message: string; since: number } | null>(null);
+  /* A 409's sentence, with the reads drawn since: it stays through the next
+     one, which shows the state it names, and goes at the one after. */
+  const [refused, setRefused] = useState<{ message: string; reads: number } | null>(null);
   const refusedAt = useRef<HTMLParagraphElement>(null);
   const said = useFailureInView<HTMLParagraphElement>(failure);
   /* Synchronous: state is not updated between two taps in one frame (D-74-44). */
   const inFlight = useRef(false);
   const pressedAt = useRef(at);
 
-  const refusal = refused !== null && read <= refused.since + 1 ? refused.message : null;
+  /* What was said for a draft does not outlive its becoming another status,
+     and a refusal counts the reads drawn since it (D-226-9). */
+  const [seen, setSeen] = useState({ status: session.status, read });
+  if (seen.status !== session.status || seen.read !== read) {
+    setSeen({ status: session.status, read });
+    if (seen.status !== session.status) setFailure(null);
+    if (seen.read !== read && refused !== null)
+      setRefused({ ...refused, reads: refused.reads + 1 });
+  }
+
+  const refusal = refused !== null && refused.reads < 2 ? refused.message : null;
 
   async function run(): Promise<void> {
     if (inFlight.current) return;
@@ -74,7 +84,7 @@ export function DeleteDraftButton({
         setConfirming(false);
         onDeleted();
       } else if (error instanceof ApiRequestError && error.status === 409) {
-        setRefused({ message: error.message, since: read });
+        setRefused({ message: error.message, reads: 0 });
         setConfirming(false);
         onStale();
       } else {
@@ -108,17 +118,12 @@ export function DeleteDraftButton({
         </button>
       ) : null}
       {refusal === null ? null : (
-        <p
-          ref={refusedAt}
-          role="alert"
-          tabIndex={-1}
-          className="mt-2 scroll-clear-nav notice-danger"
-        >
+        <p ref={refusedAt} role="alert" tabIndex={-1} className="scroll-clear-nav notice-danger">
           {refusal}
         </p>
       )}
       {failure === null ? null : (
-        <p ref={said} role="alert" className="mt-2 scroll-clear-nav notice-danger">
+        <p ref={said} role="alert" className="scroll-clear-nav notice-danger">
           {failure}
         </p>
       )}
