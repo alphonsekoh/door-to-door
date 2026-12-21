@@ -6,6 +6,7 @@ import {
   households,
   outingSessions,
   sessionBlocks,
+  sessionTeams,
   users,
   visits,
 } from "@/db/schema";
@@ -306,6 +307,36 @@ export function transitionSession(
     }
 
     return getSession(tx, id);
+  });
+}
+
+/*
+ * Deletes a draft, and what hangs off it (D-382-3). Under the session's row
+ * lock, which Start takes too, so a started session is never deleted. The
+ * teams go by hand: `session_teams` restricts, so the database still refuses
+ * any other session's delete that would take its teams (D-382-5). Visits are
+ * checked under the lock, not through a foreign-key error, because the lock
+ * makes every visit insert wait (D-382-4).
+ */
+export function deleteDraftSession(db: DbOrTx, id: string): Promise<void> {
+  return db.transaction(async (tx) => {
+    const current = await lockSession(tx, id);
+    if (current.status !== "draft") {
+      throw new ConflictError(
+        "conflict",
+        "This session has started, so it stays. Only a draft can be deleted.",
+      );
+    }
+    const visit = await tx
+      .select({ id: visits.id })
+      .from(visits)
+      .where(eq(visits.sessionId, id))
+      .limit(1);
+    if (visit.length > 0) {
+      throw new ConflictError("conflict", "This draft has records, so it stays.");
+    }
+    await tx.delete(sessionTeams).where(eq(sessionTeams.sessionId, id));
+    await tx.delete(outingSessions).where(eq(outingSessions.id, id));
   });
 }
 

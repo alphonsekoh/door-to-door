@@ -265,6 +265,46 @@ describe("SessionActionButton", () => {
       expect(alert).toHaveClass("basis-full");
     });
 
+    it("adds no margin of its own when set in a column that spaces its children", async () => {
+      apiFetch.mockRejectedValue(new TypeError("Failed to fetch"));
+      render(
+        <SessionActionButton
+          sessionId="s1"
+          spec={start}
+          read={0}
+          primary={false}
+          stacked
+          onDone={vi.fn()}
+          onStale={vi.fn()}
+        />,
+      );
+      await userEvent.setup().click(screen.getByRole("button", { name: "Start session" }));
+      expect(await screen.findByRole("alert")).not.toHaveClass("mt-2");
+    });
+
+    it("calls onGone, and not onStale, when the session answers 404", async () => {
+      apiFetch.mockRejectedValue(
+        new ApiRequestError(404, { error: { code: "not_found", message: "No such session." } }),
+      );
+      const onGone = vi.fn();
+      const onStale = vi.fn();
+      render(
+        <SessionActionButton
+          sessionId="s1"
+          spec={start}
+          read={0}
+          primary={false}
+          onDone={vi.fn()}
+          onStale={onStale}
+          onGone={onGone}
+        />,
+      );
+      await userEvent.setup().click(screen.getByRole("button", { name: "Start session" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("No such session.");
+      expect(onGone).toHaveBeenCalledTimes(1);
+      expect(onStale).not.toHaveBeenCalled();
+    });
+
     it("brings a failed End into view once its confirm has closed", async () => {
       const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
       try {

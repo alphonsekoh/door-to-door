@@ -38,7 +38,7 @@ no contract, schema or server change.
   the group rule is decided at placement, by the group's neighbours.
 - **D-300-5 · `useLeftRow` + `LeftLine` + `leftPlace`; focus moves as the line is first
   drawn.** One `useLeftRow` per list composes its `usePressFocus` and serves its refusals;
-  a list notes a press made in a child row (`FollowUpItem onPress`, `onDone(words)`).
+  a list notes a press made in a child row (`FollowUpItem onPress`, `onDone(words)`). _Extended by D-382-14:_ `LeftLine table="wide"`.
   `placed(list, ids)` returns `{ at, left } | null`, `LeftLine` takes `rows` and `left`
   (`li`, `tr` or `div`), and `giveBack(fallback, { scroll })` takes the fallback from
   `rows.arrived(n, held)`. Show more has its own instance. List ids are namespaced
@@ -90,7 +90,7 @@ no contract, schema or server change.
 - **D-300-15 · Vitest per place; one E2E line in `teams.spec.ts`, no new spec.** After
   Leave, "You are not on a team yet." is focused, on both engines. `test/at.ts` gives
   `at` and `methodOf` to the new tests. _Refined by D-318-2:_ component tests now enforce inert for `focus()`. _Why:_ D-90-11 (jsdom enforces no inert), D-37-6.
-- **D-300-16 · Words** (owner can override).
+- **D-300-16 · Words** (owner can override). _Extended by D-382-9:_ Delete draft's words and "Draft deleted.".
   - Notes: "Marked done.", "Reopened.", "Withdrawn.", "Dismissed.", "Removed from the
     list.", and the promote sheet's message.
   - Erasure: "Erased.", "Withdrawn. Nothing was erased.", and the 409s.
