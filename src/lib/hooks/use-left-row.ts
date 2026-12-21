@@ -5,6 +5,10 @@ import { holdAnchoring } from "@/lib/anchoring";
 import {
   aboveShift,
   ceilingOf,
+  clearanceOf,
+  commitShift,
+  holdShift,
+  scrollEndOf,
   inViewShift,
   pinnedFoot,
   scrollOf,
@@ -13,6 +17,7 @@ import {
   tapFloor,
   tapOf,
 } from "@/lib/hold-still";
+import { rejoinCommit } from "@/lib/hold-commit";
 import { modalsOpened } from "@/lib/hooks/use-modal";
 import { scrollTarget, usePressFocus } from "@/lib/hooks/use-press-focus";
 import type { Read } from "@/lib/lists/held";
@@ -183,6 +188,13 @@ export function useLeftRow(): LeftRows {
     focusAt: null,
   });
   const watching = useRef<(() => void) | null>(null);
+  /* A row whose re-read failed, as the render that replaces it by its sentence saw it (#349). */
+  const stale = useRef<{
+    n: number;
+    top: number;
+    height: number;
+    scroller: HTMLElement | null;
+  } | null>(null);
   /* Rows whose change saved, said only once a re-read has failed (D-315-7). */
   const [saved, setSaved] = useState<SavedRows>(NO_SAVED_ROWS);
 
@@ -347,6 +359,20 @@ export function useLeftRow(): LeftRows {
   const placed = useCallback(
     (list: string, ids: readonly string[]) => {
       const at = leftPlace(left, list, ids);
+      // Still drawn: this render has not committed. Measured here as it is the last time it is.
+      if (at !== null && left?.list === list && failedRead.current && stale.current?.n !== left.n) {
+        const row = leftRowElement(list, left.id);
+        if (row !== null) {
+          const scroller = scrollerOf(row);
+          const box = row.getBoundingClientRect();
+          stale.current = {
+            n: left.n,
+            top: box.top + scrolledBy(scroller),
+            height: box.height,
+            scroller,
+          };
+        }
+      }
       return left === null || at === null ? null : { at, left };
     },
     [left],
@@ -358,6 +384,36 @@ export function useLeftRow(): LeftRows {
       const before = measured.current;
       measured.current = null;
       const sentence = line.current;
+      const row = stale.current;
+      stale.current = null;
+      // A row nothing kept still, replaced in a commit where a line held the page: that hold
+      // turned anchoring off, so the row's going is ours to hold if it began above the view.
+      if (before === null && row?.n === n && held !== null && sentence !== null) {
+        const hold = rejoinCommit(row.scroller ?? document.documentElement);
+        if (hold !== null) {
+          try {
+            const change = holdShift({
+              slotTop: row.top,
+              before: row.height,
+              after: held.getBoundingClientRect().height,
+              scroll: hold.base,
+              clearance: clearanceOf(sentence, row.scroller),
+            });
+            if (change !== 0) {
+              const now = scrollOf(row.scroller);
+              const shift = commitShift({
+                target: hold.add(change),
+                now,
+                end: scrollEndOf(row.scroller),
+              });
+              if (shift !== 0)
+                (row.scroller ?? window).scrollBy({ top: shift, behavior: "instant" });
+            }
+          } finally {
+            hold.leave();
+          }
+        }
+      }
       /* The member read on during the wait: the sentence is not theirs to be taken to. */
       const scrolledOn = moved();
       // The floor a kept tap on the page set above the clearance, in view px: the sentence's

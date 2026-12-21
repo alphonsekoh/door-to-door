@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { joinCommit } from "@/lib/hold-commit";
+import { joinCommit, rejoinCommit } from "@/lib/hold-commit";
 
 describe("joinCommit", () => {
   it("records the scroll before the commit as its base", () => {
@@ -69,5 +69,51 @@ describe("joinCommit", () => {
     expect(onPage.add(5)).toBe(405);
     onPage.leave();
     inBody.leave();
+  });
+
+  describe("rejoinCommit", () => {
+    it("is null where no hold ran, or one is still out", () => {
+      const page = document.createElement("div");
+      expect(rejoinCommit(page)).toBeNull();
+      const hold = joinCommit(page, 400);
+      expect(rejoinCommit(page)).toBeNull();
+      hold.leave();
+    });
+
+    it("adds to the frame of the commit whose last hold has just left", () => {
+      const page = document.createElement("div");
+      const line = joinCommit(page, 400);
+      line.add(-40);
+      line.leave();
+      const row = rejoinCommit(page);
+      expect(row?.base).toBe(400);
+      expect(row?.add(-150)).toBe(210);
+      row?.leave();
+    });
+
+    it("is over once the microtasks run: the next commit starts from its own scroll", async () => {
+      const page = document.createElement("div");
+      joinCommit(page, 400).leave();
+      await Promise.resolve();
+      expect(rejoinCommit(page)).toBeNull();
+      expect(joinCommit(page, 700).base).toBe(700);
+    });
+
+    it("leaves a newer commit alone when the older one's microtask runs", async () => {
+      const page = document.createElement("div");
+      joinCommit(page, 400).leave();
+      const next = joinCommit(page, 700);
+      await Promise.resolve();
+      expect(joinCommit(page, 0).base).toBe(700);
+      next.leave();
+    });
+
+    it("ends again when the rejoined hold leaves", async () => {
+      const page = document.createElement("div");
+      joinCommit(page, 400).leave();
+      rejoinCommit(page)?.leave();
+      await Promise.resolve();
+      expect(joinCommit(page, 50).base).toBe(50);
+    });
   });
 });

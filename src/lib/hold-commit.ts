@@ -4,7 +4,7 @@
  * own scroll as the start would read an earlier hold's scrollBy, or a browser clamp, as
  * the member's.
  */
-type Commit = { base: number; target: number; members: number };
+type Commit = { base: number; target: number; members: number; ended: boolean };
 
 const commits = new WeakMap<HTMLElement, Commit>();
 
@@ -19,7 +19,9 @@ export type CommitHold = {
 };
 
 export function joinCommit(element: HTMLElement, scroll: number): CommitHold {
-  const commit = commits.get(element) ?? { base: scroll, target: scroll, members: 0 };
+  const open = commits.get(element);
+  const commit =
+    open?.ended === false ? open : { base: scroll, target: scroll, members: 0, ended: false };
   commits.set(element, commit);
   commit.members += 1;
   let left = false;
@@ -37,7 +39,26 @@ export function joinCommit(element: HTMLElement, scroll: number): CommitHold {
       if (left) return;
       left = true;
       commit.members -= 1;
-      if (commit.members === 0) commits.delete(element);
+      if (commit.members === 0) {
+        // Kept until this synchronous commit is over, for `rejoinCommit`.
+        commit.ended = true;
+        queueMicrotask(() => {
+          if (commits.get(element) === commit) commits.delete(element);
+        });
+      }
     },
   };
+}
+
+/*
+ * Joins the commit whose last hold has just left, or null when no hold ran on this scroller in
+ * this commit (#349). For a change that renders after the line holds (a sentence in a list below
+ * them): it adds to the frame they built, so one scroll answers both. A commit is over once
+ * the microtask queue runs, so a later one never finds it.
+ */
+export function rejoinCommit(element: HTMLElement): CommitHold | null {
+  const commit = commits.get(element);
+  if (commit?.ended !== true) return null;
+  commit.ended = false;
+  return joinCommit(element, commit.target);
 }
