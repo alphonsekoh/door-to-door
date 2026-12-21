@@ -1358,6 +1358,10 @@ const listReads = () => asked().filter((query) => query["status"] === "listed");
 const counted = () => asked().filter((query) => query["limit"] === "1");
 const lastAddress = () => String(replaceState.mock.calls.at(-1)?.[2]);
 
+/* What a person sees or a reader hears: not inside a hidden box. */
+const seen = (text: string) =>
+  screen.queryAllByText(text).filter((element) => element.closest("[aria-hidden=true]") === null);
+
 /* Holds every read of the list until opened. */
 function gate(server: Server) {
   const waiting: (() => void)[] = [];
@@ -2109,9 +2113,11 @@ describe("The empty line while a read is out (#371)", () => {
       ).toBeGreaterThan(before);
     });
 
-    expect(screen.queryByText(left)).toBeNull();
-    expect(screen.queryByText(reached)).toBeNull();
-    expect(screen.queryByText(MATCHES)).toBeNull();
+    /* Kept, so the page does not jump, but neither seen nor read. */
+    expect(seen(left)).toEqual([]);
+    expect(seen(reached)).toEqual([]);
+    expect(seen(MATCHES)).toEqual([]);
+    expect(screen.getByText(left).closest("[aria-hidden=true]")).toHaveClass("invisible");
 
     await act(async () => {
       open();
@@ -2132,5 +2138,61 @@ describe("The empty line while a read is out (#371)", () => {
 
   it("shows no line between two empty tabs reached by Back until the read lands", async () => {
     await backTo("dismissed", "review", "Nothing has been dismissed.", WHOLE, WHOLE);
+  });
+});
+
+/* Back to another tab keeps the rows of the one left until its read lands (D-301-15, #377). They
+   are not drawn as the reached tab's: out of sight and reach, with their room kept. */
+describe("held rows while another tab's read is out (#377)", () => {
+  async function backWhileReading(from: string, to: string, rows: FollowUp[]) {
+    search.value = `tab=${from}`;
+    const server = serveRows(rows);
+    const { rerender } = render(<AdminFollowUps />);
+    await screen.findByText("Note 1");
+
+    const before = asked().length;
+    const open = gate(server);
+    server.rows = [];
+    search.value = `tab=${to}`;
+    rerender(<AdminFollowUps />);
+    await waitFor(() => {
+      expect(asked().length).toBeGreaterThan(before);
+    });
+    return open;
+  }
+
+  it("keeps the notes of To review out of sight and reach under Dismissed", async () => {
+    const open = await backWhileReading("review", "dismissed", [note("1"), note("2")]);
+
+    const held = screen.getByText("Note 1").closest("[aria-hidden=true]");
+    expect(held).toHaveClass("invisible");
+    expect(seen("Note 1")).toEqual([]);
+    expect(screen.queryByRole("button", { name: /Add to list/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Dismiss$/ })).toBeNull();
+
+    await act(async () => {
+      open();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(await screen.findByText("Nothing has been dismissed.")).toBeVisible();
+    expect(screen.queryByText("Note 1")).toBeNull();
+  });
+
+  it("keeps the households of On the list out of sight under To review", async () => {
+    const open = await backWhileReading("list", "review", [
+      note("1", { status: "listed" }),
+      note("2", { status: "listed" }),
+    ]);
+
+    expect(screen.getByText("Note 1").closest("[aria-hidden=true]")).toHaveClass("invisible");
+    expect(seen("Note 1")).toEqual([]);
+    expect(screen.queryByRole("link", { name: /#05-1/ })).toBeNull();
+
+    await act(async () => {
+      open();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(await screen.findByText("No suggestions to review.")).toBeVisible();
+    expect(screen.queryByText("Note 1")).toBeNull();
   });
 });

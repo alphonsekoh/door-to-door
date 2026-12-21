@@ -71,7 +71,8 @@ function queryFor(view: FollowUpView, userId: string | undefined): string | null
   }
 }
 
-type Notes = { notes: FollowUp[]; total: number };
+/* `view` is what the notes were read for, not what is chosen now (#380). */
+type Notes = { notes: FollowUp[]; total: number; view: FollowUpView };
 
 const FAILED = "You seem to be offline, or the list could not be read.";
 
@@ -131,6 +132,7 @@ export function FollowUpsScreen() {
                   ? page.data
                   : [...current.data.notes, ...page.data],
               total: page.pagination.total,
+              view,
             },
             read,
           ),
@@ -171,8 +173,14 @@ export function FollowUpsScreen() {
     void load(0, "reload");
   };
 
-  const empty = EMPTY[view];
-  const list = `follow-ups:${view}`;
+  /* The view the held rows were read for may not be the one chosen (D-301-15): they and their
+     line are drawn as that view's, but out of sight and reach until the chosen view's read lands
+     (#377, #380). They keep their room so the page does not jump. */
+  const held = state.status === "ready" ? state.data.view : view;
+  const stale = held !== view;
+  const hide = stale ? "invisible" : "";
+  const empty = EMPTY[held];
+  const list = `follow-ups:${held}`;
   const notes = state.status === "ready" ? state.data.notes : [];
   const gone = rows.placed(
     list,
@@ -238,7 +246,10 @@ export function FollowUpsScreen() {
           {pickFailed(state.note) ? null : state.data.notes.length === 0 ? (
             <>
               {gone === null ? null : <LeftLine rows={rows} left={gone.left} as="div" />}
-              <div className="rounded-xl border border-dashed border-border bg-surface-muted p-5">
+              <div
+                aria-hidden={stale ? true : undefined}
+                className={`rounded-xl border border-dashed border-border bg-surface-muted p-5 ${hide}`}
+              >
                 <p className="text-body font-medium">{empty.title}</p>
                 {empty.detail === null ? null : (
                   <p className="mt-1 text-body text-foreground-muted">{empty.detail}</p>
@@ -247,7 +258,7 @@ export function FollowUpsScreen() {
             </>
           ) : (
             <>
-              <ul className="space-y-2">
+              <ul aria-hidden={stale ? true : undefined} className={`space-y-2 ${hide}`}>
                 {withLeftLine(
                   state.data.notes,
                   gone,
@@ -283,7 +294,8 @@ export function FollowUpsScreen() {
                 <p
                   ref={endLine}
                   tabIndex={-1}
-                  className="scroll-clear-nav text-body text-foreground-muted"
+                  aria-hidden={stale ? true : undefined}
+                  className={`scroll-clear-nav text-body text-foreground-muted ${hide}`}
                 >
                   All {state.data.total} are shown.
                 </p>
@@ -292,7 +304,8 @@ export function FollowUpsScreen() {
                 <button
                   ref={moreButton}
                   type="button"
-                  disabled={loadingMore}
+                  disabled={loadingMore || stale}
+                  aria-hidden={stale ? true : undefined}
                   onClick={() => {
                     notePress();
                     setLoadingMore(true);
@@ -301,7 +314,7 @@ export function FollowUpsScreen() {
                       giveBack(endLine, { scroll: false });
                     });
                   }}
-                  className="min-h-11 w-full btn-secondary rounded-xl text-body font-medium"
+                  className={`min-h-11 w-full btn-secondary rounded-xl text-body font-medium ${hide}`}
                 >
                   <BusyLabel busy={loadingMore} label="Show more" busyLabel="Loading…" />
                 </button>

@@ -1404,3 +1404,74 @@ describe("a saved change whose re-read fails (#315)", () => {
     expect(screen.getAllByText(new RegExp(OUT))).toHaveLength(1);
   });
 });
+
+/* Back to another view keeps the rows of the one left until its read lands (D-301-15). They, and
+   their empty line, are the left view's: out of sight and reach, with their room kept (#377, #380). */
+describe("held rows while another view's read is out (#377, #380)", () => {
+  const seen = (text: string) =>
+    screen.queryAllByText(text).filter((element) => element.closest("[aria-hidden=true]") === null);
+
+  async function backWhileReading(first: FollowUp[], from: string, to: string) {
+    search.value = from;
+    apiFetch.mockResolvedValue(page(first));
+    const { rerender } = render(<FollowUpsScreen />);
+    await waitFor(() => {
+      expect(apiFetch).toHaveBeenCalledTimes(1);
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    let next: { resolve: (value: unknown) => void } = { resolve: () => undefined };
+    apiFetch.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          next = { resolve };
+        }),
+    );
+    search.value = to;
+    rerender(<FollowUpsScreen />);
+    await waitFor(() => {
+      expect(apiFetch).toHaveBeenCalledTimes(2);
+    });
+    return async (rows: FollowUp[]) => {
+      await act(async () => {
+        next.resolve(page(rows));
+        await Promise.resolve();
+      });
+    };
+  }
+
+  it("hides the rows of the view left, with their buttons, under the one reached", async () => {
+    const land = await backWhileReading([note("1")], "view=mine", "");
+    await screen.findByText("Note 1");
+
+    expect(screen.getByText("Note 1").closest("[aria-hidden=true]")).toHaveClass("invisible");
+    expect(seen("Note 1")).toEqual([]);
+    expect(screen.queryByRole("button", { name: "Mark done" })).toBeNull();
+
+    await land([note("2")]);
+    expect(seen("Note 2")).toHaveLength(1);
+    expect(screen.queryByText("Note 1")).toBeNull();
+  });
+
+  it("does not say the view reached is empty because the one left was", async () => {
+    const land = await backWhileReading([], "view=review", "");
+    const left = await screen.findByText("No suggestions waiting.");
+
+    expect(left.closest("[aria-hidden=true]")).toHaveClass("invisible");
+    expect(seen("No suggestions waiting.")).toEqual([]);
+    expect(screen.queryByText("Nothing is on the follow-up list.")).toBeNull();
+
+    await land([note("1")]);
+    expect(await screen.findByText("Note 1")).toBeVisible();
+    expect(screen.queryByText("No suggestions waiting.")).toBeNull();
+  });
+
+  it("says the reached view's own line once its empty read lands", async () => {
+    const land = await backWhileReading([note("1")], "view=mine", "");
+    await land([]);
+    expect(await screen.findByText("Nothing is on the follow-up list.")).toBeVisible();
+    expect(seen("Nothing is on the follow-up list.")).toHaveLength(1);
+  });
+});

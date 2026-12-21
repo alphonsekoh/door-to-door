@@ -71,7 +71,11 @@ export function SessionRecords({ sessionId }: { sessionId: string }) {
   );
   const scope = parseScope(new URLSearchParams(search));
   const [state, setState] = useState<Held<Records>>({ status: "loading" });
-  const [blocks, setBlocks] = useState<Block[]>([]);
+  /* `scope` is what the blocks were read for: the other scope's are not this one's picker (#377). */
+  const [blocks, setBlocks] = useState<{ blocks: Block[]; scope: RecordScope }>({
+    blocks: [],
+    scope,
+  });
   const [blockId, setBlockId] = useState("");
   const [interestLevel, setInterestLevel] = useState<InterestLevel | "">("");
   /* Filters and the toggle each refetch; on a slow line only the newest
@@ -130,9 +134,20 @@ export function SessionRecords({ sessionId }: { sessionId: string }) {
           ),
         );
         /* Only an unfiltered load can see every block; a filtered one would
-           narrow the picker to whatever is already selected. */
+           narrow the picker to whatever is already selected. Another scope's blocks are
+           not this one's, though, so a filtered read for a new scope replaces them with the
+           blocks it shows and the one selected (#377). */
+        const found = blocksIn(page.data);
         if (!narrowedBy(filters)) {
-          setBlocks(blocksIn(page.data));
+          setBlocks({ blocks: found, scope: view });
+        } else {
+          setBlocks((previous) => {
+            if (previous.scope === view) return previous;
+            const chosen = previous.blocks.filter(
+              (block) => block.id === filters.blockId && !found.some((f) => f.id === block.id),
+            );
+            return { blocks: [...found, ...chosen], scope: view };
+          });
         }
       } catch (error) {
         if (mine !== generation.current) return;
@@ -205,13 +220,22 @@ export function SessionRecords({ sessionId }: { sessionId: string }) {
   const { entries, total } = state.data;
   const { note } = state;
   const line = emptyLine(state.data, scope, narrowedBy({ blockId, interestLevel }));
+  /* Rows read for the other scope are drawn as that scope's, with its note, but out of sight and
+     reach until this scope's read lands; their room stays (#377, D-376-2). */
+  const held = state.data.scope;
+  const stale = held !== scope;
   const gone = rows.placed("records", []);
 
   return (
     <div className="space-y-4">
       {toggle}
-      {scope === "team" ? (
-        <p className="text-caption text-foreground-muted">{TEAM_VIEW_NOTE}</p>
+      {held === "team" ? (
+        <p
+          aria-hidden={stale ? true : undefined}
+          className={`text-caption text-foreground-muted ${stale ? "invisible" : ""}`}
+        >
+          {TEAM_VIEW_NOTE}
+        </p>
       ) : null}
 
       <div className="flex gap-2">
@@ -228,7 +252,7 @@ export function SessionRecords({ sessionId }: { sessionId: string }) {
             className="h-12 min-h-12 field"
           >
             <option value="">All blocks</option>
-            {blocks.map((block) => (
+            {blocks.blocks.map((block) => (
               <option key={block.id} value={block.id}>
                 Blk {block.name}
               </option>
@@ -277,52 +301,57 @@ export function SessionRecords({ sessionId }: { sessionId: string }) {
               </p>
             </EmptyUnderLine>
           ) : (
-            <OwnRecords
-              entries={entries}
-              rows={rows}
-              onPress={(entry) => {
-                /* A re-sent read for another record must not hand its sentence
+            <div aria-hidden={stale ? true : undefined} className={stale ? "invisible" : undefined}>
+              <OwnRecords
+                entries={entries}
+                rows={rows}
+                onPress={(entry) => {
+                  /* A re-sent read for another record must not hand its sentence
                    to this sheet as where focus goes on close (D-300-6). */
-                if (resent.current?.visitId !== entry.visit.id) resent.current = null;
-              }}
-              onAmended={(amended, at) => {
-                /* The server's answer replaces the record; one the interest
+                  if (resent.current?.visitId !== entry.visit.id) resent.current = null;
+                }}
+                onAmended={(amended, at) => {
+                  /* The server's answer replaces the record; one the interest
                    filter no longer takes is removed and the total drops. Nothing
                    is read again, and no read sent before may draw it back (D-304-1, D-304-3). */
-                const reading = listRead.current;
-                if (reading !== null) {
-                  generation.current += 1;
-                  resent.current = {
-                    visitId: amended.visit.id,
-                    householdId: amended.visit.householdId,
-                    at,
-                    words: resentWords(reading.read),
-                    shown: () => true,
-                  };
-                  void load(reading.view, reading.filters, reading.read);
-                  return false;
-                }
-                const left =
-                  interestLevel !== "" &&
-                  amended.visit.interestLevel !== interestLevel &&
-                  entries.some((entry) => entry.visit.id === amended.visit.id);
-                generation.current += 1;
-                setState((previous) =>
-                  patched(previous, (data) => {
-                    const { entries: kept, total: remaining } = afterAmend(data, amended, {
-                      taken: (entry) => !left || entry.visit.id !== amended.visit.id,
+                  const reading = listRead.current;
+                  if (reading !== null) {
+                    generation.current += 1;
+                    resent.current = {
+                      visitId: amended.visit.id,
+                      householdId: amended.visit.householdId,
+                      at,
+                      words: resentWords(reading.read),
                       shown: () => true,
-                    });
-                    return { ...data, entries: kept, total: remaining };
-                  }),
-                );
-                return left;
-              }}
-            />
+                    };
+                    void load(reading.view, reading.filters, reading.read);
+                    return false;
+                  }
+                  const left =
+                    interestLevel !== "" &&
+                    amended.visit.interestLevel !== interestLevel &&
+                    entries.some((entry) => entry.visit.id === amended.visit.id);
+                  generation.current += 1;
+                  setState((previous) =>
+                    patched(previous, (data) => {
+                      const { entries: kept, total: remaining } = afterAmend(data, amended, {
+                        taken: (entry) => !left || entry.visit.id !== amended.visit.id,
+                        shown: () => true,
+                      });
+                      return { ...data, entries: kept, total: remaining };
+                    }),
+                  );
+                  return left;
+                }}
+              />
+            </div>
           )}
 
           {total > entries.length ? (
-            <p className="text-caption text-foreground-muted">
+            <p
+              aria-hidden={stale ? true : undefined}
+              className={`text-caption text-foreground-muted ${stale ? "invisible" : ""}`}
+            >
               Showing the first {entries.length} of {total} records.
             </p>
           ) : null}

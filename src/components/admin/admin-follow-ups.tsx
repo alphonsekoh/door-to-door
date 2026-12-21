@@ -63,16 +63,17 @@ const NO_MATCH = "Nothing here matches those filters.";
 /* `tab` and `filtered` are what the notes were read for, not what is chosen now (#371). */
 type Notes = { notes: FollowUp[]; total: number; tab: FollowUpTab; filtered: boolean };
 
-/* Another tab's rows, kept across Back or Forward, say nothing for this one (D-301-15): no line until its read lands. */
+/* Another tab's rows, kept across Back or Forward, say nothing for this one (D-301-15): no line is
+   seen or read until its read lands. The box stays, hidden, so the page does not jump (#377). */
 function emptyLine(
   data: Notes,
   tab: FollowUpTab,
   narrowed: boolean,
-): { title: string; detail: string | null } | null {
-  if (data.tab !== tab) return null;
+): { title: string; detail: string | null; hidden: boolean } {
+  const hidden = data.tab !== tab;
   return wholeListEmpty(data.filtered, narrowed)
-    ? EMPTY[data.tab]
-    : { title: NO_MATCH, detail: null };
+    ? { ...EMPTY[data.tab], hidden }
+    : { title: NO_MATCH, detail: null, hidden };
 }
 
 const FAILED = "Could not load the list. Check your connection.";
@@ -292,14 +293,19 @@ export function AdminFollowUps() {
   const narrowed = hasFollowUpFilter({ sessionId, from, to });
   const notes = state.status === "ready" ? state.data.notes : [];
   const line = state.status === "ready" ? emptyLine(state.data, tab, narrowed) : null;
-  const groups = tab === "list" ? groupListedByHousehold(notes) : [];
+  /* The tab the held rows were read for, which may not be the one chosen (D-301-15): they are
+     drawn as that tab's, with its controls, but out of sight and reach until the chosen tab's
+     read lands (#377). */
+  const held = state.status === "ready" ? state.data.tab : tab;
+  const stale = held !== tab;
+  const groups = held === "list" ? groupListedByHousehold(notes) : [];
   const gone = rows.placed(
-    tab,
-    tab === "list" ? groups.map((group) => group.householdId) : notes.map((note) => note.id),
+    held,
+    held === "list" ? groups.map((group) => group.householdId) : notes.map((note) => note.id),
   );
   useLayoutEffect(() => {
-    drawn.current = tab !== "list" && state.status === "ready" ? state.data.notes.length : 0;
-  }, [tab, state]);
+    drawn.current = held !== "list" && state.status === "ready" ? state.data.notes.length : 0;
+  }, [held, state]);
   const press = () => {
     /* A Show more still out would give focus back as it lands, over the sentence. */
     forget();
@@ -308,7 +314,7 @@ export function AdminFollowUps() {
   };
   const leave = rows.leave;
   const leaves = (note: FollowUp, at: number) => (words: string, tone?: "info") => {
-    leave({ list: tab, id: note.id, at }, words, tone);
+    leave({ list: held, id: note.id, at }, words, tone);
   };
 
   return (
@@ -426,7 +432,10 @@ export function AdminFollowUps() {
             <>
               {gone === null ? null : <LeftLine rows={rows} left={gone.left} as="div" />}
               {line === null ? null : (
-                <div className="rounded-xl border border-dashed border-border bg-surface-muted p-5">
+                <div
+                  aria-hidden={line.hidden ? true : undefined}
+                  className={`rounded-xl border border-dashed border-border bg-surface-muted p-5 ${line.hidden ? "invisible" : ""}`}
+                >
                   <p className="text-body font-medium">{line.title}</p>
                   {line.detail === null ? null : (
                     <p className="mt-1 text-body text-foreground-muted">{line.detail}</p>
@@ -434,8 +443,11 @@ export function AdminFollowUps() {
                 </div>
               )}
             </>
-          ) : tab === "list" ? (
-            <ul className="space-y-4">
+          ) : held === "list" ? (
+            <ul
+              aria-hidden={stale ? true : undefined}
+              className={`space-y-4 ${stale ? "invisible" : ""}`}
+            >
               {withLeftLine(
                 groups,
                 gone,
@@ -513,14 +525,17 @@ export function AdminFollowUps() {
             </ul>
           ) : (
             <>
-              <ul className="space-y-2">
+              <ul
+                aria-hidden={stale ? true : undefined}
+                className={`space-y-2 ${stale ? "invisible" : ""}`}
+              >
                 {withLeftLine(
                   state.data.notes,
                   gone,
                   (note) => note.id,
                   (note, index) => (
-                    <li {...leftRowAttr(tab, note.id)}>
-                      {tab === "dismissed" ? (
+                    <li {...leftRowAttr(held, note.id)}>
+                      {held === "dismissed" ? (
                         <RemovedNote note={note} />
                       ) : (
                         <FollowUpItem
@@ -528,7 +543,7 @@ export function AdminFollowUps() {
                           now={now}
                           active={null}
                           showUnit
-                          said={rows.said(tab, note.id)}
+                          said={rows.said(held, note.id)}
                           onChanged={() => void reload()}
                           onDone={leaves(note, index)}
                           onPress={press}
@@ -548,7 +563,8 @@ export function AdminFollowUps() {
                 <p
                   ref={endLine}
                   tabIndex={-1}
-                  className="scroll-clear-nav text-body text-foreground-muted"
+                  aria-hidden={stale ? true : undefined}
+                  className={`scroll-clear-nav text-body text-foreground-muted ${stale ? "invisible" : ""}`}
                 >
                   All {state.data.total} are shown.
                 </p>
@@ -557,7 +573,8 @@ export function AdminFollowUps() {
                 <button
                   ref={moreButton}
                   type="button"
-                  disabled={loadingMore || busy}
+                  disabled={loadingMore || busy || stale}
+                  aria-hidden={stale ? true : undefined}
                   onClick={() => {
                     notePress();
                     setLoadingMore(true);
@@ -566,7 +583,7 @@ export function AdminFollowUps() {
                       giveBack(endLine, { scroll: false });
                     });
                   }}
-                  className="min-h-11 w-full btn-secondary rounded-xl text-body font-medium"
+                  className={`min-h-11 w-full btn-secondary rounded-xl text-body font-medium ${stale ? "invisible" : ""}`}
                 >
                   <BusyLabel busy={loadingMore || busy} label="Show more" busyLabel="Loading…" />
                 </button>
