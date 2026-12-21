@@ -54,6 +54,7 @@ export function FollowUpItem({
   onChanged,
   onDone,
   onPress,
+  onCancel,
   onEdit,
   onPromoted,
   said = null,
@@ -75,6 +76,8 @@ export function FollowUpItem({
   /* As a change starts or its sheet opens, before anything is disabled: the
      list notes the button that has focus (D-300-5). */
   onPress?: () => void;
+  /* A sheet its press opened was cancelled: the press has nothing to answer (#355). */
+  onCancel?: () => void;
   onEdit?: (note: FollowUp) => void;
   /* What to say once a suggestion is on the list, and maybe in a session. */
   onPromoted?: (message: string) => void;
@@ -128,6 +131,7 @@ export function FollowUpItem({
         onChanged={onChanged}
         onDone={onDone}
         onPress={onPress}
+        onCancel={onCancel}
         onEdit={onEdit}
         onPromoted={onPromoted}
         said={said}
@@ -144,6 +148,7 @@ function FollowUpControls({
   onChanged,
   onDone,
   onPress,
+  onCancel,
   onEdit,
   onPromoted,
   said,
@@ -155,6 +160,7 @@ function FollowUpControls({
   onChanged: (() => void) | undefined;
   onDone: ((words: string, tone?: "info") => void) | undefined;
   onPress: (() => void) | undefined;
+  onCancel: (() => void) | undefined;
   onEdit: ((note: FollowUp) => void) | undefined;
   onPromoted: ((message: string) => void) | undefined;
   said: string | null;
@@ -301,6 +307,7 @@ function FollowUpControls({
             suggestion={note}
             onClose={() => {
               setPromoting(false);
+              onCancel?.();
             }}
             onPromoted={(message) => {
               setPromoting(false);
@@ -318,6 +325,7 @@ function FollowUpControls({
             viewerId={userId}
             onClose={() => {
               setRemoving(false);
+              onCancel?.();
             }}
             onRemoved={() => {
               setRemoving(false);

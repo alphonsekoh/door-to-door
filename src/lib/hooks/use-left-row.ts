@@ -33,6 +33,8 @@ export type Placed = { at: number; left: LeftRow };
 export type LeftRows = {
   /* Must run synchronously inside the press's click, or the tap is dropped and the foot rule applies. */
   notePress: () => void;
+  /* The press is over without a read to answer (its sheet was cancelled, another control was pressed): no give-back returns to it (#355). */
+  forget: () => void;
   giveBack: ReturnType<typeof usePressFocus>["giveBack"];
   /* The sentence itself: a sheet's `returnFocus`, to name it as where focus goes on close. */
   line: RefObject<HTMLParagraphElement | null>;
@@ -138,7 +140,7 @@ type Measured = {
  * re-read has failed (D-315-5), until a whole read lands (D-315-7).
  */
 export function useLeftRow(): LeftRows {
-  const { notePress: notePressed, moved, stop, giveBack: giveBackPress } = usePressFocus();
+  const { notePress: notePressed, moved, stop, forget, giveBack: giveBackPress } = usePressFocus();
   const [left, setLeft] = useState<LeftRow | null>(null);
   /* What `left` is now, for a re-read that lands between renders. */
   const current = useRef<LeftRow | null>(null);
@@ -457,6 +459,7 @@ export function useLeftRow(): LeftRows {
 
   return {
     notePress,
+    forget,
     giveBack,
     line,
     leave,

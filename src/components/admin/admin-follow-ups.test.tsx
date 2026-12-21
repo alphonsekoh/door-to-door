@@ -2134,3 +2134,51 @@ describe("The empty line while a read is out (#371)", () => {
     await backTo("dismissed", "review", "Nothing has been dismissed.", WHOLE, WHOLE);
   });
 });
+
+describe("a cancelled press is not given focus back later (#355)", () => {
+  beforeEach(() => {
+    search.value = "";
+  });
+
+  it("keeps focus off Dismiss after Dismiss was cancelled and a later save's re-read fails", async () => {
+    const user = userEvent.setup();
+    let saved = false;
+    let fail: (reason: unknown) => void = () => undefined;
+    apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
+      if (init?.method !== undefined) {
+        saved = true;
+        return Promise.resolve({});
+      }
+      if (path.startsWith("/sessions?")) return Promise.resolve({ data: [] });
+      if (path.endsWith("limit=1")) return Promise.resolve(page([], 1));
+      if (!saved) return Promise.resolve(page([note("1")]));
+      return new Promise((_resolve, reject) => {
+        fail = reject;
+      });
+    });
+    render(<AdminFollowUps />);
+    await user.click(await screen.findByRole("button", { name: "Dismiss" }));
+    await user.click(await screen.findByRole("button", { name: "Keep it" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+    await user.type(screen.getByLabelText("Why should we go back?"), " more");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    // The page holds focus when the re-read fails.
+    await waitFor(() => {
+      expect(saved).toBe(true);
+    });
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    await act(async () => {
+      fail(new TypeError("offline"));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await screen.findByRole("status");
+    expect(screen.getByRole("button", { name: "Dismiss" })).not.toHaveFocus();
+  });
+});
