@@ -6,6 +6,7 @@ import {
   aboveShift,
   ceilingOf,
   inViewShift,
+  roomOf,
   pinnedFoot,
   scrollOf,
   scrolledBy,
@@ -366,8 +367,13 @@ export function useLeftRow(): LeftRows {
       if (held !== null && sentence !== null && before?.still === true) {
         const { scroller } = before;
         // Under a banner or the sync row, a row is as hidden as above the screen.
+        // A panel body's own: the sentence's scroll margins plus the body's scroll padding, which
+        // the nearest scroll a Chromium click runs after this uses (#353).
+        const room = scroller === null ? null : roomOf(sentence, scroller);
         const clearance =
-          scroller === null ? parseFloat(getComputedStyle(sentence).scrollMarginTop) || 0 : 0;
+          room === null || scroller === null
+            ? parseFloat(getComputedStyle(sentence).scrollMarginTop) || 0
+            : room.clearance - scroller.getBoundingClientRect().top;
         const box = held.getBoundingClientRect();
         const scrolled = scrollOf(scroller);
         // A page that got shorter lowers its own scroll with no wheel, touch or key. With
@@ -399,7 +405,8 @@ export function useLeftRow(): LeftRows {
                 view,
                 clearance,
                 tap,
-                pinned: scroller === null ? pinnedFoot(sentence) : -Infinity,
+                // A panel's clearance is its pinned band: no tap rises above what the nearest scroll keeps.
+                pinned: scroller === null ? pinnedFoot(sentence) : clearance,
               });
         // The margin sits on the sentence, which a `tr`'s padding puts below the row's top.
         band =
@@ -408,7 +415,7 @@ export function useLeftRow(): LeftRows {
                 floor - view + (scrollTarget(sentence).getBoundingClientRect().top - box.top),
               )
             : null;
-        const ceiling = ceilingOf(sentence, scroller) + toContent;
+        const ceiling = (room === null ? ceilingOf(sentence, scroller) : room.ceiling) + toContent;
         // Above: keep what followed the row where it was, the sentence's foot at its old foot,
         // unless that leaves the old tap point above the sentence's middle (D-332-1). A member
         // who scrolled or went to a field keeps their view (D-315-13, D-315-21).
@@ -429,13 +436,13 @@ export function useLeftRow(): LeftRows {
               });
         // Never past the end: WebKit has honoured a scroll past a page that just got shorter,
         // leaving a blank band below the content until the next scroll.
-        const room = Math.max(
+        const left = Math.max(
           0,
           scroller === null
             ? document.documentElement.scrollHeight - window.innerHeight - window.scrollY
             : scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop,
         );
-        const asked = shift > 0 ? Math.min(shift, room) : shift;
+        const asked = shift > 0 ? Math.min(shift, left) : shift;
         if (Math.abs(asked) > 0.5) {
           (scroller ?? window).scrollBy({ top: asked, behavior: "instant" });
         }

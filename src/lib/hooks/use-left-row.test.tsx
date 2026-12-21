@@ -908,7 +908,7 @@ describe("useLeftRow keeping the screen still", () => {
       expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: -356, behavior: "instant" });
     });
 
-    it("works in a panel's body by its own scroll, with its top as the floor and no banner", async () => {
+    it("works in a panel's body by its own scroll, with the sentence's scroll margin as the floor and no banner", async () => {
       clearing("56px");
       boxes({
         row: [20, 500],
@@ -927,7 +927,7 @@ describe("useLeftRow keeping the screen still", () => {
         held.answer();
       });
       await screen.findByRole("status");
-      expect(body).toHaveBeenCalledExactlyOnceWith({ top: -60, behavior: "instant" });
+      expect(body).toHaveBeenCalledExactlyOnceWith({ top: -116, behavior: "instant" });
     });
 
     it("stops listening for clicks when the list unmounts", () => {
@@ -1066,6 +1066,61 @@ describe("useLeftRow keeping the screen still", () => {
       });
       await screen.findByRole("status");
       expect(body).toHaveBeenCalledExactlyOnceWith({ top: -430, behavior: "instant" });
+    });
+
+    describe("a panel's arms stop where the nearest scroll does (#353)", () => {
+      /* The sentence's scroll margins and the body's scroll padding, as globals.css and sheet.tsx set them. */
+      function margins() {
+        const real = window.getComputedStyle.bind(window);
+        vi.spyOn(window, "getComputedStyle").mockImplementation((element, pseudo) =>
+          element.getAttribute("role") === "status"
+            ? ({ scrollMarginTop: "56px", scrollMarginBottom: "20px" } as CSSStyleDeclaration)
+            : element.hasAttribute("data-sheet-body")
+              ? ({ scrollPaddingTop: "8px", scrollPaddingBottom: "0px" } as CSSStyleDeclaration)
+              : real(element, pseudo),
+        );
+      }
+
+      async function click(clientY: number, geometry: Parameters<typeof boxes>[0]) {
+        boxes(geometry);
+        const body = vi.fn();
+        Element.prototype.scrollBy = body;
+        const held = setup({ inSheet: true });
+        const sheetBody = document.querySelector<HTMLElement>("[data-sheet-body]");
+        if (sheetBody === null) throw new Error("no panel body");
+        Object.defineProperty(sheetBody, "clientHeight", { value: 600, configurable: true });
+        sheetBody.scrollTop = 120;
+        fireEvent.click(screen.getByRole("button", { name: "Done b" }), { detail: 1, clientY });
+        act(() => {
+          held.answer();
+        });
+        await screen.findByRole("status");
+        return body;
+      }
+
+      it("keeps the sentence's top below the margins plus the body's padding, for a click at the body's top", async () => {
+        margins();
+        // The body's top is 80; 56 + 8 below it is 144. The sentence began at the row's top, 200.
+        const body = await click(85, {
+          row: [100, 500],
+          button: [90, 134],
+          line: [100, 150],
+          body: [80, 680],
+        });
+        expect(body).toHaveBeenCalledExactlyOnceWith({ top: -44, behavior: "instant" });
+      });
+
+      it("keeps the sentence's foot above the margin at the body's foot, for a click there", async () => {
+        margins();
+        // The foot's ceiling is 680 - 20 = 660, not the body's 680.
+        const body = await click(670, {
+          row: [200, 690],
+          button: [630, 680],
+          line: [200, 250],
+          body: [80, 680],
+        });
+        expect(body).toHaveBeenCalledExactlyOnceWith({ top: -410, behavior: "instant" });
+      });
     });
   });
 
@@ -1233,7 +1288,7 @@ describe("useLeftRow keeping the screen still", () => {
       expect(margin()).toBe("");
     });
 
-    it("leaves a panel's body as it was, with no pinned bound and no margin", async () => {
+    it("leaves a panel's body without a margin written, its floor the sentence's own", async () => {
       clearing("56px");
       const seen = nearest();
       boxes({ row: [20, 500], button: [90, 134], line: [20, 70], body: [80, 680] });
@@ -1248,7 +1303,7 @@ describe("useLeftRow keeping the screen still", () => {
         held.answer();
       });
       await screen.findByRole("status");
-      expect(body).toHaveBeenCalledExactlyOnceWith({ top: -53, behavior: "instant" });
+      expect(body).toHaveBeenCalledExactlyOnceWith({ top: -116, behavior: "instant" });
       expect(seen.map((one) => one.margin)).toEqual([""]);
       expect(margin()).toBe("");
     });
