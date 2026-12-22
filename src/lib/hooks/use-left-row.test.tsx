@@ -1110,6 +1110,18 @@ describe("useLeftRow keeping the screen still", () => {
         expect(body).toHaveBeenCalledExactlyOnceWith({ top: -44, behavior: "instant" });
       });
 
+      it("does not let the old foot lift the top above the floor in a panel, where WebKit has no nearest scroll after", async () => {
+        margins();
+        // The row's old foot is 160, so keeping it asks for -10; the floor, 144, asks for -44.
+        const body = await click(85, {
+          row: [100, 160],
+          button: [90, 134],
+          line: [100, 150],
+          body: [80, 680],
+        });
+        expect(body).toHaveBeenCalledExactlyOnceWith({ top: -44, behavior: "instant" });
+      });
+
       it("keeps the sentence's foot above the margin at the body's foot, for a click there", async () => {
         margins();
         // The foot's ceiling is 680 - 20 = 660, not the body's 680.

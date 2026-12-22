@@ -280,6 +280,18 @@
   );
 }
 
+/* In a sheet's body no banner, sync row or nav is over the sentence: the sheet covers them,
+   and the body's own scroll padding keeps its docked actions clear. Only the focus ring's room
+   is left, so a click in a panel lands the sentence where Safari's does, which has no
+   focus scroll to apply the margins above (#353). */
+[data-sheet-body] :is(.scroll-clear-sentence, .scroll-clear-sentence-bottom) {
+  scroll-margin-bottom: var(--focus-room);
+}
+
+[data-sheet-body] .scroll-clear-sentence {
+  scroll-margin-top: 0;
+}
+
 /* scroll-clear-sentence's bottom alone, beside scroll-clear-list-head. */
 @utility scroll-clear-sentence-bottom {
   scroll-margin-bottom: calc(

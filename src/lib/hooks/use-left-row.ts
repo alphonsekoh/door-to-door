@@ -425,7 +425,12 @@ export function useLeftRow(): LeftRows {
         const shift = below
           ? 0
           : above
-            ? aboveShift({ top, bottom, rowBottom: before.bottom, tap, floor, ceiling })
+            ? // In a panel the foot may not lift the top above the floor: WebKit has no nearest
+              // scroll after it to do what Chromium's does (#353).
+              Math.min(
+                aboveShift({ top, bottom, rowBottom: before.bottom, tap, floor, ceiling }),
+                scroller === null || tap === null ? Infinity : top - floor,
+              )
             : inViewShift({
                 top,
                 bottom,
