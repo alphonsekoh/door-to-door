@@ -42,7 +42,7 @@ owner**.
   device check found no page case where the ceiling changes what the member sees: there it is a
   consistency guard. In a sheet body focus stays on the panel, so the ceiling is the only bound. _(Refined by D-350-1, D-350-3: on WebKit focus now moves from the panel to the sentence, without a scroll.)_
   It applies only to a sentence the rule moves: held and no-tap sentences rely on the nearest
-  scroll, as on dev. _(Not true of a panel body on Chromium after #339: D-339-7.)_
+  scroll, as on dev. _(Not true of a panel body on Chromium after #339: D-339-7. Refined by #353: after a kept tap in a sheet's body no nearest scroll runs on either engine, D-353-1, and the ceiling binds a held sentence too, D-353-2.)_
 - **D-340-7 · The above arm gets the same ceiling (refines D-332-1, D-332-5).** After a tap,
   when both the foot-kept landing and the middle landing would leave the foot under the nav, the
   foot is lifted to the ceiling; the floor still wins. _Why:_ the same reason as D-340-6. D-332-5
@@ -155,3 +155,4 @@ None.
 ## Notes from later issues
 
 - _#348, D-348-9:_ D-340-1, -5 and -6 are refined for in-view landings that are not held: the floor's scroll margin binds wherever the top lands above the clearance, and the nearest scroll honours it (D-348-1).
+- _#353, D-353-2:_ D-340-4's "rows already held do not move" is refined in a sheet's body: a held sentence cut off by the body's foot is lifted to it.

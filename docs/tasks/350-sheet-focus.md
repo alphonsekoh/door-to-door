@@ -128,3 +128,7 @@ D-300-18, D-301-22, D-315-13, D-340-6.
 ## Open questions
 
 None.
+
+## Notes from later issues
+
+- _#353, D-353-1:_ D-350-4's "D-300-18's nearest scroll runs as before" no longer holds after a kept tap in a sheet's body; the focus is unchanged.
