@@ -210,7 +210,8 @@ export function tapOf(
  * that puts the middle lower. The foot still wins when it asks for the larger scroll, and the
  * top may then sit above `floor`. After a tap its foot also goes no lower than `ceiling` (which
  * binds only where both landings would leave it lower), unless that lifts its top above `floor`
- * (#340).
+ * (#340). `alone`, the foot does not win past `floor`: no nearest scroll follows to bring the
+ * top back (#353).
  */
 export function aboveShift({
   top,
@@ -219,6 +220,7 @@ export function aboveShift({
   tap,
   floor,
   ceiling,
+  alone = false,
 }: {
   /* The sentence as drawn. */
   top: number;
@@ -231,12 +233,15 @@ export function aboveShift({
   floor: number;
   /* The lowest the sentence's foot may go: above the nav, or a panel body's foot. */
   ceiling: number;
+  /* Nothing scrolls the sentence after this: a kept tap in a sheet's body (#353). */
+  alone?: boolean;
 }): number {
   const foot = bottom - rowBottom;
   if (tap === null) return foot;
   const clear = Math.min(bottom - ceiling, top - floor);
   const half = (bottom - top) / 2;
-  return Math.max(foot, top + half - Math.max(tap, floor + half), clear);
+  const shift = Math.max(foot, top + half - Math.max(tap, floor + half), clear);
+  return alone ? Math.min(shift, top - floor) : shift;
 }
 
 /*
@@ -284,7 +289,9 @@ export function tapFloor({
  * (D-300-17's in-view arm, D-315-4, after a tap, #340). All in the scroller's content
  * coordinates. Top to top when that holds the tap with TAP_MARGIN either side, or when there
  * is no tap to keep; otherwise the sentence's middle goes on the tap, its foot no lower than
- * `ceiling` and its top no higher than `floor`, which wins when both cannot hold.
+ * `ceiling` and its top no higher than `floor`, which wins when both cannot hold. A held
+ * sentence is left to the nearest scroll that follows; `alone`, none does, so its foot is
+ * lifted to `ceiling` here, which keeps the tap in it (#353).
  */
 export function inViewShift({
   top,
@@ -293,6 +300,7 @@ export function inViewShift({
   tap,
   floor,
   ceiling,
+  alone = false,
 }: {
   /* The sentence as drawn. */
   top: number;
@@ -305,10 +313,13 @@ export function inViewShift({
   floor: number;
   /* The lowest the sentence's foot may go: above the nav, or a panel body's foot. */
   ceiling: number;
+  /* As `aboveShift`'s. */
+  alone?: boolean;
 }): number {
   const kept = top - rowTop;
   if (tap === null) return kept;
   const height = bottom - top;
-  if (tap >= rowTop + TAP_MARGIN && tap <= rowTop + height - TAP_MARGIN) return kept;
-  return top - Math.max(floor, Math.min(tap - height / 2, ceiling - height));
+  const held = tap >= rowTop + TAP_MARGIN && tap <= rowTop + height - TAP_MARGIN;
+  if (held && !alone) return kept;
+  return top - Math.max(floor, Math.min(held ? rowTop : tap - height / 2, ceiling - height));
 }

@@ -6,7 +6,6 @@ import {
   aboveShift,
   ceilingOf,
   inViewShift,
-  roomOf,
   pinnedFoot,
   scrollOf,
   scrolledBy,
@@ -120,7 +119,9 @@ type Measured = {
  * when that holds the tap, and otherwise puts its middle on the tap point, its foot above the
  * nav (#340). A noted key press needs none: its focus scrolls the
  * sentence into view, and Chromium anchors the rest. A tap that focused its button, as
- * Chromium's does, is kept still too, and then focus goes to the sentence (#339).
+ * Chromium's does, is kept still too, and then focus goes to the sentence (#339). In a
+ * sheet's body that placing is the last word on both engines: no nearest scroll follows a
+ * kept tap there, and the body's own edges bound the sentence (#353).
  *
  * WebKit anchors some of the time (a row's going held the page for a row
  * among a household's notes and not for the last), so anchoring is off for
@@ -364,16 +365,15 @@ export function useLeftRow(): LeftRows {
       // The floor a kept tap on the page set above the clearance, in view px: the sentence's
       // scroll margin, so a later nearest scroll stops there too (D-300-18, a sheet's return focus).
       let band: number | null = null;
+      // A kept tap in a sheet's body is placed by the arms alone. A Chromium click focused its
+      // button, so D-300-18's nearest scroll would follow and move the sentence by its margins;
+      // a WebKit tap left focus on the panel, and none does (#353).
+      let alone = false;
       if (held !== null && sentence !== null && before?.still === true) {
         const { scroller } = before;
         // Under a banner or the sync row, a row is as hidden as above the screen.
-        // A panel body's own: the sentence's scroll margins plus the body's scroll padding, which
-        // the nearest scroll a Chromium click runs after this uses (#353).
-        const room = scroller === null ? null : roomOf(sentence, scroller);
         const clearance =
-          room === null || scroller === null
-            ? parseFloat(getComputedStyle(sentence).scrollMarginTop) || 0
-            : room.clearance - scroller.getBoundingClientRect().top;
+          scroller === null ? parseFloat(getComputedStyle(sentence).scrollMarginTop) || 0 : 0;
         const box = held.getBoundingClientRect();
         const scrolled = scrollOf(scroller);
         // A page that got shorter lowers its own scroll with no wheel, touch or key. With
@@ -393,6 +393,7 @@ export function useLeftRow(): LeftRows {
           scrolledOn || movedToField(before.focusAt) || before.tap === null
             ? null
             : before.tap + kept;
+        alone = scroller !== null && tap !== null;
         const top = box.top + toContent;
         const bottom = box.bottom + toContent;
         // A click that reached the row's button was under no banner at the press: the sentence
@@ -405,8 +406,7 @@ export function useLeftRow(): LeftRows {
                 view,
                 clearance,
                 tap,
-                // A panel's clearance is its pinned band: no tap rises above what the nearest scroll keeps.
-                pinned: scroller === null ? pinnedFoot(sentence) : clearance,
+                pinned: scroller === null ? pinnedFoot(sentence) : -Infinity,
               });
         // The margin sits on the sentence, which a `tr`'s padding puts below the row's top.
         band =
@@ -415,7 +415,7 @@ export function useLeftRow(): LeftRows {
                 floor - view + (scrollTarget(sentence).getBoundingClientRect().top - box.top),
               )
             : null;
-        const ceiling = (room === null ? ceilingOf(sentence, scroller) : room.ceiling) + toContent;
+        const ceiling = ceilingOf(sentence, scroller) + toContent;
         // Above: keep what followed the row where it was, the sentence's foot at its old foot,
         // unless that leaves the old tap point above the sentence's middle (D-332-1). A member
         // who scrolled or went to a field keeps their view (D-315-13, D-315-21).
@@ -425,12 +425,7 @@ export function useLeftRow(): LeftRows {
         const shift = below
           ? 0
           : above
-            ? // In a panel the foot may not lift the top above the floor: WebKit has no nearest
-              // scroll after it to do what Chromium's does (#353).
-              Math.min(
-                aboveShift({ top, bottom, rowBottom: before.bottom, tap, floor, ceiling }),
-                scroller === null || tap === null ? Infinity : top - floor,
-              )
+            ? aboveShift({ top, bottom, rowBottom: before.bottom, tap, floor, ceiling, alone })
             : inViewShift({
                 top,
                 bottom,
@@ -438,16 +433,17 @@ export function useLeftRow(): LeftRows {
                 tap,
                 floor,
                 ceiling,
+                alone,
               });
         // Never past the end: WebKit has honoured a scroll past a page that just got shorter,
         // leaving a blank band below the content until the next scroll.
-        const left = Math.max(
+        const room = Math.max(
           0,
           scroller === null
             ? document.documentElement.scrollHeight - window.innerHeight - window.scrollY
             : scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop,
         );
-        const asked = shift > 0 ? Math.min(shift, left) : shift;
+        const asked = shift > 0 ? Math.min(shift, room) : shift;
         if (Math.abs(asked) > 0.5) {
           (scroller ?? window).scrollBy({ top: asked, behavior: "instant" });
         }
@@ -462,7 +458,7 @@ export function useLeftRow(): LeftRows {
       gaveBack.current = false;
       const owe = owed.current;
       owed.current = false;
-      giveBackPress(line, { scroll: !scrolledOn && !spent, owed: owe });
+      giveBackPress(line, { scroll: !scrolledOn && !spent && !alone, owed: owe });
     },
     [giveBackPress, anchorAgain, moved],
   );

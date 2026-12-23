@@ -908,7 +908,7 @@ describe("useLeftRow keeping the screen still", () => {
       expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: -356, behavior: "instant" });
     });
 
-    it("works in a panel's body by its own scroll, with the sentence's scroll margin as the floor and no banner", async () => {
+    it("works in a panel's body by its own scroll, with its top as the floor and no banner", async () => {
       clearing("56px");
       boxes({
         row: [20, 500],
@@ -927,7 +927,7 @@ describe("useLeftRow keeping the screen still", () => {
         held.answer();
       });
       await screen.findByRole("status");
-      expect(body).toHaveBeenCalledExactlyOnceWith({ top: -116, behavior: "instant" });
+      expect(body).toHaveBeenCalledExactlyOnceWith({ top: -60, behavior: "instant" });
     });
 
     it("stops listening for clicks when the list unmounts", () => {
@@ -1067,72 +1067,90 @@ describe("useLeftRow keeping the screen still", () => {
       await screen.findByRole("status");
       expect(body).toHaveBeenCalledExactlyOnceWith({ top: -430, behavior: "instant" });
     });
+  });
 
-    describe("a panel's arms stop where the nearest scroll does (#353)", () => {
-      /* The sentence's scroll margins and the body's scroll padding, as globals.css and sheet.tsx set them. */
-      function margins() {
-        const real = window.getComputedStyle.bind(window);
-        vi.spyOn(window, "getComputedStyle").mockImplementation((element, pseudo) =>
-          element.getAttribute("role") === "status"
-            ? ({ scrollMarginTop: "56px", scrollMarginBottom: "20px" } as CSSStyleDeclaration)
-            : element.hasAttribute("data-sheet-body")
-              ? ({ scrollPaddingTop: "8px", scrollPaddingBottom: "0px" } as CSSStyleDeclaration)
-              : real(element, pseudo),
-        );
-      }
-
-      async function click(clientY: number, geometry: Parameters<typeof boxes>[0]) {
-        boxes(geometry);
-        const body = vi.fn();
-        Element.prototype.scrollBy = body;
-        const held = setup({ inSheet: true });
-        const sheetBody = document.querySelector<HTMLElement>("[data-sheet-body]");
-        if (sheetBody === null) throw new Error("no panel body");
-        Object.defineProperty(sheetBody, "clientHeight", { value: 600, configurable: true });
-        sheetBody.scrollTop = 120;
-        fireEvent.click(screen.getByRole("button", { name: "Done b" }), { detail: 1, clientY });
-        act(() => {
-          held.answer();
-        });
-        await screen.findByRole("status");
-        return body;
-      }
-
-      it("keeps the sentence's top below the margins plus the body's padding, for a click at the body's top", async () => {
-        margins();
-        // The body's top is 80; 56 + 8 below it is 144. The sentence began at the row's top, 200.
-        const body = await click(85, {
-          row: [100, 500],
-          button: [90, 134],
-          line: [100, 150],
-          body: [80, 680],
-        });
-        expect(body).toHaveBeenCalledExactlyOnceWith({ top: -44, behavior: "instant" });
+  describe("a kept tap in a sheet's body is placed by the arms alone (#353)", () => {
+    /* Presses Done b in a body at [80, 680], scrolled to 120; gives the body's own scrollBy. */
+    async function pressed(
+      geometry: { row: [number, number]; button: [number, number]; line: [number, number] },
+      {
+        clientY,
+        detail = 1,
+        focused = false,
+      }: {
+        clientY: number;
+        detail?: number;
+        /* The button had focus at the click, as a Chromium click leaves it (#339). */
+        focused?: boolean;
+      },
+    ) {
+      // The margins D-300-18's nearest scroll would keep, were it to run.
+      clearing("56px", "20px");
+      boxes({ ...geometry, body: [80, 680] });
+      const body = vi.fn();
+      Element.prototype.scrollBy = body;
+      const held = setup({ inSheet: true });
+      const sheetBody = document.querySelector<HTMLElement>("[data-sheet-body]");
+      if (sheetBody === null) throw new Error("no panel body");
+      Object.defineProperty(sheetBody, "clientHeight", { value: 600, configurable: true });
+      Object.defineProperty(sheetBody, "scrollHeight", { value: 5000, configurable: true });
+      sheetBody.scrollTop = 120;
+      const done = screen.getByRole("button", { name: "Done b" });
+      if (focused) done.focus();
+      fireEvent.click(done, { detail, clientY });
+      if (focused) await focusDropped();
+      act(() => {
+        held.answer();
       });
+      await screen.findByRole("status");
+      return body;
+    }
 
-      it("does not let the old foot lift the top above the floor in a panel, where WebKit has no nearest scroll after", async () => {
-        margins();
-        // The row's old foot is 160, so keeping it asks for -10; the floor, 144, asks for -44.
-        const body = await click(85, {
-          row: [100, 160],
-          button: [90, 134],
-          line: [100, 150],
-          body: [80, 680],
-        });
-        expect(body).toHaveBeenCalledExactlyOnceWith({ top: -44, behavior: "instant" });
-      });
+    /* A click 10px above the body's foot: the sentence lands at [630, 680], its foot on the body's. */
+    const foot = {
+      row: [200, 690] as [number, number],
+      button: [630, 680] as [number, number],
+      line: [200, 250] as [number, number],
+    };
 
-      it("keeps the sentence's foot above the margin at the body's foot, for a click there", async () => {
-        margins();
-        // The foot's ceiling is 680 - 20 = 660, not the body's 680.
-        const body = await click(670, {
-          row: [200, 690],
-          button: [630, 680],
-          line: [200, 250],
-          body: [80, 680],
-        });
-        expect(body).toHaveBeenCalledExactlyOnceWith({ top: -410, behavior: "instant" });
-      });
+    it.each([
+      ["a Chromium click, which focused its button", true],
+      ["a WebKit tap, which focused nothing", false],
+    ])("scrolls no nearest after %s: the tap stays in the sentence", async (_what, focused) => {
+      const nearest = vi.spyOn(Element.prototype, "scrollIntoView");
+      const body = await pressed(foot, { clientY: 670, focused });
+      expect(body).toHaveBeenCalledExactlyOnceWith({ top: -430, behavior: "instant" });
+      expect(nearest).not.toHaveBeenCalled();
+    });
+
+    it("still gives the sentence the focus the Chromium click had", async () => {
+      await pressed(foot, { clientY: 670, focused: true });
+      expect(screen.getByRole("status")).toHaveFocus();
+    });
+
+    it("leaves a key press in the body to D-300-18's nearest scroll", async () => {
+      const nearest = vi.spyOn(Element.prototype, "scrollIntoView");
+      const body = await pressed(foot, { clientY: 0, detail: 0, focused: true });
+      expect(body).not.toHaveBeenCalled();
+      expect(nearest).toHaveBeenCalledExactlyOnceWith({ block: "nearest" });
+    });
+
+    it("lifts a held sentence's foot to the body's foot, which no nearest scroll is left to do", async () => {
+      // Top to top the sentence is [600, 700], 20 under the body's foot, the tap 50 down it.
+      const body = await pressed(
+        { row: [600, 760], button: [640, 684], line: [600, 700] },
+        { clientY: 650 },
+      );
+      expect(body).toHaveBeenCalledExactlyOnceWith({ top: 20, behavior: "instant" });
+    });
+
+    it("stops the top at the body's top where the row's foot would lift it above", async () => {
+      // Foot to foot the sentence is [40, 110], its first 40px above the body; the tap is at 100.
+      const body = await pressed(
+        { row: [-100, 110], button: [84, 128], line: [-100, -30] },
+        { clientY: 100 },
+      );
+      expect(body).toHaveBeenCalledExactlyOnceWith({ top: -180, behavior: "instant" });
     });
   });
 
@@ -1300,7 +1318,7 @@ describe("useLeftRow keeping the screen still", () => {
       expect(margin()).toBe("");
     });
 
-    it("leaves a panel's body without a margin written, its floor the sentence's own", async () => {
+    it("leaves a panel's body with no pinned bound, no margin and no nearest scroll (#353)", async () => {
       clearing("56px");
       const seen = nearest();
       boxes({ row: [20, 500], button: [90, 134], line: [20, 70], body: [80, 680] });
@@ -1315,8 +1333,8 @@ describe("useLeftRow keeping the screen still", () => {
         held.answer();
       });
       await screen.findByRole("status");
-      expect(body).toHaveBeenCalledExactlyOnceWith({ top: -116, behavior: "instant" });
-      expect(seen.map((one) => one.margin)).toEqual([""]);
+      expect(body).toHaveBeenCalledExactlyOnceWith({ top: -53, behavior: "instant" });
+      expect(seen).toEqual([]);
       expect(margin()).toBe("");
     });
 

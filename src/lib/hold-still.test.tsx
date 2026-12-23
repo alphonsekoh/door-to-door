@@ -473,6 +473,18 @@ describe("aboveShift", () => {
       aboveShift({ top: 100, bottom: 900, rowBottom: 1000, tap: 690, floor: 56, ceiling: 700 }),
     ).toBe(44);
   });
+
+  describe("alone, with no nearest scroll to follow (#353)", () => {
+    it("stops the top at the floor where the row's foot would lift it above", () => {
+      // The row's foot is 44 below the floor: at the foot the sentence's top would be at 18.
+      expect(aboveShift({ ...sentence, rowBottom: 100, tap: 90 })).toBe(82);
+      expect(aboveShift({ ...sentence, rowBottom: 100, tap: 90, alone: true })).toBe(44);
+    });
+
+    it("keeps the foot where the whole sentence fits under the floor", () => {
+      expect(aboveShift({ ...sentence, tap: 380, alone: true })).toBe(-218);
+    });
+  });
 });
 
 describe("inViewShift", () => {
@@ -529,6 +541,29 @@ describe("inViewShift", () => {
     expect(
       inViewShift({ top: 1100, bottom: 1700, rowTop: 1100, tap: 1105, floor: 1056, ceiling: 1596 }),
     ).toBe(44);
+  });
+
+  describe("alone, with no nearest scroll to follow (#353)", () => {
+    /* Held at the row's top, [1560, 1626], the sentence's foot is 30 under the ceiling. */
+    const low = { top: 1560, bottom: 1626, rowTop: 1560, floor: 1056, ceiling: 1596 };
+
+    it("lifts a held sentence's foot to the ceiling, the tap still in it", () => {
+      expect(inViewShift({ ...low, tap: 1580 })).toBe(0);
+      expect(inViewShift({ ...low, tap: 1580, alone: true })).toBe(30);
+    });
+
+    it("leaves a held sentence that fits at the row's top", () => {
+      expect(inViewShift({ ...row, tap: 1220, alone: true })).toBe(0);
+    });
+
+    it("puts a held sentence taller than the room at the floor, its first words in view", () => {
+      const tall = { top: 1100, bottom: 1700, rowTop: 1100, floor: 1056, ceiling: 1596 };
+      expect(inViewShift({ ...tall, tap: 1300, alone: true })).toBe(44);
+    });
+
+    it("moves a sentence that is not held as it does anywhere", () => {
+      expect(inViewShift({ ...row, tap: 1580, alone: true })).toBe(-346);
+    });
   });
 });
 
