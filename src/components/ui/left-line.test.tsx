@@ -17,7 +17,6 @@ const left: LeftRow = {
 function rows(arrived = vi.fn()): LeftRows {
   return {
     notePress: vi.fn(),
-    forget: vi.fn(),
     giveBack: vi.fn(),
     line: { current: null },
     leave: vi.fn(),

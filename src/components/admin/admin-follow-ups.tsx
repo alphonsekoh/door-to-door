@@ -88,7 +88,7 @@ export function AdminFollowUps() {
   const params = useSearchParams();
   /* Not router.replace: this page checks the admin on the server, so that
      waited on a round trip, and with no signal left the screen for Offline. */
-  const [search, chooseAddress] = useAddressFilters(
+  const [search, choose] = useAddressFilters(
     "/admin/follow-ups",
     toFollowUpSearch(
       parseFollowUpTab(new URLSearchParams(params.toString())),
@@ -118,10 +118,6 @@ export function AdminFollowUps() {
   /* A note that leaves after a change made from it is replaced by what was
      done, kept until the next change or tab (D-300-2). */
   const rows = useLeftRow();
-  const choose = (next: Parameters<typeof chooseAddress>[0]) => {
-    rows.forget();
-    chooseAddress(next);
-  };
   const [editing, setEditing] = useState<FollowUp | null>(null);
   /* Switching tabs quickly must not let an older answer land last. */
   const generation = useRef(0);
@@ -309,11 +305,6 @@ export function AdminFollowUps() {
     forget();
     rows.notePress();
     rows.clear();
-  };
-  /* Another control pressed: an earlier Dismiss or Add to list is no longer what a give-back answers (#355). */
-  const edit = (note: FollowUp) => {
-    rows.forget();
-    setEditing(note);
   };
   const leave = rows.leave;
   const leaves = (note: FollowUp, at: number) => (words: string, tone?: "info") => {
@@ -503,8 +494,7 @@ export function AdminFollowUps() {
                                   }
                                 }}
                                 onPress={press}
-                                onCancel={rows.forget}
-                                onEdit={edit}
+                                onEdit={setEditing}
                               />
                             </div>
                           ),
@@ -542,8 +532,7 @@ export function AdminFollowUps() {
                           onChanged={() => void reload()}
                           onDone={leaves(note, index)}
                           onPress={press}
-                          onCancel={rows.forget}
-                          onEdit={edit}
+                          onEdit={setEditing}
                           onPromoted={leaves(note, index)}
                         />
                       )}

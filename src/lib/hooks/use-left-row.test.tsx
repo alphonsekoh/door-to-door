@@ -2596,3 +2596,114 @@ describe("useLeftRow with rows inside rows (D-328-6)", () => {
     ]);
   });
 });
+
+/* A failed re-read gives focus back only to the press whose change it answers (#355). */
+describe("useLeftRow after a re-read that failed, and whose press it was", () => {
+  /* Two rows, on the page or in a panel; their steps are in a sheet of their own, as a confirm is. */
+  function Presses({ inPanel }: { inPanel: boolean }) {
+    const rows = useLeftRow();
+    return (
+      <>
+        <div {...(inPanel ? { role: "dialog", "aria-label": "Panel" } : {})}>
+          <p>Blank</p>
+          <button type="button">Edit</button>
+          {["a", "b"].map((id) => (
+            <div key={id} {...leftRowAttr("list", id)}>
+              <button
+                type="button"
+                onClick={() => {
+                  rows.notePress();
+                }}
+              >
+                {`Done ${id}`}
+              </button>
+            </div>
+          ))}
+        </div>
+        <div role="dialog" aria-label="Sheet">
+          <button
+            type="button"
+            onClick={() => {
+              rows.leave({ list: "list", id: "a", at: 0 }, "Done a.");
+            }}
+          >
+            Save a
+          </button>
+          <button type="button">Keep it</button>
+          <button
+            type="button"
+            onClick={() => {
+              rows.giveBack();
+            }}
+          >
+            Refuse
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              rows.failed("reload");
+              rows.giveBack();
+            }}
+          >
+            Fail
+          </button>
+        </div>
+      </>
+    );
+  }
+
+  /* Each step a click on a control by name, or on blank page; the page holds focus as the read fails. */
+  function run(steps: string[], last = "Fail") {
+    for (const step of [...steps, last]) {
+      const target = screen.getByText(step);
+      if (target instanceof HTMLButtonElement) target.focus();
+      if (step === last) target.blur();
+      fireEvent.click(target);
+    }
+  }
+
+  describe.each([
+    ["on the page", false],
+    ["in a panel", true],
+  ])("%s", (_where, inPanel) => {
+    it.each([
+      ["its change saved", ["Done a", "Save a"]],
+      ["blank page was clicked since", ["Done a", "Save a", "Blank"]],
+      ["an earlier failure was not its own", ["Done a", "Fail", "Done a", "Save a"]],
+    ])("goes to the pressed control when %s", (_when, steps) => {
+      render(<Presses inPanel={inPanel} />);
+      run(steps);
+      expect(screen.getByRole("button", { name: "Done a" })).toHaveFocus();
+    });
+
+    it.each([
+      ["its sheet was cancelled", ["Done a", "Keep it"]],
+      ["another control was pressed after its change saved", ["Done a", "Save a", "Edit"]],
+      ["another control was pressed while its change saved", ["Done a", "Edit", "Save a"]],
+      ["the change was an earlier press's", ["Done a", "Done b", "Keep it", "Save a"]],
+      ["an earlier press had saved", ["Done a", "Save a", "Done b", "Keep it"]],
+    ])("stays on the page when %s", (_when, steps) => {
+      render(<Presses inPanel={inPanel} />);
+      run(steps);
+      expect(document.body).toHaveFocus();
+    });
+  });
+
+  it("goes to the pressed control on a refusal after a failure that was not its own", () => {
+    render(<Presses inPanel={false} />);
+    run(["Done a", "Fail", "Done a"], "Refuse");
+    expect(screen.getByRole("button", { name: "Done a" })).toHaveFocus();
+  });
+
+  it("takes a click on the document itself for no control", () => {
+    render(<Presses inPanel={false} />);
+    const button = screen.getByRole("button", { name: "Done a" });
+    button.focus();
+    fireEvent.click(button);
+    fireEvent.click(screen.getByRole("button", { name: "Save a" }));
+    fireEvent.click(document);
+    button.blur();
+    fireEvent.click(screen.getByRole("button", { name: "Fail" }));
+    expect(button).toHaveFocus();
+  });
+});

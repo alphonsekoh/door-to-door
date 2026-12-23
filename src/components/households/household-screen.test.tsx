@@ -872,3 +872,90 @@ describe("the sentence of a note whose neighbour above left in the same read (#3
     expect(item?.nextElementSibling).toHaveTextContent("Note 5");
   });
 });
+
+/* A failed re-read answers the control that led to it, not one whose sheet was cancelled or whose save failed (#355). */
+describe("whose press a failed re-read gives focus back to (#355)", () => {
+  const suggestion: FollowUp = { ...owed, status: "suggested" };
+
+  beforeEach(() => {
+    useRole.mockReturnValue({ userId: "admin", isAdmin: true });
+    useActiveSession.mockReturnValue(null);
+  });
+
+  /* The first `refused` changes fail to save; the re-read after one that saves fails when told to. */
+  function server(followUps: FollowUp[], refused = 0) {
+    const control = { reading: false, fail: (): void => undefined };
+    let changes = 0;
+    apiFetch.mockImplementation((_path: string, init?: { method?: string }) => {
+      if (init?.method !== undefined) {
+        changes += 1;
+        return changes > refused
+          ? Promise.resolve({})
+          : Promise.reject(new TypeError("Failed to fetch"));
+      }
+      if (changes <= refused) return Promise.resolve({ ...history, followUps });
+      control.reading = true;
+      return new Promise((_resolve, reject) => {
+        control.fail = () => {
+          reject(new TypeError("offline"));
+        };
+      });
+    });
+    return control;
+  }
+
+  const closed = () =>
+    waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+  async function failsOnBlankPage(
+    user: ReturnType<typeof userEvent.setup>,
+    control: ReturnType<typeof server>,
+  ) {
+    await closed();
+    await waitFor(() => {
+      expect(control.reading).toBe(true);
+    });
+    await user.click(document.body);
+    expect(document.body).toHaveFocus();
+    await act(async () => {
+      control.fail();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(screen.getByText(/^Could not load this unit\./)).toBeInTheDocument();
+    expect(document.body).toHaveFocus();
+  }
+
+  it("is not a cancelled Dismiss after the header's Add to follow-up list", async () => {
+    const user = userEvent.setup();
+    const control = server([suggestion]);
+    render(<HouseholdScreen householdId="h1" />);
+    await user.click(await screen.findByRole("button", { name: "Dismiss" }));
+    await user.click(await screen.findByRole("button", { name: "Keep it" }));
+    await closed();
+
+    await user.click(screen.getByRole("button", { name: "Add to follow-up list" }));
+    const add = within(await screen.findByRole("dialog")).getByRole("button", {
+      name: "Add to list",
+    });
+    await waitFor(() => {
+      expect(add).toBeEnabled();
+    });
+    await user.click(add);
+    await failsOnBlankPage(user, control);
+  });
+
+  it("is not a Mark done that failed to save after an Edit that did", async () => {
+    const user = userEvent.setup();
+    const control = server([owed], 1);
+    render(<HouseholdScreen householdId="h1" />);
+    await user.click(await screen.findByRole("button", { name: "Mark done" }));
+    await screen.findByRole("alert");
+
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+    await user.type(screen.getByLabelText("What should the next visit do?"), " twice");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await failsOnBlankPage(user, control);
+  });
+});

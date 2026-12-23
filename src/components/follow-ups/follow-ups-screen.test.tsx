@@ -1404,3 +1404,47 @@ describe("a saved change whose re-read fails (#315)", () => {
     expect(screen.getAllByText(new RegExp(OUT))).toHaveLength(1);
   });
 });
+
+describe("a cancelled press is not given focus back by a later failed re-read (#355)", () => {
+  it.each([
+    ["Dismiss", true],
+    ["Withdraw", false],
+  ])("%s, kept, then an Edit that saved", async (opener, isAdmin) => {
+    const user = userEvent.setup();
+    search.value = "view=review";
+    useRole.mockReturnValue({ userId: "u1", isAdmin });
+    let fail: ((reason: unknown) => void) | null = null;
+    let saved = false;
+    apiFetch.mockImplementation((_path: string, init?: { method?: string }) => {
+      if (init?.method !== undefined) {
+        saved = true;
+        return Promise.resolve({});
+      }
+      if (!saved) return Promise.resolve(page([note("1", { status: "suggested" })]));
+      return new Promise((_resolve, reject) => {
+        fail = reject;
+      });
+    });
+    render(<FollowUpsScreen />);
+    await user.click(await screen.findByRole("button", { name: opener }));
+    await user.click(await screen.findByRole("button", { name: "Keep it" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+    await user.type(screen.getByLabelText("Why should we go back?"), " more");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(fail).not.toBeNull();
+    });
+    await user.click(document.body);
+    await act(async () => {
+      fail?.(new TypeError("offline"));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(screen.getByText(/could not be read/)).toBeInTheDocument();
+    expect(document.body).toHaveFocus();
+  });
+});
