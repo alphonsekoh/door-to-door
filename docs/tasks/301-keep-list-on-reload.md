@@ -175,3 +175,4 @@ D-301-22 and D-301-23.
 ## Notes from later issues
 
 - _#338, D-338-10, D-338-11:_ D-301-22's "keyed press that kept its button still has its sentence take focus with the nearest scroll" now holds only if the member has not scrolled since the press, including after the failure; after a scroll the app cannot see, it still holds.
+- _#349, D-349-1:_ D-301-22's "drawn with no scroll" means no scroll to the sentence. If the row was above the view and a line changes in the same commit, the page is scrolled by the height lost, so what is in view stays put.
