@@ -14,13 +14,15 @@ type Step = {
   failed?: boolean;
   /* Drawn in a panel's body, which scrolls instead of the page. */
   panel?: boolean;
+  /* A second line, below the list, that clears in the same commit. */
+  below?: boolean;
 };
 
 /*
  * A list whose row "b" saved a change and whose re-read failed (D-315-5), with a line above it.
  * `land` is the later read: the row goes and the line is cleared in one commit (#349).
  */
-function Screen({ marked = true, failed = true, panel = false }: Step) {
+function Screen({ marked = true, failed = true, panel = false, below = false }: Step) {
   const rows = useLeftRow();
   const [ids, setIds] = useState(["a", "b", "c"]);
   const [line, setLine] = useState(true);
@@ -77,6 +79,69 @@ function Screen({ marked = true, failed = true, panel = false }: Step) {
           ),
         )}
       </ul>
+      {below ? (
+        <HoldStill watch={line} still open={line}>
+          <p>saved</p>
+        </HoldStill>
+      ) : null}
+    </div>
+  );
+}
+
+/* Two groups; "x" holds rows "b" and "c", and both go, so the sentence stands where "x" was. */
+function Grouped() {
+  const rows = useLeftRow();
+  const [ids, setIds] = useState(["b", "c"]);
+  const [line, setLine] = useState(true);
+  const groups = ids.length === 0 ? ["y"] : ["x", "y"];
+  return (
+    <div>
+      {["b", "c"].map((id, at) => (
+        <button
+          key={id}
+          type="button"
+          onClick={() => {
+            rows.leave({ list: "group:x", id, at }, `Done ${id}.`);
+            rows.failed();
+          }}
+        >
+          Save {id}
+        </button>
+      ))}
+      <button
+        type="button"
+        onClick={() => {
+          setIds([]);
+          setLine(false);
+        }}
+      >
+        Land
+      </button>
+      <HoldStill watch={line} still open={line}>
+        <p>reload</p>
+      </HoldStill>
+      <ul>
+        {withLeftLine(
+          groups,
+          rows.placed("groups", groups),
+          (group) => group,
+          (group) => (
+            <li {...leftRowAttr("groups", group)}>
+              group {group}
+              <ul>
+                {(group === "x" ? ids : []).map((id) => (
+                  <li key={id} {...leftRowAttr("group:x", id)}>
+                    row {id}
+                  </li>
+                ))}
+              </ul>
+            </li>
+          ),
+          (left) => (
+            <LeftLine rows={rows} left={left} />
+          ),
+        )}
+      </ul>
     </div>
   );
 }
@@ -101,7 +166,9 @@ function page({ row = [-300, -100] as [number, number], scrollY = 1000 }) {
     if (this.tagName === "UL") [top, bottom] = [open ? -460 : -500, 5000];
     else if (this.hasAttribute("hidden")) [top, bottom] = [-500, -500];
     else if (this.textContent.startsWith("reload")) [top, bottom] = [-500, -460];
+    else if (this.textContent.startsWith("saved")) [top, bottom] = [-50, -10];
     else if (this.textContent.startsWith("row b")) [top, bottom] = row;
+    else if (this.textContent.startsWith("group x")) [top, bottom] = [-400, -100];
     else if (this.textContent.startsWith("Done")) [top, bottom] = [row[0], row[0] + 50];
     return { top, bottom, height: bottom - top } as DOMRect;
   });
@@ -154,6 +221,25 @@ describe("a row replaced by its sentence in a commit where a line changes (#349)
     expect(view.scrollBy).toHaveBeenNthCalledWith(1, { top: -40, behavior: "instant" });
     expect(view.scrollBy).toHaveBeenNthCalledWith(2, { top: -150, behavior: "instant" });
     expect(view.at()).toBe(810);
+  });
+
+  it("holds it too while a line below the sentence has yet to run its own hold", () => {
+    const view = page({});
+    render(<Screen below />);
+    press("Save");
+    press("Land");
+    // Both lines (40 each) and the row's loss (150).
+    expect(view.at()).toBe(1000 - 40 - 40 - 150);
+  });
+
+  it("holds by the whole group's loss when the sentence replaces the group", () => {
+    const view = page({});
+    render(<Grouped />);
+    press("Save b");
+    press("Save c");
+    press("Land");
+    // The line, and the group (300 tall) that became a 50px sentence.
+    expect(view.at()).toBe(1000 - 40 - 250);
   });
 
   it("does not scroll past the page's end for a sentence taller than its row", () => {

@@ -51,14 +51,14 @@ export function joinCommit(element: HTMLElement, scroll: number): CommitHold {
 }
 
 /*
- * Joins the commit whose last hold has just left, or null when no hold ran on this scroller in
- * this commit (#349). For a change that renders after the line holds (a sentence in a list below
- * them): it adds to the frame they built, so one scroll answers both. A commit is over once
- * the microtask queue runs, so a later one never finds it.
+ * Joins the commit any hold ran in on this scroller, whether or not holds are still out, or
+ * null when none did (#349). For a row's sentence, drawn between the line holds above it and
+ * those below: the target is shared, so a hold that runs later keeps its change. A commit is
+ * over once the microtask queue runs, so a later one never finds it.
  */
 export function rejoinCommit(element: HTMLElement): CommitHold | null {
   const commit = commits.get(element);
-  if (commit?.ended !== true) return null;
+  if (commit === undefined) return null;
   commit.ended = false;
-  return joinCommit(element, commit.target);
+  return joinCommit(element, commit.base);
 }

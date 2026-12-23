@@ -188,7 +188,7 @@ export function useLeftRow(): LeftRows {
     focusAt: null,
   });
   const watching = useRef<(() => void) | null>(null);
-  /* A row whose re-read failed, as the render that replaces it by its sentence saw it (#349). */
+  /* What a sentence replaces after a failed re-read, as the render doing so saw it (#349). */
   const stale = useRef<{
     n: number;
     top: number;
@@ -360,8 +360,10 @@ export function useLeftRow(): LeftRows {
     (list: string, ids: readonly string[]) => {
       const at = leftPlace(left, list, ids);
       // Still drawn: this render has not committed. Measured here as it is the last time it is.
-      if (at !== null && left?.list === list && failedRead.current && stale.current?.n !== left.n) {
-        const row = leftRowElement(list, left.id);
+      if (at !== null && left !== null && failedRead.current && stale.current?.n !== left.n) {
+        // Its whole group, when that left with it: the sentence stands where the group was.
+        const gone = left.group?.list === list ? left.group : left;
+        const row = leftRowElement(list, gone.id);
         if (row !== null) {
           const scroller = scrollerOf(row);
           const box = row.getBoundingClientRect();
@@ -386,8 +388,8 @@ export function useLeftRow(): LeftRows {
       const sentence = line.current;
       const row = stale.current;
       stale.current = null;
-      // A row nothing kept still, replaced in a commit where a line held the page: that hold
-      // turned anchoring off, so the row's going is ours to hold if it began above the view.
+      // A row nothing kept still, replaced in a commit where a line holds the page: that hold
+      // turns anchoring off, so the row's going is ours to hold if it began above the view.
       if (before === null && row?.n === n && held !== null && sentence !== null) {
         const hold = rejoinCommit(row.scroller ?? document.documentElement);
         if (hold !== null) {

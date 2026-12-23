@@ -72,12 +72,19 @@ describe("joinCommit", () => {
   });
 
   describe("rejoinCommit", () => {
-    it("is null where no hold ran, or one is still out", () => {
+    it("is null where no hold ran", () => {
+      expect(rejoinCommit(document.createElement("div"))).toBeNull();
+    });
+
+    it("shares the frame with a hold still out, which adds to what it asked for", () => {
       const page = document.createElement("div");
-      expect(rejoinCommit(page)).toBeNull();
-      const hold = joinCommit(page, 400);
-      expect(rejoinCommit(page)).toBeNull();
-      hold.leave();
+      const below = joinCommit(page, 400);
+      const row = rejoinCommit(page);
+      expect(row?.base).toBe(400);
+      expect(row?.add(-150)).toBe(250);
+      row?.leave();
+      expect(below.add(-40)).toBe(210);
+      below.leave();
     });
 
     it("adds to the frame of the commit whose last hold has just left", () => {
