@@ -2,7 +2,7 @@
 
 import { BusyLabel } from "@/components/ui/busy-label";
 import { useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { DeclinedNotice } from "@/components/follow-ups/declined-notice";
 import { FollowUpItem } from "@/components/follow-ups/follow-up-item";
 import { FollowUpSheet } from "@/components/follow-ups/follow-up-sheet";
@@ -145,7 +145,11 @@ export function FollowUpsScreen() {
       } catch {
         if (mine === generation.current) {
           failed(read);
-          setState((current) => failedRead(current, read, FAILED));
+          /* Rows kept from another view make any failure here the pick's: they are not drawn. */
+          setState((current) => {
+            const other = current.status === "ready" && current.data.view !== view;
+            return failedRead(current, other ? "pick" : read, FAILED);
+          });
           // A change's own button, dropped to the page while it read.
           if (read === "reload") giveBackRow();
         }
@@ -168,9 +172,15 @@ export function FollowUpsScreen() {
     };
   }, [load, clear]);
 
+  /* A save still out when the view changed calls back into the render it began in, so the read
+     it asks for is taken from the newest one: the view left is never read over the one chosen. */
+  const newestLoad = useRef(load);
+  useLayoutEffect(() => {
+    newestLoad.current = load;
+  }, [load]);
   /* Re-read from the top after a change: a resolved note leaves this list. */
   const reload = () => {
-    void load(0, "reload");
+    void newestLoad.current(0, "reload");
   };
 
   /* The view the held rows were read for may not be the one chosen (D-301-15): they and their

@@ -2196,3 +2196,72 @@ describe("held rows while another tab's read is out (#377)", () => {
     expect(screen.queryByText("Note 1")).toBeNull();
   });
 });
+
+/* The save calls back into the tab it began in; the read it asks for is for the tab now shown. */
+describe("a change still saving as the tab changes (#377)", () => {
+  function holdSave(server: Server) {
+    const serve = apiFetch.getMockImplementation() as (...args: unknown[]) => Promise<unknown>;
+    const save: { land: () => void } = { land: () => undefined };
+    apiFetch.mockImplementation((path: string, init?: { method?: string }) =>
+      init?.method === undefined
+        ? serve(path, init)
+        : new Promise((resolve) => {
+            save.land = () => {
+              server.rows = [note("9")];
+              resolve({});
+            };
+          }),
+    );
+    return save;
+  }
+
+  async function markDone() {
+    search.value = "tab=list";
+    const server = serveRows([note("1", { status: "listed" })]);
+    const save = holdSave(server);
+    const view = render(<AdminFollowUps />);
+    fireEvent.click(await screen.findByRole("button", { name: "Mark done" }));
+    return { server, save, ...view };
+  }
+
+  async function landSave(save: { land: () => void }) {
+    await act(async () => {
+      save.land();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  }
+
+  it("reads the tab tapped, not the one left, once the save lands", async () => {
+    const { server, save } = await markDone();
+    server.rows = [note("9")];
+    fireEvent.click(screen.getByRole("button", { name: /^To review/ }));
+    await screen.findByText("Note 9");
+
+    await landSave(save);
+
+    expect(seen("Note 9")).toHaveLength(1);
+    expect(screen.queryByText("Note 1")).toBeNull();
+  });
+
+  it("puts a failure in the list's place when that read follows Back and fails", async () => {
+    const { server, save, rerender } = await markDone();
+    /* The read for Back never lands; the one the save asks for fails. */
+    const open = gate(server);
+    const before = pages().length;
+    search.value = "tab=review";
+    rerender(<AdminFollowUps />);
+    await waitFor(() => {
+      expect(pages().length).toBeGreaterThan(before);
+    });
+    server.hold = null;
+    server.failing = true;
+    await landSave(save);
+    await act(async () => {
+      open();
+      await Promise.resolve();
+    });
+
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    expect(screen.queryByText("Note 1")).toBeNull();
+  });
+});

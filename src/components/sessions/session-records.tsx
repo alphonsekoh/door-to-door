@@ -11,6 +11,7 @@ import type { Block, HistoryEntry, HistoryList, InterestLevel } from "@/generate
 import { apiFetch } from "@/lib/api-client";
 import { failureLine } from "@/lib/failure-line";
 import { useAddressFilters } from "@/lib/hooks/use-address-filters";
+import { useRole } from "@/lib/hooks/use-role";
 import { afterAmend, leftAfterRead, resentWords, type ResentAmend } from "@/lib/history/amended";
 import { useLeftRow } from "@/lib/hooks/use-left-row";
 import { answered, failed, type Held, patched, pickFailed, type Read } from "@/lib/lists/held";
@@ -53,14 +54,26 @@ function emptyLine(
   };
 }
 
-/* Derived from the records themselves rather than fetched: the only blocks
-   worth offering are the ones this member actually worked that evening. */
-function blocksIn(entries: HistoryEntry[]): Block[] {
-  const seen = new Map<string, Block>();
-  for (const entry of entries) {
-    seen.set(entry.block.id, entry.block);
+/* A record some read has shown, for the block picker. `own` is known from the scope read. */
+type Seen = { block: Block; member: string; own: boolean };
+
+/* Derived from the records themselves rather than fetched: the only blocks worth offering are
+   the ones worked that evening, by this member under Me. Every read so far counts, so a filter
+   does not narrow the picker to its own answer, and a scope toggled with one set offers no block
+   of the other scope alone (#377). The block selected stays, whoever's it is. */
+function blocksFor(
+  seen: ReadonlyMap<string, Seen>,
+  scope: RecordScope,
+  userId: string | undefined,
+  selected: string,
+): Block[] {
+  const blocks = new Map<string, Block>();
+  for (const { block, member, own } of seen.values()) {
+    if (scope === "team" || own || member === userId || block.id === selected) {
+      blocks.set(block.id, block);
+    }
   }
-  return [...seen.values()].sort((a, b) => a.name.localeCompare(b.name));
+  return [...blocks.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
 export function SessionRecords({ sessionId }: { sessionId: string }) {
@@ -71,11 +84,9 @@ export function SessionRecords({ sessionId }: { sessionId: string }) {
   );
   const scope = parseScope(new URLSearchParams(search));
   const [state, setState] = useState<Held<Records>>({ status: "loading" });
-  /* `scope` is what the blocks were read for: the other scope's are not this one's picker (#377). */
-  const [blocks, setBlocks] = useState<{ blocks: Block[]; scope: RecordScope }>({
-    blocks: [],
-    scope,
-  });
+  /* By visit id. */
+  const [seen, setSeen] = useState<ReadonlyMap<string, Seen>>(new Map());
+  const { userId } = useRole();
   const [blockId, setBlockId] = useState("");
   const [interestLevel, setInterestLevel] = useState<InterestLevel | "">("");
   /* Filters and the toggle each refetch; on a slow line only the newest
@@ -133,22 +144,14 @@ export function SessionRecords({ sessionId }: { sessionId: string }) {
             read,
           ),
         );
-        /* Only an unfiltered load can see every block; a filtered one would
-           narrow the picker to whatever is already selected. Another scope's blocks are
-           not this one's, though, so a filtered read for a new scope replaces them with the
-           blocks it shows and the one selected (#377). */
-        const found = blocksIn(page.data);
-        if (!narrowedBy(filters)) {
-          setBlocks({ blocks: found, scope: view });
-        } else {
-          setBlocks((previous) => {
-            if (previous.scope === view) return previous;
-            const chosen = previous.blocks.filter(
-              (block) => block.id === filters.blockId && !found.some((f) => f.id === block.id),
-            );
-            return { blocks: [...found, ...chosen], scope: view };
-          });
-        }
+        setSeen((previous) => {
+          const next = new Map(previous);
+          for (const { visit, block } of page.data) {
+            const own = view === "me" || next.get(visit.id)?.own === true;
+            next.set(visit.id, { block, member: visit.member.id, own });
+          }
+          return next;
+        });
       } catch (error) {
         if (mine !== generation.current) return;
         listRead.current = null;
@@ -224,15 +227,17 @@ export function SessionRecords({ sessionId }: { sessionId: string }) {
      reach until this scope's read lands; their room stays (#377, D-376-2). */
   const held = state.data.scope;
   const stale = held !== scope;
+  /* After a failed pick no rows are drawn, so the note is for the scope chosen. */
+  const noted = pickFailed(note) ? scope : held;
   const gone = rows.placed("records", []);
 
   return (
     <div className="space-y-4">
       {toggle}
-      {held === "team" ? (
+      {noted === "team" ? (
         <p
-          aria-hidden={stale ? true : undefined}
-          className={`text-caption text-foreground-muted ${stale ? "invisible" : ""}`}
+          aria-hidden={noted !== scope ? true : undefined}
+          className={`text-caption text-foreground-muted ${noted !== scope ? "invisible" : ""}`}
         >
           {TEAM_VIEW_NOTE}
         </p>
@@ -252,7 +257,7 @@ export function SessionRecords({ sessionId }: { sessionId: string }) {
             className="h-12 min-h-12 field"
           >
             <option value="">All blocks</option>
-            {blocks.blocks.map((block) => (
+            {blocksFor(seen, scope, userId, blockId).map((block) => (
               <option key={block.id} value={block.id}>
                 Blk {block.name}
               </option>

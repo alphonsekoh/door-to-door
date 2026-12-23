@@ -1475,3 +1475,77 @@ describe("held rows while another view's read is out (#377, #380)", () => {
     expect(seen("Nothing is on the follow-up list.")).toHaveLength(1);
   });
 });
+
+/* The save calls back into the view it began in; the read it asks for is for the view now shown. */
+describe("a change still saving as the view changes (#377)", () => {
+  const seen = (text: string) =>
+    screen.queryAllByText(text).filter((element) => element.closest("[aria-hidden=true]") === null);
+
+  function holdSave() {
+    /* `back` holds the next read for good and fails the one after it. */
+    const save: { land: () => void; back: "no" | "hold" | "fail" } = {
+      land: () => undefined,
+      back: "no",
+    };
+    apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
+      if (init?.method !== undefined) {
+        return new Promise((resolve) => {
+          save.land = () => {
+            resolve({});
+          };
+        });
+      }
+      if (save.back === "hold") {
+        save.back = "fail";
+        return new Promise(() => undefined);
+      }
+      if (save.back === "fail") return Promise.reject(new TypeError("offline"));
+      return Promise.resolve(
+        page(
+          path.includes("status=suggested") ? [note("9", { status: "suggested" })] : [note("1")],
+        ),
+      );
+    });
+    return save;
+  }
+
+  async function landSave(save: { land: () => void }) {
+    await act(async () => {
+      save.land();
+      await Promise.resolve();
+    });
+  }
+
+  it("reads the view tapped, not the one left, once the save lands", async () => {
+    const user = userEvent.setup();
+    const save = holdSave();
+    render(<FollowUpsScreen />);
+    await user.click(await screen.findByRole("button", { name: "Mark done" }));
+    await user.click(screen.getByRole("button", { name: "Waiting for review" }));
+    await screen.findByText("Note 9");
+
+    await landSave(save);
+
+    expect(seen("Note 9")).toHaveLength(1);
+    expect(screen.queryByText("Note 1")).toBeNull();
+    expect(apiFetch).toHaveBeenLastCalledWith(expect.stringContaining("status=suggested"));
+  });
+
+  it("puts a failure in the list's place when that read follows Back and fails", async () => {
+    const user = userEvent.setup();
+    const save = holdSave();
+    const { rerender } = render(<FollowUpsScreen />);
+    await user.click(await screen.findByRole("button", { name: "Mark done" }));
+
+    save.back = "hold";
+    search.value = "view=review";
+    rerender(<FollowUpsScreen />);
+    await waitFor(() => {
+      expect(save.back).toBe("fail");
+    });
+    await landSave(save);
+
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    expect(screen.queryByText("Note 1")).toBeNull();
+  });
+});

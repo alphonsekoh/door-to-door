@@ -1132,7 +1132,7 @@ describe("held rows while the other scope's read is out (#377)", () => {
     expect(seen("#05-1")).toEqual([]);
   });
 
-  it("offers the new scope's blocks, not the other's, once a filtered read lands", async () => {
+  it("keeps the member's blocks on the picker when the team is read filtered", async () => {
     const user = userEvent.setup();
     apiFetch.mockResolvedValueOnce(
       page([
@@ -1152,6 +1152,75 @@ describe("held rows while the other scope's read is out (#377)", () => {
     await user.click(screen.getByRole("button", { name: "My team" }));
     await land(team, page([entry("#05-9", { blockId: "b1", blockName: "123", author: BEN })]));
 
+    expect(blockOptions()).toEqual(["All blocks", "Blk 123", "Blk 456"]);
+  });
+
+  it("keeps what Me read on its picker whatever author the record names", async () => {
+    const user = userEvent.setup();
+    apiFetch.mockResolvedValueOnce(
+      page([entry("#05-1", { blockId: "b1", blockName: "123", author: BEN })]),
+    );
+    render(<SessionRecords sessionId="s1" />);
+    await screen.findByText("#05-1");
+
     expect(blockOptions()).toEqual(["All blocks", "Blk 123"]);
+    holdRead();
+    await user.click(screen.getByRole("button", { name: "My team" }));
+    expect(blockOptions()).toEqual(["All blocks", "Blk 123"]);
+  });
+
+  it("offers no block only the team worked under Me, while its read is out", async () => {
+    const user = userEvent.setup();
+    searchParams.value = new URLSearchParams("view=team");
+    apiFetch.mockResolvedValueOnce(
+      page([
+        entry("#05-1", { blockId: "b1", blockName: "123", author: { id: "u1", name: "Alice" } }),
+        entry("#05-3", { blockId: "b3", blockName: "789", author: BEN }),
+      ]),
+    );
+    render(<SessionRecords sessionId="s1" />);
+    await screen.findByText("#05-1");
+    expect(blockOptions()).toEqual(["All blocks", "Blk 123", "Blk 789"]);
+
+    holdRead();
+    await user.click(screen.getByRole("button", { name: "Me" }));
+
+    expect(blockOptions()).toEqual(["All blocks", "Blk 123"]);
+  });
+
+  it("keeps the selected block on the picker under a scope that has not shown it", async () => {
+    const user = userEvent.setup();
+    searchParams.value = new URLSearchParams("view=team");
+    apiFetch.mockResolvedValueOnce(
+      page([entry("#05-3", { blockId: "b3", blockName: "789", author: BEN })]),
+    );
+    render(<SessionRecords sessionId="s1" />);
+    await screen.findByText("#05-3");
+    const filtered = holdRead();
+    await user.selectOptions(screen.getByLabelText("Filter by block"), "b3");
+    await land(filtered, page([entry("#05-3", { blockId: "b3", blockName: "789", author: BEN })]));
+
+    const own = holdRead();
+    await user.click(screen.getByRole("button", { name: "Me" }));
+    await land(own, page([]));
+
+    expect(blockOptions()).toEqual(["All blocks", "Blk 789"]);
+  });
+
+  it("keeps the team note when the team's read fails", async () => {
+    const user = userEvent.setup();
+    apiFetch.mockResolvedValueOnce(page([entry("#05-1")]));
+    render(<SessionRecords sessionId="s1" />);
+    await screen.findByText("#05-1");
+
+    const team = holdRead();
+    await user.click(screen.getByRole("button", { name: "My team" }));
+    await act(async () => {
+      team.reject(new TypeError("offline"));
+      await Promise.resolve();
+    });
+
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(screen.getByText(TEAM_VIEW_NOTE)).not.toHaveClass("invisible");
   });
 });

@@ -227,7 +227,11 @@ export function AdminFollowUps() {
       } catch {
         if (mine === generation.current) {
           failed(read);
-          setState((current) => failedRead(current, read, FAILED));
+          /* Rows kept from another tab make any failure here the pick's: they are not drawn. */
+          setState((current) => {
+            const other = current.status === "ready" && current.data.tab !== tab;
+            return failedRead(current, other ? "pick" : read, FAILED);
+          });
           // A change's own button, dropped to the page while it read.
           if (read === "reload") giveBackRow();
         }
@@ -275,7 +279,7 @@ export function AdminFollowUps() {
   }, [load, count, clear, loadSessions, sessionId, from, to]);
 
   /* A promotion or removal moves a note between tabs, so both re-read. */
-  const reload = (read: Read = "reload") => {
+  const reloadShown = (read: Read) => {
     // Read here, before anything awaits: the rows drawn are the window to keep (D-363-13).
     const kept = drawn.current;
     void count();
@@ -286,6 +290,13 @@ export function AdminFollowUps() {
         : Math.max(PAGE_SIZE, kept);
     return load(0, read, wanted);
   };
+  /* A save still out when the tab or a filter changed calls back into the render it began in, so
+     the re-read is the newest one's: what was left is never read over what is chosen. */
+  const newestReload = useRef(reloadShown);
+  useLayoutEffect(() => {
+    newestReload.current = reloadShown;
+  });
+  const reload = (read: Read = "reload") => newestReload.current(read);
 
   const tabCount = (value: FollowUpTab): number | null =>
     value === "dismissed" ? null : counts[value];
