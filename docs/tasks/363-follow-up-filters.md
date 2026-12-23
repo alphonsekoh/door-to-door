@@ -54,7 +54,8 @@ Owner defaults 1-6 were taken without stopping the work; they are marked _(owner
   in every list state and in one column at every width. _Why:_ D-246-6, D-246-9, D-258-1.
 - **D-363-11 · With any filter set, every tab's empty line is "Nothing here matches those
   filters."** _Why:_ D-246-7. _Refined by D-371-1 and D-371-4:_ it follows what the held rows
-  were read for, and a tab reached by Back or Forward draws none until its read lands.
+  were read for, and a tab reached by Back or Forward shows none until its read lands (its box
+  keeps its room, D-377-2).
 - **D-363-12 · A filter change is a pick:** the rows stay, only the newest read lands, the
   sentence is cleared, a failure shows the pick alert. The pick effect is keyed on the
   filters, and its cleanup bumps the generation. _Why:_ applies D-246-8, D-246-13, D-257-8,

@@ -46,7 +46,8 @@ server change.
   the left tab's line (e.g. "Nothing has been dismissed." under To review), found in the device
   check.
   - _Applied to a member's session records by D-376-2, which keeps the hidden line's room
-    (`invisible`, `aria-hidden`) instead of removing the box; this list still removes it._
+    (`invisible`, `aria-hidden`) instead of removing the box._
+  - _Narrowed by D-377-2:_ this list now keeps the hidden line's room too (owner not yet asked).
 - **D-371-5 - Unchanged:** the `ClearFilters` button's `filtered` (current filters),
   "Filters cleared." (D-365-10), what each screen clears (D-365-8), the rows-held behaviour
   (D-246-8, D-301), and the `pickFailed` path, which still hides the list's place.
@@ -78,7 +79,7 @@ Same on dev, not in this PR:
   pattern: "You recorded nothing in this session." shows while an "Any interest" read is out.
   Fixed by #376.
 - On the Follow-up list, Back or Forward draws the old tab's notes with the new tab's controls
-  until the read lands.
+  until the read lands. Fixed by #377 (D-377-1).
 - `/history`'s address is normalised before the screen reads it, so a raw dropped date cannot
   make All records' two predicates differ (reviewer's note).
 
