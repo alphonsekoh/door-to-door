@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { joinCommit, rejoinCommit } from "@/lib/hold-commit";
+import { joinCommit, rejoinCommit, viewTaken } from "@/lib/hold-commit";
 
 describe("joinCommit", () => {
   it("records the scroll before the commit as its base", () => {
@@ -113,6 +113,29 @@ describe("joinCommit", () => {
       await Promise.resolve();
       expect(joinCommit(page, 0).base).toBe(700);
       next.leave();
+    });
+
+    it("is null once a press's focus has taken the view, and only on that scroller", () => {
+      const page = document.createElement("div");
+      const panel = document.createElement("div");
+      const onPage = joinCommit(page, 400);
+      const inPanel = joinCommit(panel, 50);
+      viewTaken(page);
+      expect(rejoinCommit(page)).toBeNull();
+      expect(rejoinCommit(panel)?.base).toBe(50);
+      onPage.leave();
+      inPanel.leave();
+    });
+
+    it("does not carry a taken view into a commit that starts after it, nor mark one not begun", async () => {
+      const page = document.createElement("div");
+      viewTaken(page);
+      joinCommit(page, 400).leave();
+      expect(rejoinCommit(page)?.base).toBe(400);
+      viewTaken(page);
+      await Promise.resolve();
+      joinCommit(page, 700).leave();
+      expect(rejoinCommit(page)?.base).toBe(700);
     });
 
     it("ends again when the rejoined hold leaves", async () => {

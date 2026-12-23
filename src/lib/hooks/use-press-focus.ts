@@ -1,6 +1,8 @@
 "use client";
 
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { viewTaken } from "@/lib/hold-commit";
+import { scrollOf, scrollerOf } from "@/lib/hold-still";
 
 const SCROLL_KEYS = new Set(["PageUp", "PageDown", "Home", "End", " ", "ArrowUp", "ArrowDown"]);
 
@@ -19,6 +21,18 @@ export const SCROLL_TOGETHER = "data-scroll-together";
 /* What the fallback's scroll brings into view: the whole of what holds it with its neighbour, if marked. */
 export function scrollTarget(fallback: HTMLElement): HTMLElement {
   return fallback.closest<HTMLElement>(`[${SCROLL_TOGETHER}]`) ?? fallback;
+}
+
+/*
+ * Gives the fallback the view, and says so if that scrolled: a row's sentence drawn in the same
+ * commit must leave the member there (#349). A sheet's body scrolls on focus alone, so `give`
+ * holds the focus as well as the scroll.
+ */
+function takeView(fallback: HTMLElement, give: () => void): void {
+  const scroller = scrollerOf(fallback);
+  const before = scrollOf(scroller);
+  give();
+  if (scrollOf(scroller) !== before) viewTaken(scroller ?? document.documentElement);
 }
 
 /* A finger on a tap moves a pixel or two; a scroll moves further. */
@@ -156,7 +170,9 @@ export function usePressFocus(): {
       }
       /* A member who scrolled on during the wait is not pulled back to it. */
       if (onPage && scroll && stayed) {
-        scrollTarget(fallback).scrollIntoView({ block: "nearest", behavior: "instant" });
+        takeView(fallback, () => {
+          scrollTarget(fallback).scrollIntoView({ block: "nearest", behavior: "instant" });
+        });
       }
       return;
     }
@@ -164,8 +180,10 @@ export function usePressFocus(): {
     if (button.isConnected && !button.disabled) {
       button.focus({ preventScroll: true });
     } else if (fallback?.isConnected) {
-      fallback.focus({ preventScroll: true });
-      if (scroll) scrollTarget(fallback).scrollIntoView({ block: "nearest" });
+      takeView(fallback, () => {
+        fallback.focus({ preventScroll: true });
+        if (scroll) scrollTarget(fallback).scrollIntoView({ block: "nearest" });
+      });
     }
   }, [outcomes, stopWatching]);
 

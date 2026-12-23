@@ -4,8 +4,11 @@ import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { HoldStill } from "@/components/ui/hold-still";
 import { LeftLine, withLeftLine } from "@/components/ui/left-line";
+import { ListNote } from "@/components/ui/list-note";
 import { useLeftRow } from "@/lib/hooks/use-left-row";
+import type { HeldNote } from "@/lib/lists/held";
 import { leftRowAttr } from "@/lib/lists/left-row";
+import { focusDropped } from "../../../test/focus-dropped";
 
 type Step = {
   /* Whether the row says it is a row of the list, so a sentence can find what it replaces. */
@@ -307,5 +310,188 @@ describe("a row replaced by its sentence in a commit where a line changes (#349)
     press("Land");
     expect(scrollBy).toHaveBeenCalledWith({ top: -150, behavior: "instant" });
     expect(body.scrollTop).toBe(810);
+  });
+});
+
+/* The same list under its own line, whose Try again is the read that drops the row. */
+function Retried({ answer, panel }: { answer: Promise<void>; panel: boolean }) {
+  const rows = useLeftRow();
+  const [ids, setIds] = useState(["a", "b", "c"]);
+  const [note, setNote] = useState<HeldNote>({
+    kind: "failed",
+    read: "reload",
+    message: "No.",
+    n: 1,
+  });
+  return (
+    <div
+      // As `Sheet`'s body does (D-350-4).
+      {...(panel
+        ? {
+            "data-sheet-body": "",
+            onFocus: (event) => {
+              event.target.scrollIntoView({ block: "nearest" });
+            },
+          }
+        : {})}
+    >
+      <button
+        type="button"
+        onClick={() => {
+          rows.leave({ list: "list", id: "b", at: 1 }, "Done b.");
+          rows.failed("reload");
+        }}
+      >
+        Save
+      </button>
+      <ListNote
+        note={note}
+        onRetry={async () => {
+          await answer;
+          setIds((now) => now.filter((id) => id !== "b"));
+          setNote({ kind: "loaded", n: 2 });
+        }}
+      />
+      <ul>
+        {withLeftLine(
+          ids,
+          rows.placed("list", ids),
+          (id) => id,
+          (id) => (
+            <li {...leftRowAttr("list", id)}>row {id}</li>
+          ),
+          (left) => (
+            <LeftLine rows={rows} left={left} />
+          ),
+        )}
+      </ul>
+    </div>
+  );
+}
+
+describe("a row replaced by its sentence as Try again is answered (#349)", () => {
+  const LOADED_AT = 500;
+
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    Reflect.deleteProperty(window, "scrollY");
+    Reflect.deleteProperty(document.documentElement, "scrollHeight");
+    Reflect.deleteProperty(HTMLElement.prototype, "scrollTop");
+    Reflect.deleteProperty(HTMLElement.prototype, "scrollHeight");
+    Reflect.deleteProperty(Element.prototype, "scrollBy");
+  });
+
+  /* The line is 40 tall, "Loaded." 20, the row 200 and its sentence 50, all above a page at 1000. */
+  function layout({ loadedInView = false } = {}) {
+    let scrolled = 1000;
+    Object.defineProperty(window, "scrollY", { get: () => scrolled, configurable: true });
+    Object.defineProperty(document.documentElement, "scrollHeight", {
+      value: 100000,
+      configurable: true,
+    });
+    // A panel's body scrolls in the page's place, from the same position.
+    Object.defineProperty(HTMLElement.prototype, "scrollTop", {
+      get: () => scrolled,
+      configurable: true,
+    });
+    const scrollBy = (options?: ScrollToOptions | number) => {
+      if (typeof options === "object") scrolled += options.top ?? 0;
+    };
+    vi.spyOn(window, "scrollBy").mockImplementation(scrollBy);
+    Element.prototype.scrollBy = scrollBy;
+    Object.defineProperty(HTMLElement.prototype, "scrollHeight", {
+      value: 100000,
+      configurable: true,
+    });
+    vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (this: Element) {
+      if (this.textContent === "Loaded." && !loadedInView) scrolled = LOADED_AT;
+    });
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: Element,
+    ) {
+      const loaded = screen.queryByText("Loaded.") !== null;
+      let top = 0;
+      let height = 0;
+      if (this.hasAttribute("data-sheet-body"))
+        return { top: 0, bottom: 600, height: 600 } as DOMRect;
+      if (this.tagName === "UL") [top, height] = [LOADED_AT + (loaded ? 20 : 40), 5000];
+      else if (this.textContent.startsWith("No.")) [top, height] = [LOADED_AT, 40];
+      else if (this.textContent === "Loaded.") [top, height] = [LOADED_AT, 20];
+      else if (this.textContent.startsWith("row b")) [top, height] = [700, 200];
+      else if (this.textContent === "Done b.") [top, height] = [680, 50];
+      return { top: top - scrolled, bottom: top - scrolled + height, height } as DOMRect;
+    });
+    return () => scrolled;
+  }
+
+  async function retry({
+    focused,
+    scrolledOn,
+    panel = false,
+  }: {
+    focused: boolean;
+    scrolledOn: boolean;
+    panel?: boolean;
+  }) {
+    let answer: () => void = () => undefined;
+    render(
+      <Retried
+        panel={panel}
+        answer={
+          new Promise((resolve) => {
+            answer = resolve;
+          })
+        }
+      />,
+    );
+    act(() => {
+      screen.getByText("Save").click();
+    });
+    const again = screen.getByRole("button", { name: "Try again" });
+    if (focused) again.focus();
+    act(() => {
+      again.click();
+    });
+    await focusDropped();
+    if (scrolledOn) document.dispatchEvent(new WheelEvent("wheel", { bubbles: true }));
+    await act(async () => {
+      answer();
+      await Promise.resolve();
+    });
+    expect(screen.getByText("Done b.")).toBeInTheDocument();
+  }
+
+  it("leaves the page at Loaded., which took the press's focus, for a member who read on", async () => {
+    const at = layout();
+    await retry({ focused: true, scrolledOn: true });
+    expect(screen.getByText("Loaded.")).toHaveFocus();
+    expect(at()).toBe(LOADED_AT);
+  });
+
+  it("leaves it there after a tap that focused nothing, when no scroll was seen", async () => {
+    const at = layout();
+    await retry({ focused: false, scrolledOn: false });
+    expect(at()).toBe(LOADED_AT);
+  });
+
+  it("leaves a panel at Loaded. too, whose own focus handler scrolls to it", async () => {
+    const at = layout();
+    await retry({ focused: true, scrolledOn: true, panel: true });
+    expect(screen.getByText("Loaded.")).toHaveFocus();
+    expect(at()).toBe(LOADED_AT);
+  });
+
+  it("holds the row when Loaded. was not scrolled to: a tap, then the member read on", async () => {
+    const at = layout();
+    await retry({ focused: false, scrolledOn: true });
+    // "Loaded." is 20 shorter than the line, and the sentence 150 shorter than the row.
+    expect(at()).toBe(1000 - 20 - 150);
+  });
+
+  it("holds the row when bringing Loaded. into view moved nothing", async () => {
+    const at = layout({ loadedInView: true });
+    await retry({ focused: true, scrolledOn: true });
+    expect(at()).toBe(1000 - 20 - 150);
   });
 });
