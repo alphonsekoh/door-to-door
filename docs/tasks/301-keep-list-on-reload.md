@@ -56,6 +56,8 @@ reviews and two device checks added (D-301-13 on).
 - **D-301-8 · After a change whose re-read fails, the row stays as read and the pressed
   control gets focus back if it fell to the page** (D-208-3). #300's sentence is drawn when
   a later read drops the row. Refines D-300-14's known limit; see D-301-13, D-301-22.
+  _Narrowed by D-355-1:_ only the press whose change led to the re-read, with no other control
+  pressed since.
 - **D-301-9 · Home's offline copy is written only from an answer** (`noteOuting` keyed on
   the data, not the state). _Why:_ a failure says nothing about the session (D-279). _Extended by D-313-1:_ the revisit list
   and the block screen write from an effect keyed on their data, not from a read.
@@ -72,7 +74,7 @@ reviews and two device checks added (D-301-13 on).
   covers a pick failure in a browser.
 - **D-301-13 · The failure path gives focus back to the row's control** where it is not in
   a modal: Follow-ups, Admin follow-ups, Needs a return visit. Not on a session's
-  households, where the confirm's close does it. _Why:_ D-208-3. Builder's decision.
+  households, where the confirm's close does it. _Why:_ D-208-3. Builder's decision. _Narrowed by D-355-1._
 - **D-301-14 · A failed poll while still loading gives the error.** `failed()` on a state
   that is not ready is the whole-screen block whatever the read. Builder's decision.
 - **D-301-15 · A view or tab reached by Back or Forward is a pick.** Builder's decision.

@@ -54,7 +54,7 @@ to the owner**.
 - **D-324-9 · The give-back now runs inside a modal.** On a failed reload the pressed row
   control gets focus back if it fell to the page, in the history panel as well. Extends
   D-301-13's "where it is not in a modal". _Why:_ the press is in the panel itself, not in
-  a nested confirm whose close would do it.
+  a nested confirm whose close would do it. _Narrowed by D-355-1._
 - **D-324-10 · Choice A (orchestrator, open to the owner): the words** "Could not load this
   unit. What is shown may be out of date." on both screens, reusing the first read's
   sentence as D-301-4's lead.
@@ -118,7 +118,7 @@ and an iPad sheet): passed.
 
 ## Known limits
 
-- **On the mouse path a stale press can get focus back.** A Dismiss clicked then cancelled,
+- _Closed by #355 (D-355-1)._ **On the mouse path a stale press can get focus back.** A Dismiss clicked then cancelled,
   then a header Add to list, then a click on blank page, then a failed re-read gives focus
   to the old Dismiss. #301's give-back always had this; this PR applies it to header,
   visit-row and privacy re-reads too.
