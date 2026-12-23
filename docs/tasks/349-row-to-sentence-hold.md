@@ -9,9 +9,10 @@
 A row whose change saved but whose re-read failed stays drawn under a reload line. A later read
 then swaps the row for its sentence and clears the line in one commit. The line's change was held
 (#338); the row's was not, so with the row above the view the page moved by the difference (about
-209px at 16px). UI logic and tests only: `use-left-row.ts` and `hold-commit.ts`.
+209px at 16px). UI logic and tests only: `use-left-row.ts`, `hold-commit.ts`
+and `use-press-focus.ts`.
 
-The decisions below are the builder's, read from the code. None has been ruled on by the owner.
+The decisions below are the builder's, read from the code. The owner has ruled only on D-349-7.
 
 ## Decisions
 
@@ -35,6 +36,14 @@ The decisions below are the builder's, read from the code. None has been ruled o
   and scrolling as well would count the change twice where the browser anchors.
 - **D-349-6 · A row whose re-read did not fail keeps D-300-17's path from the press.** _Why:_ it is
   already held; two holds would move the page twice.
+- **D-349-7 · When a Try again's focus scrolls the page to "Loaded.", the row is not held (owner,
+  2026-12-23: behave as `dev` does).** The scroll marks the commit's record (`viewTaken`), and
+  `rejoinCommit` then gives the sentence nothing to join. A focus that scrolled nothing, or an iPhone
+  tap after which the member scrolled, marks nothing, and the row is held as in D-349-1. Applies to
+  a panel's body too, which scrolls on the focus itself. _Why:_ the
+  hold scrolls to an absolute target worked out from before the commit, so it carried the page back
+  and left focus on "Loaded." off screen (D-301-5, D-233-4). Below "Loaded." the row is no longer
+  above the view, so there is nothing to hold.
 
 ## How existing decisions are handled
 
@@ -48,6 +57,7 @@ The decisions below are the builder's, read from the code. None has been ruled o
 | #315, known limit 1 | Stands: an earlier saved row leaves with no sentence and is not held           | -                |
 | #315, known limit 2 | Answered for the row and its sentence only                                     | D-349-1          |
 | D-328-6             | Applied: the group is what is measured                                         | D-349-3          |
+| D-301-5, D-233-4    | Kept: "Loaded." takes focus and is brought into view                           | D-349-7          |
 
 ## Known tradeoffs
 
@@ -59,15 +69,23 @@ Not owner-approved. The PR suggests a follow-up issue for each of the first two;
    `dev` moves the same without any row leaving.
 3. **With no line change in the commit** (D-349-5) the page relies on the browser's anchoring, which
    WebKit applies only some of the time (R-269). From the code; not measured.
+4. **A saved line in a row that stays, cleared by the same Try again,** still scrolls the page back
+   from "Loaded.": its `HoldStill` runs after the focus. `dev` does the same (a jsdom test, not a
+   browser); left as it was.
 
 ## Evidence
 
 From the PR: Vitest (6084 tests), lint, typecheck and format pass. Rigs outside the repo, on Chromium
 and WebKit, measured 0px for the issue's case and for a whole block leaving.
 
-Not measured with this code: the nested lists on the follow-up list and All records, and a real
-device. Not run: E2E and the coverage thresholds. The PR does not report the issue's near-foot or
-32px checks.
+For D-349-7, a rig on Chromium and WebKit at 16 and 32px, on `dev`, the PR before the change and
+the PR after it. After Try again and a scroll on, the page returns to "Loaded." by the same distance
+as on `dev` (383px on a phone at 16px mid-page, 438px in the desktop panel; 0px before the change).
+The same press by an iPhone or iPad tap, and a poll landing with the row above the view (mid-page and
+60, 150 and 280px from the foot), stay at 0px. The follow-up list, the admin list with one and two notes a household, and the unit's
+notes were measured too. The coverage thresholds pass.
+
+Not measured with this code: All records, and a real device. Not run: E2E.
 
 ## Relies on
 
