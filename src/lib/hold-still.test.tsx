@@ -556,6 +556,10 @@ describe("inViewShift", () => {
       expect(inViewShift({ ...row, tap: 1220, alone: true })).toBe(0);
     });
 
+    it("puts a held sentence back at the row's top when a line went above it", () => {
+      expect(inViewShift({ ...row, top: 1144, bottom: 1210, tap: 1220, alone: true })).toBe(-40);
+    });
+
     it("puts a held sentence taller than the room at the floor, its first words in view", () => {
       const tall = { top: 1100, bottom: 1700, rowTop: 1100, floor: 1056, ceiling: 1596 };
       expect(inViewShift({ ...tall, tap: 1300, alone: true })).toBe(44);

@@ -1077,9 +1077,13 @@ describe("useLeftRow keeping the screen still", () => {
         clientY,
         detail = 1,
         focused = false,
+        props = {},
+        between,
       }: {
         clientY: number;
         detail?: number;
+        props?: Parameters<typeof setup>[0];
+        between?: () => void;
         /* The button had focus at the click, as a Chromium click leaves it (#339). */
         focused?: boolean;
       },
@@ -1089,7 +1093,7 @@ describe("useLeftRow keeping the screen still", () => {
       boxes({ ...geometry, body: [80, 680] });
       const body = vi.fn();
       Element.prototype.scrollBy = body;
-      const held = setup({ inSheet: true });
+      const held = setup({ ...props, inSheet: true });
       const sheetBody = document.querySelector<HTMLElement>("[data-sheet-body]");
       if (sheetBody === null) throw new Error("no panel body");
       Object.defineProperty(sheetBody, "clientHeight", { value: 600, configurable: true });
@@ -1099,6 +1103,7 @@ describe("useLeftRow keeping the screen still", () => {
       if (focused) done.focus();
       fireEvent.click(done, { detail, clientY });
       if (focused) await focusDropped();
+      between?.();
       act(() => {
         held.answer();
       });
@@ -1133,6 +1138,37 @@ describe("useLeftRow keeping the screen still", () => {
       const body = await pressed(foot, { clientY: 0, detail: 0, focused: true });
       expect(body).not.toHaveBeenCalled();
       expect(nearest).toHaveBeenCalledExactlyOnceWith({ block: "nearest" });
+    });
+
+    it("leaves a tap that a press elsewhere followed to the nearest scroll", async () => {
+      const nearest = vi.spyOn(Element.prototype, "scrollIntoView");
+      const body = await pressed(foot, {
+        clientY: 670,
+        between: () => {
+          fireEvent.click(screen.getByRole("button", { name: "Outside" }), {
+            detail: 1,
+            clientY: 10,
+          });
+        },
+      });
+      expect(body).not.toHaveBeenCalled();
+      expect(nearest).toHaveBeenCalledExactlyOnceWith({ block: "nearest", behavior: "instant" });
+      expect(nearest.mock.contexts).toEqual([screen.getByRole("status")]);
+    });
+
+    it("gives the sentence focus, with no nearest scroll, after a tap through a confirm", async () => {
+      const nearest = vi.spyOn(Element.prototype, "scrollIntoView");
+      const body = await pressed(foot, {
+        clientY: 670,
+        props: { sheet: ["b"] },
+        between: () => {
+          fireEvent.click(screen.getByRole("button", { name: "Confirm", hidden: true }));
+        },
+      });
+      const line = screen.getByRole("status");
+      expect(line).toHaveFocus();
+      expect(body).toHaveBeenCalledExactlyOnceWith({ top: -430, behavior: "instant" });
+      expect(nearest.mock.contexts).not.toContain(line);
     });
 
     it("lifts a held sentence's foot to the body's foot, which no nearest scroll is left to do", async () => {
