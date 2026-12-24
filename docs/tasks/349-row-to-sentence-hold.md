@@ -12,13 +12,14 @@ then swaps the row for its sentence and clears the line in one commit. The line'
 209px at 16px). UI logic and tests only: `use-left-row.ts`, `hold-commit.ts`
 and `use-press-focus.ts`.
 
-The decisions below are the builder's, read from the code. The owner has ruled only on D-349-7.
+The decisions below are the builder's, read from the code. The owner has ruled only on D-349-1
+and D-349-7.
 
 ## Decisions
 
 - **D-349-1 · After a failed re-read, a row that began above the view is held as its sentence
-  replaces it, if a line hold ran on the same scroller in that commit.** The scroller moves by the
-  sentence's height less the row's, instantly, by key press or tap; a row that began in view moves
+  replaces it, if a line hold ran on the same scroller in that commit (owner,
+  2026-12-24: keep it).** The scroller moves by the sentence's height less the row's, instantly, by key press or tap; a row that began in view moves
   nothing. Refines D-300-17 (`failed()` used to end all keeping still), D-301-22 (its "no scroll"
   now means none to bring the sentence into view) and D-338-12 (`arrived()` now joins the frame);
   answers D-338-14 and part of #315's second known limit. _Why:_ the line's hold turns anchoring
@@ -61,7 +62,8 @@ The decisions below are the builder's, read from the code. The owner has ruled o
 
 ## Known tradeoffs
 
-Not owner-approved. The PR suggests a follow-up issue for each of the first two; none is filed.
+Not owner-approved; the 2026-12-24 ruling on D-349-1 did not cover them. The PR
+suggests a follow-up issue for each of the first two; none is filed.
 
 1. **Two rows leaving a block that stays:** the earlier one has no sentence and its height is not
    held (227px in the PR's rig, 388px on `dev`).
