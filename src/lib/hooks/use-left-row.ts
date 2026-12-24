@@ -121,7 +121,7 @@ type Measured = {
  * sentence into view, and Chromium anchors the rest. A tap that focused its button, as
  * Chromium's does, is kept still too, and then focus goes to the sentence (#339). In a
  * sheet's body that placing is the last word on both engines: no nearest scroll follows a
- * kept tap there, and the body's own edges bound the sentence (#353).
+ * kept tap still in the body's view, and the body's own edges bound the sentence (#353).
  *
  * WebKit anchors some of the time (a row's going held the page for a row
  * among a household's notes and not for the last), so anchoring is off for
@@ -393,7 +393,9 @@ export function useLeftRow(): LeftRows {
           scrolledOn || movedToField(before.focusAt) || before.tap === null
             ? null
             : before.tap + kept;
-        alone = scroller !== null && tap !== null;
+        // The list can move under the tap while the request is out: no arm brings back a row now
+        // wholly below the body, and a tap point above it would hold the sentence up there.
+        alone = scroller !== null && tap !== null && tap >= view && !below;
         const top = box.top + toContent;
         const bottom = box.bottom + toContent;
         // A click that reached the row's button was under no banner at the press: the sentence
