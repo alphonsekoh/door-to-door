@@ -1164,9 +1164,59 @@ describe("held rows while the other scope's read is out (#377)", () => {
     await screen.findByText("#05-1");
 
     expect(blockOptions()).toEqual(["All blocks", "Blk 123"]);
-    holdRead();
+    const team = holdRead();
     await user.click(screen.getByRole("button", { name: "My team" }));
     expect(blockOptions()).toEqual(["All blocks", "Blk 123"]);
+
+    /* The team's read of the same record does not take it off Me's picker. */
+    await land(team, page([entry("#05-1", { blockId: "b1", blockName: "123", author: BEN })]));
+    holdRead();
+    await user.click(screen.getByRole("button", { name: "Me" }));
+    expect(blockOptions()).toEqual(["All blocks", "Blk 123"]);
+  });
+
+  it("offers a block first met by a filtered read", async () => {
+    const user = userEvent.setup();
+    apiFetch.mockResolvedValueOnce(
+      page([entry("#05-1", { blockId: "b1", blockName: "123", interestLevel: "high" })]),
+    );
+    render(<SessionRecords sessionId="s1" />);
+    await screen.findByText("#05-1");
+    const high = holdRead();
+    await user.selectOptions(screen.getByLabelText("Filter by interest level"), "high");
+    await land(
+      high,
+      page([entry("#05-1", { blockId: "b1", blockName: "123", interestLevel: "high" })]),
+    );
+
+    const team = holdRead();
+    await user.click(screen.getByRole("button", { name: "My team" }));
+    await land(
+      team,
+      page([
+        entry("#05-3", { blockId: "b3", blockName: "789", interestLevel: "high", author: BEN }),
+      ]),
+    );
+
+    expect(blockOptions()).toEqual(["All blocks", "Blk 123", "Blk 789"]);
+  });
+
+  it("does not count the other scope's records as this one's", async () => {
+    const user = userEvent.setup();
+    searchParams.value = new URLSearchParams("view=team");
+    apiFetch.mockResolvedValueOnce(page([entry("#05-1", { author: BEN })], 60));
+    render(<SessionRecords sessionId="s1" />);
+    await screen.findByText("#05-1");
+    const count = "Showing the first 1 of 60 records.";
+    expect(seen(count)).toHaveLength(1);
+
+    const own = holdRead();
+    await user.click(screen.getByRole("button", { name: "Me" }));
+    expect(seen(count)).toEqual([]);
+    expect(screen.getByText(count)).toHaveClass("invisible");
+
+    await land(own, page([entry("#05-2")]));
+    expect(screen.queryByText(count)).toBeNull();
   });
 
   it("offers no block only the team worked under Me, while its read is out", async () => {

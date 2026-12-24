@@ -1474,6 +1474,40 @@ describe("held rows while another view's read is out (#377, #380)", () => {
     expect(await screen.findByText("Nothing is on the follow-up list.")).toBeVisible();
     expect(seen("Nothing is on the follow-up list.")).toHaveLength(1);
   });
+
+  /* Waiting for review with 21 notes, all drawn if `whole`, left by Back for the list: what is
+     drawn before the list's read is even sent. */
+  async function leftPaged(whole: boolean) {
+    search.value = "view=review";
+    const notes = Array.from({ length: 21 }, (_, i) => note(String(i + 1)));
+    apiFetch.mockResolvedValueOnce(page(notes.slice(0, 20), 21));
+    const { rerender } = render(<FollowUpsScreen />);
+    await screen.findByText("Note 1");
+    if (whole) {
+      apiFetch.mockResolvedValueOnce(page(notes.slice(20), 21, 20));
+      fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+      await screen.findByText("Note 21");
+    }
+    apiFetch.mockReturnValue(new Promise(() => undefined));
+    search.value = "";
+    rerender(<FollowUpsScreen />);
+  }
+
+  it("keeps Show more of the view left out of sight and reach", async () => {
+    await leftPaged(false);
+
+    const more = screen.getByText("Show more").closest("button");
+    expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+    expect(more).toHaveClass("invisible");
+    expect(more).toBeDisabled();
+  });
+
+  it("does not say all are shown of the view left", async () => {
+    await leftPaged(true);
+
+    expect(screen.getByText("All 21 are shown.")).toHaveClass("invisible");
+    expect(seen("All 21 are shown.")).toEqual([]);
+  });
 });
 
 /* The save calls back into the view it began in; the read it asks for is for the view now shown. */
@@ -1547,5 +1581,46 @@ describe("a change still saving as the view changes (#377)", () => {
 
     expect(screen.getByRole("alert")).toBeInTheDocument();
     expect(screen.queryByText("Note 1")).toBeNull();
+  });
+
+  it("does not say in the view reached what a sheet left open over Back did", async () => {
+    const user = userEvent.setup();
+    search.value = "view=mine";
+    let removed = false;
+    let landList: () => void = () => undefined;
+    apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
+      if (init?.method !== undefined) {
+        removed = true;
+        return Promise.resolve({});
+      }
+      if (path.includes("status=listed")) {
+        return new Promise((resolve) => {
+          landList = () => {
+            resolve(page([note("2")]));
+          };
+        });
+      }
+      return Promise.resolve(page([note("1", { status: "suggested" })]));
+    });
+    const { rerender } = render(<FollowUpsScreen />);
+    await user.click(await screen.findByRole("button", { name: "Withdraw" }));
+    await user.type(await screen.findByRole("textbox"), "Moved");
+
+    search.value = "";
+    rerender(<FollowUpsScreen />);
+    await waitFor(() => {
+      expect(apiFetch).toHaveBeenLastCalledWith(LIST);
+    });
+    await user.click(screen.getByRole("button", { name: "Withdraw suggestion" }));
+    await waitFor(() => {
+      expect(removed).toBe(true);
+    });
+    await act(async () => {
+      landList();
+      await Promise.resolve();
+    });
+
+    expect(await screen.findByText("Note 2")).toBeVisible();
+    expect(screen.queryByText("Withdrawn.")).toBeNull();
   });
 });
