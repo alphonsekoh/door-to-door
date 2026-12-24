@@ -28,7 +28,8 @@ taken as defaults by the orchestrator and are **open to the owner**.
   change and scrolls to `min(target, max(end, now))` (`commitShift`, `scrollEndOf` in
   `hold-still.ts`); the cap never adds movement. Refines D-315-1, answers D-330-8. _Why:_ the
   per-commit accounting D-330-8 asked for; a clamp is never kept as the member's scroll and a
-  second hold never reads the first's `scrollBy` as one.
+  second hold never reads the first's `scrollBy` as one. _Refined by D-349-4:_ a row's sentence
+  can join too, and the record lasts until the microtask queue runs.
 - **D-338-3 · Any move the browser makes inside the commit is undone, a raise as well as a
   lowering, by a hold that scrolls (C1, open to the owner).** _Why:_ follows D-342-6; D-330-3
   (lowering only) is about a wait of seconds, which has member input and toolbars; a synchronous
@@ -64,7 +65,8 @@ taken as defaults by the orchestrator and are **open to the owner**.
   issue's 0px holds only for a scroll the app sees (the rig's `scrollTo` is not one).
 - **D-338-12 · `HoldReorder`, `arrived()`, `usePressFocus` and the shift functions are
   unchanged.** _Why:_ #342 rewrites `hold-reorder.tsx`, #339 changes `leave`/`arrived`, and
-  none shares a commit's frame with HoldStill in a way that breaks.
+  none shares a commit's frame with HoldStill in a way that breaks. _Refined by D-349-1:_
+  `arrived()` now joins the frame after a failed re-read.
 - **D-338-13 · No E2E.** _Why:_ D-37-6, D-315-11, D-330-11; jsdom sees the arithmetic and the
   device check covered layout.
 - **D-338-14 · Near the foot the view moves to the foot.** Within about 42-293px of the foot at
@@ -72,7 +74,8 @@ taken as defaults by the orchestrator and are **open to the owner**.
   page ends at its foot as intended, so the rows in view move by the distance to it (an iPhone
   tap 150px above moves -150; dev moved -66 by counting the clamp twice). _Why:_ root cause is
   #315's known limit (an unheld row replaced by its sentence in a commit where a line changes);
-  see Open items.
+  see Open items. _Root cause answered by D-349-1 for a row with a sentence;_ the near-foot case
+  has not been reported as measured since.
 
 ## How existing decisions are handled
 
@@ -121,7 +124,7 @@ taken as defaults by the orchestrator and are **open to the owner**.
   in the moved frame, as on dev; no case was reached.
 - **A kept control after a line that runs later in tree order would be counted twice.**
   Unreachable today, same as dev. Do not read D-338-2 as "works in any order" for kept controls.
-- **Near the foot** the view moves to the foot (D-338-14).
+- **Near the foot** the view moves to the foot (D-338-14; root cause answered by D-349-1).
 - **On iOS with the keyboard up** `now` may read past the end; the cap no longer scrolls back
   by the overshoot (D-338-6).
 - **Unseen scrolls** keep D-301-22's nearest scroll (D-338-11).
@@ -138,7 +141,7 @@ D-315-11, D-315-13, D-324-4, D-330-3, D-330-6, D-330-8, D-330-11, D-331-9, D-339
   - C2: the 549px fix goes in here, not its own issue (D-338-10).
   - C3: D-301-22 is kept, so after a scroll the app cannot see, a press's sentence is pulled into
     view after a failed re-read (D-338-11).
-- **Candidate new issue, not filed:** a row replaced by its sentence above the view is not held
+- **Filed as #349, fixed there (D-349-1):** a row replaced by its sentence above the view is not held
   in a commit where a line changes (about 209px mid-page at 16px; #315 Known limits 1 and 2).
   Fixing it would remove D-338-14's move to the foot.
 

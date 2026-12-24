@@ -101,7 +101,7 @@ no contract, schema or server change.
   - Sessions: "Removed from this session. It is still on the follow-up list."
   - End lines: "All N are shown.", "No earlier sessions.", "No earlier records.", "No
     earlier visits."
-- **D-300-17 · Keep the screen still (owner, 2026-12-04).** _(Refined by D-317-14: not when a re-sent read replaced the list.)_ _(Refined by #332, D-332-1: after a tap, the "above" branch lands the sentence under the thumb, not always at the row's old foot.)_ _(Refined by #339, D-339-1: "a noted press needs none" now holds only for key presses; a pointer tap on the leaving row's own button is kept still too.)_ When a row leaves and the press
+- **D-300-17 · Keep the screen still (owner, 2026-12-04).** _(Refined by D-317-14: not when a re-sent read replaced the list.)_ _(Refined by #332, D-332-1: after a tap, the "above" branch lands the sentence under the thumb, not always at the row's old foot.)_ _(Refined by #339, D-339-1: "a noted press needs none" now holds only for key presses; a pointer tap on the leaving row's own button is kept still too.)_ _(Refined by #349, D-349-1: after `failed()`, a row above the view is still held if a line changes in the commit that replaces it.)_ When a row leaves and the press
   noted no button (an iPhone tap focuses nothing), the page holds the content in view by
   the height the row lost, so the next row stays where it was and the sentence sits in the
   tapped row's place. Rows are named `data-left-row="${list}:${id}"` and measured at
@@ -202,3 +202,4 @@ D-300-20 are the orchestrator's choices and stand until the owner overrides them
 ## Notes from later issues
 
 - _#338, D-338-10:_ D-300-21's stops no longer include `failed()`; the member-scroll watch ends at the give-back, the arrival, `landed()`, the next press or unmount. D-300-17 and D-301-22 are refined: a member who scrolled after a failed re-read keeps their place, by key or by tap.
+- _#349, D-349-1:_ after a failed re-read, D-300-17's wait still ends, but a row above the view is held as its sentence replaces it when a line changes in the same commit.

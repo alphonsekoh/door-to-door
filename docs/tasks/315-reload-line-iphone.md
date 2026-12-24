@@ -201,3 +201,4 @@ in three (iPhone 13 and Pixel 5, 16 and 32px, by key and by tap).
 ## Notes from later issues
 
 - _#338, D-338-2, D-338-5:_ D-315-1's measure is refined: a commit's line holds on one scroller share a frame (the scroll before the commit plus their own changes), capped at the scroller's end. Known limit 2's clamp part is answered; the unheld row-to-sentence change above the view stays (D-338-14).
+- _#349, D-349-1:_ the row-to-sentence change left open by D-338-14 is now held when a line changes in the same commit. Known limit 1 stands (a row saved earlier has no sentence and is not held); limit 2 stands for any other change above the view.

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { joinCommit } from "@/lib/hold-commit";
+import { joinCommit, rejoinCommit, viewTaken } from "@/lib/hold-commit";
 
 describe("joinCommit", () => {
   it("records the scroll before the commit as its base", () => {
@@ -69,5 +69,81 @@ describe("joinCommit", () => {
     expect(onPage.add(5)).toBe(405);
     onPage.leave();
     inBody.leave();
+  });
+
+  describe("rejoinCommit", () => {
+    it("is null where no hold ran", () => {
+      expect(rejoinCommit(document.createElement("div"))).toBeNull();
+    });
+
+    it("shares the frame with a hold still out, which adds to what it asked for", () => {
+      const page = document.createElement("div");
+      const below = joinCommit(page, 400);
+      const row = rejoinCommit(page);
+      expect(row?.base).toBe(400);
+      expect(row?.add(-150)).toBe(250);
+      row?.leave();
+      expect(below.add(-40)).toBe(210);
+      below.leave();
+    });
+
+    it("adds to the frame of the commit whose last hold has just left", () => {
+      const page = document.createElement("div");
+      const line = joinCommit(page, 400);
+      line.add(-40);
+      line.leave();
+      const row = rejoinCommit(page);
+      expect(row?.base).toBe(400);
+      expect(row?.add(-150)).toBe(210);
+      row?.leave();
+    });
+
+    it("is over once the microtasks run: the next commit starts from its own scroll", async () => {
+      const page = document.createElement("div");
+      joinCommit(page, 400).leave();
+      await Promise.resolve();
+      expect(rejoinCommit(page)).toBeNull();
+      expect(joinCommit(page, 700).base).toBe(700);
+    });
+
+    it("leaves a newer commit alone when the older one's microtask runs", async () => {
+      const page = document.createElement("div");
+      joinCommit(page, 400).leave();
+      const next = joinCommit(page, 700);
+      await Promise.resolve();
+      expect(joinCommit(page, 0).base).toBe(700);
+      next.leave();
+    });
+
+    it("is null once a press's focus has taken the view, and only on that scroller", () => {
+      const page = document.createElement("div");
+      const panel = document.createElement("div");
+      const onPage = joinCommit(page, 400);
+      const inPanel = joinCommit(panel, 50);
+      viewTaken(page);
+      expect(rejoinCommit(page)).toBeNull();
+      expect(rejoinCommit(panel)?.base).toBe(50);
+      onPage.leave();
+      inPanel.leave();
+    });
+
+    it("does not carry a taken view into a commit that starts after it, nor mark one not begun", async () => {
+      const page = document.createElement("div");
+      viewTaken(page);
+      joinCommit(page, 400).leave();
+      expect(rejoinCommit(page)?.base).toBe(400);
+      viewTaken(page);
+      await Promise.resolve();
+      joinCommit(page, 700).leave();
+      expect(rejoinCommit(page)?.base).toBe(700);
+    });
+
+    it("ends again when the rejoined hold leaves", async () => {
+      const page = document.createElement("div");
+      joinCommit(page, 400).leave();
+      rejoinCommit(page)?.leave();
+      await Promise.resolve();
+      expect(joinCommit(page, 50).base).toBe(50);
+    });
   });
 });

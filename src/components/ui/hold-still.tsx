@@ -57,8 +57,10 @@ type Snapshot = {
  * Holds in one commit on one scroller share the frame from before it (#338): each scrolls
  * the page to where the member was plus the changes so far, never past its end, so a
  * browser clamp or move in the commit is not kept as if the member scrolled. The target is
- * absolute, so it also undoes any earlier scroll on its scroller in the same commit; safe
- * while HoldReorder and every scrolling layout effect run after it.
+ * absolute, so it also undoes any earlier scroll on its scroller in the same commit: safe for a
+ * scroll that runs after it, as HoldReorder's does. The focus a Try again gives "Loaded." scrolls
+ * before the rows' own effects: a row's sentence then stays out of the frame (`viewTaken`, #349),
+ * but a line in a row still undoes it.
  *
  * A class, for `getSnapshotBeforeUpdate`: the only lifecycle that runs before
  * the DOM changes (D-315-2). Two lines changing in one commit, on the page and
