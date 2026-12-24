@@ -1281,6 +1281,66 @@ describe("a saved change whose re-read fails (#315)", () => {
   });
 });
 
+/* The screen's own lines, rows and groups, laid out as a page scrolled past them (#349). */
+describe("a saved row above the view, gone in the read that clears the reload line (#349)", () => {
+  let scrolled = 0;
+
+  /* The line is 40 tall, "Loaded." 20, the note 200 and its sentence 50, all above the view. */
+  beforeEach(() => {
+    scrolled = 1000;
+    vi.spyOn(window, "scrollY", "get").mockImplementation(() => scrolled);
+    vi.spyOn(window, "scrollBy").mockImplementation((options?: ScrollToOptions | number) => {
+      if (typeof options === "object") scrolled += options.top ?? 0;
+    });
+    vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(100_000);
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: Element,
+    ) {
+      const loaded = screen.queryByText("Loaded.") !== null;
+      let [top, height] = [0, 0];
+      if (this.getAttribute("data-left-row")?.endsWith(":1") === true) [top, height] = [700, 200];
+      else if (this.textContent === "Marked done.") [top, height] = [680, 50];
+      else if (this.tagName === "UL") [top, height] = [loaded ? 520 : 540, 5000];
+      else if (this.classList.contains("scroll-clear-nav")) [top, height] = [500, loaded ? 20 : 40];
+      return new DOMRect(0, top - scrolled, 100, height);
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    ["To review", ""],
+    ["On the list, whose household keeps another note", "tab=list"],
+  ])("keeps what the member reads where it was: %s", async (_tab, address) => {
+    search.value = address;
+    const notes = ["1", "2"].map((id) => note(id, { status: "listed", householdId: "h" }));
+    let list: FollowUp[] | null = notes;
+    apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
+      if (init?.method !== undefined) {
+        list = null;
+        return Promise.resolve({});
+      }
+      if (path.startsWith("/sessions?")) return Promise.resolve({ data: [] });
+      return list === null ? Promise.reject(new TypeError("offline")) : Promise.resolve(page(list));
+    });
+    render(<AdminFollowUps />);
+    fireEvent.click(at(await screen.findAllByRole("button", { name: "Mark done" }), 0));
+    const again = await screen.findByRole("button", { name: "Try again" });
+
+    scrolled = 1000;
+    list = notes.slice(1);
+    // A tap, which focuses nothing on an iPhone; then the member reads on.
+    fireEvent.click(again);
+    fireEvent.wheel(document);
+    expect(await screen.findByText("Marked done.")).toBeInTheDocument();
+    expect(screen.getByText("Loaded.")).toBeInTheDocument();
+    expect(screen.getByText("Note 2")).toBeInTheDocument();
+    expect(scrolled).toBe(1000 - 20 - 150);
+  });
+});
+
 /* A server that honours limit and offset, so a list can be read page by page and again as a window. */
 type Server = {
   rows: FollowUp[];
