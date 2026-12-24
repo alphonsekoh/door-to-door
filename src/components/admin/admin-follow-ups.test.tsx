@@ -2113,11 +2113,10 @@ describe("The empty line while a read is out (#371)", () => {
       ).toBeGreaterThan(before);
     });
 
-    /* Kept, so the page does not jump, but neither seen nor read. */
-    expect(seen(left)).toEqual([]);
-    expect(seen(reached)).toEqual([]);
-    expect(seen(MATCHES)).toEqual([]);
-    expect(screen.getByText(left).closest("[aria-hidden=true]")).toHaveClass("invisible");
+    /* Not in the page at all, so no blank box is left either (D-377-2). */
+    expect(screen.queryByText(left)).toBeNull();
+    expect(screen.queryByText(reached)).toBeNull();
+    expect(screen.queryByText(MATCHES)).toBeNull();
 
     await act(async () => {
       open();

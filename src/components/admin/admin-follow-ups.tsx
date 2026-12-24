@@ -63,17 +63,17 @@ const NO_MATCH = "Nothing here matches those filters.";
 /* `tab` and `filtered` are what the notes were read for, not what is chosen now (#371). */
 type Notes = { notes: FollowUp[]; total: number; tab: FollowUpTab; filtered: boolean };
 
-/* Another tab's rows, kept across Back or Forward, say nothing for this one (D-301-15): no line is
-   seen or read until its read lands. The box stays, hidden, so the page does not jump (#377). */
+/* Another tab's rows, kept across Back or Forward, say nothing for this one (D-301-15): no line
+   and no box until its read lands (D-377-2). */
 function emptyLine(
   data: Notes,
   tab: FollowUpTab,
   narrowed: boolean,
-): { title: string; detail: string | null; hidden: boolean } {
-  const hidden = data.tab !== tab;
+): { title: string; detail: string | null } | null {
+  if (data.tab !== tab) return null;
   return wholeListEmpty(data.filtered, narrowed)
-    ? { ...EMPTY[data.tab], hidden }
-    : { title: NO_MATCH, detail: null, hidden };
+    ? EMPTY[data.tab]
+    : { title: NO_MATCH, detail: null };
 }
 
 const FAILED = "Could not load the list. Check your connection.";
@@ -443,10 +443,7 @@ export function AdminFollowUps() {
             <>
               {gone === null ? null : <LeftLine rows={rows} left={gone.left} as="div" />}
               {line === null ? null : (
-                <div
-                  aria-hidden={line.hidden ? true : undefined}
-                  className={`rounded-xl border border-dashed border-border bg-surface-muted p-5 ${line.hidden ? "invisible" : ""}`}
-                >
+                <div className="rounded-xl border border-dashed border-border bg-surface-muted p-5">
                   <p className="text-body font-medium">{line.title}</p>
                   {line.detail === null ? null : (
                     <p className="mt-1 text-body text-foreground-muted">{line.detail}</p>
