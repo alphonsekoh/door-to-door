@@ -958,4 +958,86 @@ describe("whose press a failed re-read gives focus back to (#355)", () => {
     await user.click(screen.getByRole("button", { name: "Save changes" }));
     await failsOnBlankPage(user, control);
   });
+
+  /* Two notes pressed in turn, each change and re-read answered by the test. */
+  async function pressBoth() {
+    const saves = new Map<string, { land: () => void; refuse: () => void }>();
+    const reads: { land: () => void; fail: () => void }[] = [];
+    const unit = { ...history, followUps: [owed, { ...owed, id: "f2", note: "Second note." }] };
+    let opened = false;
+    apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
+      if (init?.method === undefined && !opened) {
+        opened = true;
+        return Promise.resolve(unit);
+      }
+      return new Promise((resolve, reject) => {
+        if (init?.method === undefined) {
+          reads.push({
+            land: () => {
+              resolve(unit);
+            },
+            fail: () => {
+              reject(new TypeError("offline"));
+            },
+          });
+          return;
+        }
+        saves.set(path, {
+          land: () => {
+            resolve({});
+          },
+          refuse: () => {
+            reject(new ApiRequestError(409, { error: { code: "conflict", message: "Changed" } }));
+          },
+        });
+      });
+    });
+    const user = userEvent.setup();
+    render(<HouseholdScreen householdId="h1" />);
+    const [first, second] = await screen.findAllByRole("button", { name: "Mark done" });
+    if (first === undefined || second === undefined) throw new Error("two notes expected");
+    await user.click(first);
+    await focusDropped();
+    await user.click(second);
+    await focusDropped();
+    const answer = async (step: (() => void) | undefined) => {
+      if (step === undefined) throw new Error("nothing to answer");
+      await act(async () => {
+        step();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    };
+    return {
+      user,
+      second,
+      answer,
+      reads,
+      one: saves.get("/follow-ups/f1"),
+      two: saves.get("/follow-ups/f2"),
+    };
+  }
+
+  it.each(["the second note's", "the first note's"])(
+    "is the second of two notes pressed, when %s change saves first",
+    async (which) => {
+      const { second, answer, reads, one, two } = await pressBoth();
+      for (const save of which === "the second note's" ? [two, one] : [one, two]) {
+        await answer(save?.land);
+      }
+      expect(document.body).toHaveFocus();
+      await answer(reads.at(-1)?.fail);
+      expect(second).toHaveFocus();
+    },
+  );
+
+  it("is not a refused Mark done whose own re-read landed, after the first note's saves", async () => {
+    const { user, answer, reads, one, two } = await pressBoth();
+    await answer(two?.refuse);
+    await answer(reads.at(-1)?.land);
+    await user.click(document.body);
+    expect(document.body).toHaveFocus();
+    await answer(one?.land);
+    await answer(reads.at(-1)?.fail);
+    expect(document.body).toHaveFocus();
+  });
 });

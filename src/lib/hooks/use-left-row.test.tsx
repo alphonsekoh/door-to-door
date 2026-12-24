@@ -2667,6 +2667,14 @@ describe("useLeftRow after a re-read that failed, and whose press it was", () =>
           <button
             type="button"
             onClick={() => {
+              rows.fresh();
+            }}
+          >
+            Land a read
+          </button>
+          <button
+            type="button"
+            onClick={() => {
               setIds(["b"]);
             }}
           >
@@ -2705,6 +2713,7 @@ describe("useLeftRow after a re-read that failed, and whose press it was", () =>
       ["blank page was clicked since", ["Done a", "Save a", "Blank"]],
       ["an earlier failure was not its own", ["Done a", "Fail", "Done a", "Save a"]],
       ["an earlier press's change saved first", ["Done b", "Done a", "Save b", "Save a"]],
+      ["an earlier press's change saved after it", ["Done b", "Done a", "Save a", "Save b"]],
     ])("goes to the pressed control when %s", (_when, steps) => {
       render(<Presses inPanel={inPanel} />);
       run(steps);
@@ -2717,6 +2726,14 @@ describe("useLeftRow after a re-read that failed, and whose press it was", () =>
       ["another control was pressed while its change saved", ["Done a", "Edit", "Save a"]],
       ["the change was an earlier press's", ["Done a", "Done b", "Keep it", "Save a"]],
       ["an earlier press had saved", ["Done a", "Save a", "Done b", "Keep it"]],
+      [
+        "it was cancelled after an earlier one on its row saved",
+        ["Done b", "Done a", "Save a", "Done a", "Keep it", "Save b"],
+      ],
+      [
+        "a read since showed its change, and the failed one is an earlier press's",
+        ["Done b", "Done a", "Save a", "Land a read", "Save b"],
+      ],
     ])("stays on the page when %s", (_when, steps) => {
       render(<Presses inPanel={inPanel} />);
       run(steps);

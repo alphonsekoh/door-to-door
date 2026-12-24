@@ -76,7 +76,8 @@ export type LeftRows = {
    * to the read (#355).
    */
   failed: (read?: Read) => void;
-  /* A whole read landed (any but a page): the saved rows are shown by it, so forget them (D-315-7). */
+  /* A whole read landed (any but a page): the saved rows are shown by it, so forget them (D-315-7).
+     The press is answered too: a later read's failure is not its own (#355). */
   fresh: () => void;
   /* What the row `leave` named says once a re-read has failed, or null. */
   said: (list: string, id: string) => string | null;
@@ -184,7 +185,7 @@ export function useLeftRow(): LeftRows {
   const owed = useRef(false);
   /* Where the pressed row sat as it left, read once by the sentence that replaces it. */
   const measured = useRef<Measured | null>(null);
-  /* The pressed row left, so the next re-read answers its press. */
+  /* The pressed row left and no read has landed since, so the next re-read answers its press. */
   const led = useRef(false);
   /* Another control was pressed since. */
   const pressedOn = useRef(false);
@@ -293,7 +294,8 @@ export function useLeftRow(): LeftRows {
       const found = replaced === undefined ? leftRowElement(row.list, row.id) : null;
       const element = wasPressed ? found : null;
       // By row, not by order: a second press may have been made while this change was saving.
-      led.current = found?.contains(press.current.focusAt) === true;
+      // Kept once true: an earlier press's change may save after this one's.
+      led.current ||= found?.contains(press.current.focusAt) === true;
       if (element === null) {
         measured.current = null;
       } else {
@@ -372,6 +374,7 @@ export function useLeftRow(): LeftRows {
     [anchorAgain],
   );
   const fresh = useCallback(() => {
+    led.current = false;
     setSaved(readWhole);
   }, []);
   const said = useCallback((list: string, id: string) => sayAt(saved, `${list}:${id}`), [saved]);
