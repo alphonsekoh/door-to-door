@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
+import { TEAM_VIEW_NOTE } from "@/components/history/own-records";
 import { SessionRecords } from "@/components/sessions/session-records";
 import type { HistoryEntry, InterestLevel } from "@/generated/types.gen";
 import type * as ApiClientModule from "@/lib/api-client";
@@ -1060,5 +1061,216 @@ describe("a filter change caught by an amendment (#317)", () => {
     expect(line).toHaveFocus();
     expect(scrolled).toContain(line);
     vi.restoreAllMocks();
+  });
+});
+
+describe("held rows while the other scope's read is out (#377)", () => {
+  const seen = (text: string) =>
+    screen.queryAllByText(text).filter((element) => element.closest("[aria-hidden=true]") === null);
+  const blockOptions = () =>
+    within(screen.getByLabelText("Filter by block"))
+      .getAllByRole("option")
+      .map((option) => option.textContent);
+
+  it("hides the team's rows, and the team note, under Me until that read lands", async () => {
+    const user = userEvent.setup();
+    searchParams.value = new URLSearchParams("view=team");
+    apiFetch.mockResolvedValueOnce(page([entry("#05-1", { author: BEN })]));
+    render(<SessionRecords sessionId="s1" />);
+    await screen.findByText("#05-1");
+    expect(screen.getByText(TEAM_VIEW_NOTE)).toBeInTheDocument();
+
+    const own = holdRead();
+    await user.click(screen.getByRole("button", { name: "Me" }));
+
+    expect(screen.getByText("#05-1").closest("[aria-hidden=true]")).toHaveClass("invisible");
+    expect(seen("#05-1")).toEqual([]);
+    expect(screen.queryByRole("link", { name: /#05-1/ })).toBeNull();
+    /* The note goes with the rows held: it is the team's, not Me's, and keeps its room. */
+    expect(seen(TEAM_VIEW_NOTE)).toEqual([]);
+    expect(screen.getByText(TEAM_VIEW_NOTE)).toHaveClass("invisible");
+
+    await land(own, page([entry("#05-2")]));
+    expect(seen("#05-2")).toHaveLength(1);
+    expect(screen.queryByText("#05-1")).not.toBeInTheDocument();
+    expect(screen.queryByText(TEAM_VIEW_NOTE)).not.toBeInTheDocument();
+  });
+
+  it("keeps the own rows hidden, and no team note, above the team until that read lands", async () => {
+    const user = userEvent.setup();
+    apiFetch.mockResolvedValueOnce(page([entry("#05-1")]));
+    render(<SessionRecords sessionId="s1" />);
+    await screen.findByText("#05-1");
+
+    const team = holdRead();
+    await user.click(screen.getByRole("button", { name: "My team" }));
+
+    expect(seen("#05-1")).toEqual([]);
+    expect(screen.queryByText(TEAM_VIEW_NOTE)).not.toBeInTheDocument();
+
+    await land(team, page([entry("#05-1"), entry("#05-3", { author: BEN })]));
+    expect(seen("#05-3")).toHaveLength(1);
+    expect(screen.getByText(TEAM_VIEW_NOTE)).toBeInTheDocument();
+  });
+
+  it("puts the failure in the list's place, not the held rows, when the other scope's read fails", async () => {
+    const user = userEvent.setup();
+    searchParams.value = new URLSearchParams("view=team");
+    apiFetch.mockResolvedValueOnce(page([entry("#05-1", { author: BEN })]));
+    render(<SessionRecords sessionId="s1" />);
+    await screen.findByText("#05-1");
+
+    const own = holdRead();
+    await user.click(screen.getByRole("button", { name: "Me" }));
+    await act(async () => {
+      own.reject(new TypeError("offline"));
+      await Promise.resolve();
+    });
+
+    /* The failure takes the list's place (D-301-2); the held rows are not shown as Me's. */
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(seen("#05-1")).toEqual([]);
+  });
+
+  it("keeps the member's blocks on the picker when the team is read filtered", async () => {
+    const user = userEvent.setup();
+    apiFetch.mockResolvedValueOnce(
+      page([
+        entry("#05-1", { blockId: "b1", blockName: "123" }),
+        entry("#05-2", { blockId: "b2", blockName: "456" }),
+      ]),
+    );
+    render(<SessionRecords sessionId="s1" />);
+    await screen.findByText("#05-1");
+    expect(blockOptions()).toEqual(["All blocks", "Blk 123", "Blk 456"]);
+
+    const filtered = holdRead();
+    await user.selectOptions(screen.getByLabelText("Filter by block"), "b1");
+    await land(filtered, page([entry("#05-1", { blockId: "b1", blockName: "123" })]));
+
+    const team = holdRead();
+    await user.click(screen.getByRole("button", { name: "My team" }));
+    await land(team, page([entry("#05-9", { blockId: "b1", blockName: "123", author: BEN })]));
+
+    expect(blockOptions()).toEqual(["All blocks", "Blk 123", "Blk 456"]);
+  });
+
+  it("keeps what Me read on its picker whatever author the record names", async () => {
+    const user = userEvent.setup();
+    apiFetch.mockResolvedValueOnce(
+      page([entry("#05-1", { blockId: "b1", blockName: "123", author: BEN })]),
+    );
+    render(<SessionRecords sessionId="s1" />);
+    await screen.findByText("#05-1");
+
+    expect(blockOptions()).toEqual(["All blocks", "Blk 123"]);
+    const team = holdRead();
+    await user.click(screen.getByRole("button", { name: "My team" }));
+    expect(blockOptions()).toEqual(["All blocks", "Blk 123"]);
+
+    /* The team's read of the same record does not take it off Me's picker. */
+    await land(team, page([entry("#05-1", { blockId: "b1", blockName: "123", author: BEN })]));
+    holdRead();
+    await user.click(screen.getByRole("button", { name: "Me" }));
+    expect(blockOptions()).toEqual(["All blocks", "Blk 123"]);
+  });
+
+  it("offers a block first met by a filtered read", async () => {
+    const user = userEvent.setup();
+    apiFetch.mockResolvedValueOnce(
+      page([entry("#05-1", { blockId: "b1", blockName: "123", interestLevel: "high" })]),
+    );
+    render(<SessionRecords sessionId="s1" />);
+    await screen.findByText("#05-1");
+    const high = holdRead();
+    await user.selectOptions(screen.getByLabelText("Filter by interest level"), "high");
+    await land(
+      high,
+      page([entry("#05-1", { blockId: "b1", blockName: "123", interestLevel: "high" })]),
+    );
+
+    const team = holdRead();
+    await user.click(screen.getByRole("button", { name: "My team" }));
+    await land(
+      team,
+      page([
+        entry("#05-3", { blockId: "b3", blockName: "789", interestLevel: "high", author: BEN }),
+      ]),
+    );
+
+    expect(blockOptions()).toEqual(["All blocks", "Blk 123", "Blk 789"]);
+  });
+
+  it("does not count the other scope's records as this one's", async () => {
+    const user = userEvent.setup();
+    searchParams.value = new URLSearchParams("view=team");
+    apiFetch.mockResolvedValueOnce(page([entry("#05-1", { author: BEN })], 60));
+    render(<SessionRecords sessionId="s1" />);
+    await screen.findByText("#05-1");
+    const count = "Showing the first 1 of 60 records.";
+    expect(seen(count)).toHaveLength(1);
+
+    const own = holdRead();
+    await user.click(screen.getByRole("button", { name: "Me" }));
+    expect(seen(count)).toEqual([]);
+    expect(screen.getByText(count)).toHaveClass("invisible");
+
+    await land(own, page([entry("#05-2")]));
+    expect(screen.queryByText(count)).toBeNull();
+  });
+
+  it("offers no block only the team worked under Me, while its read is out", async () => {
+    const user = userEvent.setup();
+    searchParams.value = new URLSearchParams("view=team");
+    apiFetch.mockResolvedValueOnce(
+      page([
+        entry("#05-1", { blockId: "b1", blockName: "123", author: { id: "u1", name: "Alice" } }),
+        entry("#05-3", { blockId: "b3", blockName: "789", author: BEN }),
+      ]),
+    );
+    render(<SessionRecords sessionId="s1" />);
+    await screen.findByText("#05-1");
+    expect(blockOptions()).toEqual(["All blocks", "Blk 123", "Blk 789"]);
+
+    holdRead();
+    await user.click(screen.getByRole("button", { name: "Me" }));
+
+    expect(blockOptions()).toEqual(["All blocks", "Blk 123"]);
+  });
+
+  it("keeps the selected block on the picker under a scope that has not shown it", async () => {
+    const user = userEvent.setup();
+    searchParams.value = new URLSearchParams("view=team");
+    apiFetch.mockResolvedValueOnce(
+      page([entry("#05-3", { blockId: "b3", blockName: "789", author: BEN })]),
+    );
+    render(<SessionRecords sessionId="s1" />);
+    await screen.findByText("#05-3");
+    const filtered = holdRead();
+    await user.selectOptions(screen.getByLabelText("Filter by block"), "b3");
+    await land(filtered, page([entry("#05-3", { blockId: "b3", blockName: "789", author: BEN })]));
+
+    const own = holdRead();
+    await user.click(screen.getByRole("button", { name: "Me" }));
+    await land(own, page([]));
+
+    expect(blockOptions()).toEqual(["All blocks", "Blk 789"]);
+  });
+
+  it("keeps the team note when the team's read fails", async () => {
+    const user = userEvent.setup();
+    apiFetch.mockResolvedValueOnce(page([entry("#05-1")]));
+    render(<SessionRecords sessionId="s1" />);
+    await screen.findByText("#05-1");
+
+    const team = holdRead();
+    await user.click(screen.getByRole("button", { name: "My team" }));
+    await act(async () => {
+      team.reject(new TypeError("offline"));
+      await Promise.resolve();
+    });
+
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(screen.getByText(TEAM_VIEW_NOTE)).not.toHaveClass("invisible");
   });
 });

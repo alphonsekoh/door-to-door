@@ -63,7 +63,8 @@ const NO_MATCH = "Nothing here matches those filters.";
 /* `tab` and `filtered` are what the notes were read for, not what is chosen now (#371). */
 type Notes = { notes: FollowUp[]; total: number; tab: FollowUpTab; filtered: boolean };
 
-/* Another tab's rows, kept across Back or Forward, say nothing for this one (D-301-15): no line until its read lands. */
+/* Another tab's rows, kept across Back or Forward, say nothing for this one (D-301-15): no line
+   and no box until its read lands (D-377-2). */
 function emptyLine(
   data: Notes,
   tab: FollowUpTab,
@@ -226,7 +227,11 @@ export function AdminFollowUps() {
       } catch {
         if (mine === generation.current) {
           failed(read);
-          setState((current) => failedRead(current, read, FAILED));
+          /* Rows kept from another tab make any failure here the pick's: they are not drawn. */
+          setState((current) => {
+            const other = current.status === "ready" && current.data.tab !== tab;
+            return failedRead(current, other ? "pick" : read, FAILED);
+          });
           // A change's own button, dropped to the page while it read.
           if (read === "reload") giveBackRow();
         }
@@ -274,7 +279,7 @@ export function AdminFollowUps() {
   }, [load, count, clear, loadSessions, sessionId, from, to]);
 
   /* A promotion or removal moves a note between tabs, so both re-read. */
-  const reload = (read: Read = "reload") => {
+  const reloadShown = (read: Read) => {
     // Read here, before anything awaits: the rows drawn are the window to keep (D-363-13).
     const kept = drawn.current;
     void count();
@@ -285,6 +290,15 @@ export function AdminFollowUps() {
         : Math.max(PAGE_SIZE, kept);
     return load(0, read, wanted);
   };
+  /* A save still out when the tab or a filter changed calls back into the render it began in, so
+     the re-read is the newest one's: what was left is never read over what is chosen. */
+  const newestReload = useRef(reloadShown);
+  const newestTab = useRef(tab);
+  useLayoutEffect(() => {
+    newestReload.current = reloadShown;
+    newestTab.current = tab;
+  });
+  const reload = (read: Read = "reload") => newestReload.current(read);
 
   const tabCount = (value: FollowUpTab): number | null =>
     value === "dismissed" ? null : counts[value];
@@ -292,23 +306,32 @@ export function AdminFollowUps() {
   const narrowed = hasFollowUpFilter({ sessionId, from, to });
   const notes = state.status === "ready" ? state.data.notes : [];
   const line = state.status === "ready" ? emptyLine(state.data, tab, narrowed) : null;
-  const groups = tab === "list" ? groupListedByHousehold(notes) : [];
+  /* The tab the held rows were read for, which may not be the one chosen (D-301-15): they are
+     drawn as that tab's, with its controls, but out of sight and reach until the chosen tab's
+     read lands (#377). */
+  const held = state.status === "ready" ? state.data.tab : tab;
+  const stale = held !== tab;
+  const groups = held === "list" ? groupListedByHousehold(notes) : [];
   const gone = rows.placed(
-    tab,
-    tab === "list" ? groups.map((group) => group.householdId) : notes.map((note) => note.id),
+    held,
+    held === "list" ? groups.map((group) => group.householdId) : notes.map((note) => note.id),
   );
   useLayoutEffect(() => {
-    drawn.current = tab !== "list" && state.status === "ready" ? state.data.notes.length : 0;
-  }, [tab, state]);
+    drawn.current = held !== "list" && state.status === "ready" ? state.data.notes.length : 0;
+  }, [held, state]);
   const press = () => {
     /* A Show more still out would give focus back as it lands, over the sentence. */
     forget();
     rows.notePress();
     rows.clear();
   };
-  const leave = rows.leave;
+  /* A tab left draws no sentence, so nothing would end the wait its row's going starts: scroll
+     anchoring would stay off in the tab reached (D-377-9). */
+  const leave: typeof rows.leave = (row, words, tone) => {
+    if (newestTab.current === held) rows.leave(row, words, tone);
+  };
   const leaves = (note: FollowUp, at: number) => (words: string, tone?: "info") => {
-    leave({ list: tab, id: note.id, at }, words, tone);
+    leave({ list: held, id: note.id, at }, words, tone);
   };
 
   return (
@@ -434,8 +457,11 @@ export function AdminFollowUps() {
                 </div>
               )}
             </>
-          ) : tab === "list" ? (
-            <ul className="space-y-4">
+          ) : held === "list" ? (
+            <ul
+              aria-hidden={stale ? true : undefined}
+              className={`space-y-4 ${stale ? "invisible" : ""}`}
+            >
               {withLeftLine(
                 groups,
                 gone,
@@ -513,14 +539,17 @@ export function AdminFollowUps() {
             </ul>
           ) : (
             <>
-              <ul className="space-y-2">
+              <ul
+                aria-hidden={stale ? true : undefined}
+                className={`space-y-2 ${stale ? "invisible" : ""}`}
+              >
                 {withLeftLine(
                   state.data.notes,
                   gone,
                   (note) => note.id,
                   (note, index) => (
-                    <li {...leftRowAttr(tab, note.id)}>
-                      {tab === "dismissed" ? (
+                    <li {...leftRowAttr(held, note.id)}>
+                      {held === "dismissed" ? (
                         <RemovedNote note={note} />
                       ) : (
                         <FollowUpItem
@@ -528,7 +557,7 @@ export function AdminFollowUps() {
                           now={now}
                           active={null}
                           showUnit
-                          said={rows.said(tab, note.id)}
+                          said={rows.said(held, note.id)}
                           onChanged={() => void reload()}
                           onDone={leaves(note, index)}
                           onPress={press}
@@ -548,7 +577,8 @@ export function AdminFollowUps() {
                 <p
                   ref={endLine}
                   tabIndex={-1}
-                  className="scroll-clear-nav text-body text-foreground-muted"
+                  aria-hidden={stale ? true : undefined}
+                  className={`scroll-clear-nav text-body text-foreground-muted ${stale ? "invisible" : ""}`}
                 >
                   All {state.data.total} are shown.
                 </p>
@@ -557,7 +587,8 @@ export function AdminFollowUps() {
                 <button
                   ref={moreButton}
                   type="button"
-                  disabled={loadingMore || busy}
+                  disabled={loadingMore || busy || stale}
+                  aria-hidden={stale ? true : undefined}
                   onClick={() => {
                     notePress();
                     setLoadingMore(true);
@@ -566,7 +597,7 @@ export function AdminFollowUps() {
                       giveBack(endLine, { scroll: false });
                     });
                   }}
-                  className="min-h-11 w-full btn-secondary rounded-xl text-body font-medium"
+                  className={`min-h-11 w-full btn-secondary rounded-xl text-body font-medium ${stale ? "invisible" : ""}`}
                 >
                   <BusyLabel busy={loadingMore || busy} label="Show more" busyLabel="Loading…" />
                 </button>

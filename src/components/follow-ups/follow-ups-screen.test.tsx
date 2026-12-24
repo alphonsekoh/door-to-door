@@ -1404,3 +1404,243 @@ describe("a saved change whose re-read fails (#315)", () => {
     expect(screen.getAllByText(new RegExp(OUT))).toHaveLength(1);
   });
 });
+
+/* Back to another view keeps the rows of the one left until its read lands (D-301-15). They, and
+   their empty line, are the left view's: out of sight and reach, with their room kept (#377, #380). */
+describe("held rows while another view's read is out (#377, #380)", () => {
+  const seen = (text: string) =>
+    screen.queryAllByText(text).filter((element) => element.closest("[aria-hidden=true]") === null);
+
+  async function backWhileReading(first: FollowUp[], from: string, to: string) {
+    search.value = from;
+    apiFetch.mockResolvedValue(page(first));
+    const { rerender } = render(<FollowUpsScreen />);
+    await waitFor(() => {
+      expect(apiFetch).toHaveBeenCalledTimes(1);
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    let next: { resolve: (value: unknown) => void } = { resolve: () => undefined };
+    apiFetch.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          next = { resolve };
+        }),
+    );
+    search.value = to;
+    rerender(<FollowUpsScreen />);
+    await waitFor(() => {
+      expect(apiFetch).toHaveBeenCalledTimes(2);
+    });
+    return async (rows: FollowUp[]) => {
+      await act(async () => {
+        next.resolve(page(rows));
+        await Promise.resolve();
+      });
+    };
+  }
+
+  it("hides the rows of the view left, with their buttons, under the one reached", async () => {
+    const land = await backWhileReading([note("1")], "view=mine", "");
+    await screen.findByText("Note 1");
+
+    expect(screen.getByText("Note 1").closest("[aria-hidden=true]")).toHaveClass("invisible");
+    expect(seen("Note 1")).toEqual([]);
+    expect(screen.queryByRole("button", { name: "Mark done" })).toBeNull();
+
+    await land([note("2")]);
+    expect(seen("Note 2")).toHaveLength(1);
+    expect(screen.queryByText("Note 1")).toBeNull();
+  });
+
+  it("does not say the view reached is empty because the one left was", async () => {
+    const land = await backWhileReading([], "view=review", "");
+    const left = await screen.findByText("No suggestions waiting.");
+
+    expect(left.closest("[aria-hidden=true]")).toHaveClass("invisible");
+    expect(seen("No suggestions waiting.")).toEqual([]);
+    expect(screen.queryByText("Nothing is on the follow-up list.")).toBeNull();
+
+    await land([note("1")]);
+    expect(await screen.findByText("Note 1")).toBeVisible();
+    expect(screen.queryByText("No suggestions waiting.")).toBeNull();
+  });
+
+  it("says the reached view's own line once its empty read lands", async () => {
+    const land = await backWhileReading([note("1")], "view=mine", "");
+    await land([]);
+    expect(await screen.findByText("Nothing is on the follow-up list.")).toBeVisible();
+    expect(seen("Nothing is on the follow-up list.")).toHaveLength(1);
+  });
+
+  /* Waiting for review with 21 notes, all drawn if `whole`, left by Back for the list: what is
+     drawn before the list's read is even sent. */
+  async function leftPaged(whole: boolean) {
+    search.value = "view=review";
+    const notes = Array.from({ length: 21 }, (_, i) => note(String(i + 1)));
+    apiFetch.mockResolvedValueOnce(page(notes.slice(0, 20), 21));
+    const { rerender } = render(<FollowUpsScreen />);
+    await screen.findByText("Note 1");
+    if (whole) {
+      apiFetch.mockResolvedValueOnce(page(notes.slice(20), 21, 20));
+      fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+      await screen.findByText("Note 21");
+    }
+    apiFetch.mockReturnValue(new Promise(() => undefined));
+    search.value = "";
+    rerender(<FollowUpsScreen />);
+  }
+
+  it("keeps Show more of the view left out of sight and reach", async () => {
+    await leftPaged(false);
+
+    const more = screen.getByText("Show more").closest("button");
+    expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+    expect(more).toHaveClass("invisible");
+    expect(more).toBeDisabled();
+  });
+
+  it("does not say all are shown of the view left", async () => {
+    await leftPaged(true);
+
+    expect(screen.getByText("All 21 are shown.")).toHaveClass("invisible");
+    expect(seen("All 21 are shown.")).toEqual([]);
+  });
+});
+
+/* The save calls back into the view it began in; the read it asks for is for the view now shown. */
+describe("a change still saving as the view changes (#377)", () => {
+  const seen = (text: string) =>
+    screen.queryAllByText(text).filter((element) => element.closest("[aria-hidden=true]") === null);
+
+  function holdSave() {
+    /* `back` holds the next read for good and fails the one after it. */
+    const save: { land: () => void; back: "no" | "hold" | "fail" } = {
+      land: () => undefined,
+      back: "no",
+    };
+    apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
+      if (init?.method !== undefined) {
+        return new Promise((resolve) => {
+          save.land = () => {
+            resolve({});
+          };
+        });
+      }
+      if (save.back === "hold") {
+        save.back = "fail";
+        return new Promise(() => undefined);
+      }
+      if (save.back === "fail") return Promise.reject(new TypeError("offline"));
+      return Promise.resolve(
+        page(
+          path.includes("status=suggested") ? [note("9", { status: "suggested" })] : [note("1")],
+        ),
+      );
+    });
+    return save;
+  }
+
+  async function landSave(save: { land: () => void }) {
+    await act(async () => {
+      save.land();
+      await Promise.resolve();
+    });
+  }
+
+  it("reads the view tapped, not the one left, once the save lands", async () => {
+    const user = userEvent.setup();
+    const save = holdSave();
+    render(<FollowUpsScreen />);
+    await user.click(await screen.findByRole("button", { name: "Mark done" }));
+    await user.click(screen.getByRole("button", { name: "Waiting for review" }));
+    await screen.findByText("Note 9");
+
+    await landSave(save);
+
+    expect(seen("Note 9")).toHaveLength(1);
+    expect(screen.queryByText("Note 1")).toBeNull();
+    expect(apiFetch).toHaveBeenLastCalledWith(expect.stringContaining("status=suggested"));
+  });
+
+  it("puts a failure in the list's place when that read follows Back and fails", async () => {
+    const user = userEvent.setup();
+    const save = holdSave();
+    const { rerender } = render(<FollowUpsScreen />);
+    await user.click(await screen.findByRole("button", { name: "Mark done" }));
+
+    save.back = "hold";
+    search.value = "view=review";
+    rerender(<FollowUpsScreen />);
+    await waitFor(() => {
+      expect(save.back).toBe("fail");
+    });
+    await landSave(save);
+
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    expect(screen.queryByText("Note 1")).toBeNull();
+  });
+
+  /* Off while a sentence is awaited (D-300-20), and none is coming for a view left. */
+  it("leaves the browser's scroll anchoring on in the view reached", async () => {
+    const user = userEvent.setup();
+    const save = holdSave();
+    const { rerender } = render(<FollowUpsScreen />);
+    await user.click(await screen.findByRole("button", { name: "Mark done" }));
+
+    save.back = "hold";
+    search.value = "view=review";
+    rerender(<FollowUpsScreen />);
+    await waitFor(() => {
+      expect(save.back).toBe("fail");
+    });
+    save.back = "no";
+    await landSave(save);
+
+    expect(await screen.findByText("Note 9")).toBeVisible();
+    expect(document.documentElement.style.getPropertyValue("overflow-anchor")).toBe("");
+  });
+
+  it("does not say in the view reached what a sheet left open over Back did", async () => {
+    const user = userEvent.setup();
+    search.value = "view=mine";
+    let removed = false;
+    let landList: () => void = () => undefined;
+    apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
+      if (init?.method !== undefined) {
+        removed = true;
+        return Promise.resolve({});
+      }
+      if (path.includes("status=listed")) {
+        return new Promise((resolve) => {
+          landList = () => {
+            resolve(page([note("2")]));
+          };
+        });
+      }
+      return Promise.resolve(page([note("1", { status: "suggested" })]));
+    });
+    const { rerender } = render(<FollowUpsScreen />);
+    await user.click(await screen.findByRole("button", { name: "Withdraw" }));
+    await user.type(await screen.findByRole("textbox"), "Moved");
+
+    search.value = "";
+    rerender(<FollowUpsScreen />);
+    await waitFor(() => {
+      expect(apiFetch).toHaveBeenLastCalledWith(LIST);
+    });
+    await user.click(screen.getByRole("button", { name: "Withdraw suggestion" }));
+    await waitFor(() => {
+      expect(removed).toBe(true);
+    });
+    await act(async () => {
+      landList();
+      await Promise.resolve();
+    });
+
+    expect(await screen.findByText("Note 2")).toBeVisible();
+    expect(screen.queryByText("Withdrawn.")).toBeNull();
+  });
+});

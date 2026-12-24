@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { LINE_HEIGHT, linesPushDown } from "../../../test/lines-push-down";
 import {
   afterEach,
@@ -1358,6 +1359,10 @@ const listReads = () => asked().filter((query) => query["status"] === "listed");
 const counted = () => asked().filter((query) => query["limit"] === "1");
 const lastAddress = () => String(replaceState.mock.calls.at(-1)?.[2]);
 
+/* What a person sees or a reader hears: not inside a hidden box. */
+const seen = (text: string) =>
+  screen.queryAllByText(text).filter((element) => element.closest("[aria-hidden=true]") === null);
+
 /* Holds every read of the list until opened. */
 function gate(server: Server) {
   const waiting: (() => void)[] = [];
@@ -2109,6 +2114,7 @@ describe("The empty line while a read is out (#371)", () => {
       ).toBeGreaterThan(before);
     });
 
+    /* Not in the page at all, so no blank box is left either (D-377-2). */
     expect(screen.queryByText(left)).toBeNull();
     expect(screen.queryByText(reached)).toBeNull();
     expect(screen.queryByText(MATCHES)).toBeNull();
@@ -2132,5 +2138,309 @@ describe("The empty line while a read is out (#371)", () => {
 
   it("shows no line between two empty tabs reached by Back until the read lands", async () => {
     await backTo("dismissed", "review", "Nothing has been dismissed.", WHOLE, WHOLE);
+  });
+});
+
+/* Back to another tab keeps the rows of the one left until its read lands (D-301-15, #377). They
+   are not drawn as the reached tab's: out of sight and reach, with their room kept. */
+describe("held rows while another tab's read is out (#377)", () => {
+  async function backWhileReading(from: string, to: string, rows: FollowUp[]) {
+    search.value = `tab=${from}`;
+    const server = serveRows(rows);
+    const { rerender } = render(<AdminFollowUps />);
+    await screen.findByText("Note 1");
+
+    const before = asked().length;
+    const open = gate(server);
+    server.rows = [];
+    search.value = `tab=${to}`;
+    rerender(<AdminFollowUps />);
+    await waitFor(() => {
+      expect(asked().length).toBeGreaterThan(before);
+    });
+    return open;
+  }
+
+  it("keeps the notes of To review out of sight and reach under Dismissed", async () => {
+    const open = await backWhileReading("review", "dismissed", [note("1"), note("2")]);
+
+    const held = screen.getByText("Note 1").closest("[aria-hidden=true]");
+    expect(held).toHaveClass("invisible");
+    expect(seen("Note 1")).toEqual([]);
+    expect(screen.queryByRole("button", { name: /Add to list/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Dismiss$/ })).toBeNull();
+
+    await act(async () => {
+      open();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(await screen.findByText("Nothing has been dismissed.")).toBeVisible();
+    expect(screen.queryByText("Note 1")).toBeNull();
+  });
+
+  it("keeps the households of On the list out of sight under To review", async () => {
+    const open = await backWhileReading("list", "review", [
+      note("1", { status: "listed" }),
+      note("2", { status: "listed" }),
+    ]);
+
+    expect(screen.getByText("Note 1").closest("[aria-hidden=true]")).toHaveClass("invisible");
+    expect(seen("Note 1")).toEqual([]);
+    expect(screen.queryByRole("link", { name: /#05-1/ })).toBeNull();
+
+    await act(async () => {
+      open();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(await screen.findByText("No suggestions to review.")).toBeVisible();
+    expect(screen.queryByText("Note 1")).toBeNull();
+  });
+
+  /* To review with `count` notes, all drawn if `whole`, left by Back for Dismissed: what is drawn
+     before Dismissed's read is even sent. */
+  async function leftPaged(count: number, whole: boolean) {
+    search.value = "tab=review";
+    const server = serveRows(Array.from({ length: count }, (_, i) => note(String(i + 1))));
+    const { rerender } = render(<AdminFollowUps />);
+    await screen.findByText("Note 1");
+    if (whole) {
+      fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+      await screen.findByText(`Note ${String(count)}`);
+    }
+    gate(server);
+    search.value = "tab=dismissed";
+    rerender(<AdminFollowUps />);
+  }
+
+  it("keeps Show more of the tab left out of sight and reach", async () => {
+    await leftPaged(21, false);
+
+    const more = screen.getByText("Show more").closest("button");
+    expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+    expect(more).toHaveClass("invisible");
+    expect(more).toBeDisabled();
+  });
+
+  it("does not say all are shown of the tab left", async () => {
+    await leftPaged(21, true);
+
+    expect(screen.getByText("All 21 are shown.")).toHaveClass("invisible");
+    expect(seen("All 21 are shown.")).toEqual([]);
+  });
+
+  /* jsdom has no layout: the same content is what keeps the same room (D-377-1). */
+  const heldContent = () =>
+    screen.getByText("Note 1").closest("[aria-hidden=true]")?.textContent ?? "";
+
+  it.each([
+    ["review", "dismissed"],
+    ["review", "list"],
+    ["list", "review"],
+    ["dismissed", "review"],
+  ])("draws the rows of %s as they were under %s, so they keep their room", async (from, to) => {
+    search.value = `tab=${from}`;
+    const status = from === "list" ? "listed" : "suggested";
+    const server = serveRows([note("1", { status }), note("2", { status })]);
+    const { rerender } = render(<AdminFollowUps />);
+    const drawn = (await screen.findByText("Note 1")).closest("ul")?.textContent;
+
+    gate(server);
+    search.value = `tab=${to}`;
+    rerender(<AdminFollowUps />);
+
+    expect(heldContent()).toBe(drawn);
+  });
+
+  it("keeps what a saved change says on its row of the tab left, whose re-read failed", async () => {
+    search.value = "tab=review";
+    const server = serveRows([note("1"), note("2")]);
+    const { rerender } = render(<AdminFollowUps />);
+    await screen.findByText("Note 1");
+    server.failing = true;
+    const sheet = await sheetFor(
+      at(await screen.findAllByRole("button", { name: "Add to list" }), 0),
+    );
+    const add = sheet.getByRole("button", { name: "Add to list" });
+    await waitFor(() => {
+      expect(add).toBeEnabled();
+    });
+    fireEvent.click(add);
+    const said = /^Added to the follow-up list\. What is shown may be out of date\.$/;
+    expect((await screen.findByText(said)).closest("li")).toHaveTextContent("Note 1");
+    const drawn = screen.getByText("Note 1").closest("ul")?.textContent;
+
+    gate(server);
+    search.value = "tab=dismissed";
+    rerender(<AdminFollowUps />);
+
+    expect(heldContent()).toBe(drawn);
+  });
+});
+
+/* The save calls back into the tab it began in; the read it asks for is for the tab now shown. */
+describe("a change still saving as the tab changes (#377)", () => {
+  function holdSave(server: Server) {
+    const serve = apiFetch.getMockImplementation() as (...args: unknown[]) => Promise<unknown>;
+    const save: { land: () => void } = { land: () => undefined };
+    apiFetch.mockImplementation((path: string, init?: { method?: string }) =>
+      init?.method === undefined
+        ? serve(path, init)
+        : new Promise((resolve) => {
+            save.land = () => {
+              server.rows = [note("9")];
+              resolve({});
+            };
+          }),
+    );
+    return save;
+  }
+
+  async function markDone() {
+    search.value = "tab=list";
+    const server = serveRows([note("1", { status: "listed" })]);
+    const save = holdSave(server);
+    const view = render(<AdminFollowUps />);
+    fireEvent.click(await screen.findByRole("button", { name: "Mark done" }));
+    return { server, save, ...view };
+  }
+
+  async function landSave(save: { land: () => void }) {
+    await act(async () => {
+      save.land();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  }
+
+  it("reads the tab tapped, not the one left, once the save lands", async () => {
+    const { server, save } = await markDone();
+    server.rows = [note("9")];
+    fireEvent.click(screen.getByRole("button", { name: /^To review/ }));
+    await screen.findByText("Note 9");
+
+    await landSave(save);
+
+    expect(seen("Note 9")).toHaveLength(1);
+    expect(screen.queryByText("Note 1")).toBeNull();
+  });
+
+  it("puts a failure in the list's place when that read follows Back and fails", async () => {
+    const { server, save, rerender } = await markDone();
+    /* The read for Back never lands; the one the save asks for fails. */
+    const open = gate(server);
+    const before = pages().length;
+    search.value = "tab=review";
+    rerender(<AdminFollowUps />);
+    await waitFor(() => {
+      expect(pages().length).toBeGreaterThan(before);
+    });
+    server.hold = null;
+    server.failing = true;
+    await landSave(save);
+    await act(async () => {
+      open();
+      await Promise.resolve();
+    });
+
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    expect(screen.queryByText("Note 1")).toBeNull();
+  });
+
+  /* Back or Forward to `tab`, its read left out until opened. */
+  async function traverse(server: Server, rerender: (ui: ReactNode) => void, tab: string) {
+    const before = asked().length;
+    const open = gate(server);
+    search.value = `tab=${tab}`;
+    rerender(<AdminFollowUps />);
+    await waitFor(() => {
+      expect(asked().length).toBeGreaterThan(before);
+    });
+    return async () => {
+      await act(async () => {
+        open();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    };
+  }
+
+  it("says nothing among the hidden rows of the tab left, nor in the tab reached", async () => {
+    const { server, save, rerender } = await markDone();
+    const open = await traverse(server, rerender, "review");
+
+    await landSave(save);
+    expect(screen.queryByText("Marked done.")).toBeNull();
+
+    await open();
+    expect(await screen.findByText("Note 9")).toBeVisible();
+    expect(screen.queryByText("Marked done.")).toBeNull();
+  });
+
+  /* Off while a sentence is awaited (D-300-20), and none is coming for a tab left. */
+  it("leaves the browser's scroll anchoring on in the tab reached", async () => {
+    const { server, save, rerender } = await markDone();
+    const open = await traverse(server, rerender, "review");
+
+    await landSave(save);
+    await open();
+    expect(await screen.findByText("Note 9")).toBeVisible();
+    expect(document.documentElement.style.getPropertyValue("overflow-anchor")).toBe("");
+  });
+
+  it("says it only with the tab's own rows, once back on the tab it was made in", async () => {
+    const { server, save, rerender } = await markDone();
+    server.rows = [note("9")];
+    await (
+      await traverse(server, rerender, "review")
+    )();
+    await screen.findByText("Note 9");
+    server.rows = [note("1", { status: "listed" })];
+    const open = await traverse(server, rerender, "list");
+
+    await landSave(save);
+    expect(screen.queryByText("Marked done.")).toBeNull();
+
+    await open();
+    expect(await screen.findByText("Marked done.")).toBeVisible();
+    expect(screen.queryByText("Note 1")).toBeNull();
+  });
+
+  it("reads one page of the tab reached, not as many rows as the list left drew", async () => {
+    search.value = "tab=list";
+    const server = serveRows(
+      Array.from({ length: 30 }, (_, i) => note(String(i + 1), { status: "listed" })),
+    );
+    const save = holdSave(server);
+    const { rerender } = render(<AdminFollowUps />);
+    fireEvent.click(at(await screen.findAllByRole("button", { name: "Mark done" }), 0));
+    await traverse(server, rerender, "review");
+    const before = pages().length;
+
+    await landSave(save);
+
+    expect(pages().slice(before)).toEqual([{ status: "suggested", limit: "20", offset: "0" }]);
+  });
+
+  it("does not say in the tab reached what a sheet left open over Back did", async () => {
+    search.value = "tab=review";
+    const server = serveRows([note("1"), note("2")]);
+    const { rerender } = render(<AdminFollowUps />);
+    const sheet = await sheetFor(
+      at(await screen.findAllByRole("button", { name: "Add to list" }), 0),
+    );
+    const add = sheet.getByRole("button", { name: "Add to list" });
+    await waitFor(() => {
+      expect(add).toBeEnabled();
+    });
+    const open = await traverse(server, rerender, "dismissed");
+
+    fireEvent.click(add);
+    await waitFor(() => {
+      expect(server.rows).toHaveLength(1);
+    });
+    await open();
+
+    await waitFor(() => {
+      expect(seen("Note 2")).toHaveLength(1);
+    });
+    expect(screen.queryByText("Added to the follow-up list.")).toBeNull();
   });
 });

@@ -30,6 +30,8 @@ reviews and two device checks added (D-301-13 on).
   rows answer another question. reload (a change's re-read, Refresh): keeps the rows, a
   line above them. poll: silent. more (Show more, Show earlier): keeps rows and button, a
   line under it. retry (Try again) re-reads what failed.
+  _Refined by D-377-5:_ on the follow-up screens a reload that fails over another tab's or
+  view's rows is a pick's failure.
 - **D-301-3 · A failed poll says nothing** _(orchestrator's choice; the owner can
   override)_. The next poll, Refresh or change reads again. _Why:_ D-74-45's team card
   already does; a line appearing unasked shifts rows under a thumb, and WebKit has no
@@ -76,7 +78,7 @@ reviews and two device checks added (D-301-13 on).
 - **D-301-14 · A failed poll while still loading gives the error.** `failed()` on a state
   that is not ready is the whole-screen block whatever the read. Builder's decision.
 - **D-301-15 · A view or tab reached by Back or Forward is a pick.** Builder's decision.
-  _Empty line refined by D-371-4._
+  _Empty line refined by D-371-4; the rows held are hidden until its read lands (D-377-1)._
 - **D-301-16 · Try again on Admin follow-ups also re-reads the counts.** Builder's decision.
 - **D-301-17 · One note slot.** A failed page replaces a reload's line; a retry's answer
   leaves "Loaded."; a poll or page keeps "Loaded." and a page also keeps a reload's failure
