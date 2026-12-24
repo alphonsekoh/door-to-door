@@ -11,8 +11,8 @@ edges. A desktop Chrome click focuses its button, so D-300-18's nearest scroll t
 moved the sentence by its scroll margins; in Safari focus stayed on the panel and it did not. UI
 logic and tests only (`src/lib/hold-still.ts`, `src/lib/hooks/use-left-row.ts`).
 
-The PR takes the issue's second option, skipping the nearest scroll. No decision here has been
-ruled on by the owner.
+The PR takes the issue's second option, skipping the nearest scroll. The owner has ruled only on
+D-353-3.
 
 ## Decisions
 
@@ -25,9 +25,9 @@ ruled on by the owner.
   floor winning (`inViewShift`).** Refines D-340-4 and D-340-6, which left held sentences to the
   nearest scroll. _Why:_ no scroll is left to do it. The tap stays in the sentence.
 - **D-353-3 · `alone`, the above arm never lifts the sentence's top past the floor
-  (`aboveShift`).** The row's old foot no longer wins there, so what followed the row can sit lower
-  than it did. Refines D-300-17, D-332-1 and D-332-5. _Why:_ no scroll is left to bring the top
-  back.
+  (`aboveShift`) (owner, 2026-12-24: accepted).** The row's old foot no longer wins there, so
+  what followed the row can sit lower than it did. Refines D-300-17, D-332-1 and D-332-5. _Why:_
+  no scroll is left to bring the top back.
 - **D-353-4 · D-353-1 to D-353-3 apply on every engine.** So Safari's landing in a panel changes
   too, in the two cases of D-353-2 and D-353-3. _Why:_ `alone` reads the scroller and the tap, not
   what had focus.
@@ -79,5 +79,5 @@ D-348-6, D-350-1, D-350-3.
 
 ## Open questions
 
-- For the owner: are the tradeoffs above accepted, and D-353-3's narrowing of the owner's D-300-17
-  (the next row stays where it was) in a sheet's body?
+- For the owner: are the tradeoffs under Known limits accepted? Not asked yet. D-353-3's narrowing
+  of D-300-17 is accepted (2026-12-24).
