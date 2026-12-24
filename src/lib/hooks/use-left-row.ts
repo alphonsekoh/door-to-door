@@ -71,9 +71,13 @@ export type LeftRows = {
    * date" (D-315-5). Not after a poll, which says nothing (D-301-3). With no
    * `read`, as the lists that have no such line call it, the rows are said
    * all the same, to nothing.
+   *
+   * After a `reload`, a `giveBack` that follows moves nothing for a press that did not lead
+   * to the read (#355).
    */
   failed: (read?: Read) => void;
-  /* A whole read landed (any but a page): the saved rows are shown by it, so forget them (D-315-7). */
+  /* A whole read landed (any but a page): the saved rows are shown by it, so forget them (D-315-7).
+     The press is answered too: a later read's failure is not its own (#355). */
   fresh: () => void;
   /* What the row `leave` named says once a re-read has failed, or null. */
   said: (list: string, id: string) => string | null;
@@ -103,6 +107,16 @@ type Measured = {
   /* What had focus at the press, to tell a member who went to a field from one who did not. */
   focusAt: Element | null;
 };
+
+const dialogOf = (element: Element | null) =>
+  element?.closest("[role='dialog'], [role='alertdialog']") ?? null;
+
+/* A control on the same page or panel as the pressed one: not the sheet its press opened. */
+function besidePressed(target: EventTarget | null, pressed: Element | null): boolean {
+  const control =
+    target instanceof Element ? target.closest("a, button, input, select, textarea") : null;
+  return control !== null && dialogOf(control) === dialogOf(pressed);
+}
 
 /*
  * One per list, serving its refusals too. A row that leaves after a press
@@ -134,11 +148,15 @@ type Measured = {
  * A press that opened a sheet or confirm owes focus back: its sentence takes it as it is
  * drawn, tapped or keyed, with no scroll of its own (D-350-1).
  *
+ * A failed re-read gives focus back only to the press whose change it answers: one whose own
+ * row then left, with no other control pressed since. A sheet that was cancelled or a change
+ * that was refused led to no read, and the read may be another control's (#355).
+ *
  * It also keeps the rows whose change saved, for a row to say once the list's
  * re-read has failed (D-315-5), until a whole read lands (D-315-7).
  */
 export function useLeftRow(): LeftRows {
-  const { notePress: notePressed, moved, stop, giveBack: giveBackPress } = usePressFocus();
+  const { notePress: notePressed, moved, stop, forget, giveBack: giveBackPress } = usePressFocus();
   const [left, setLeft] = useState<LeftRow | null>(null);
   /* What `left` is now, for a re-read that lands between renders. */
   const current = useRef<LeftRow | null>(null);
@@ -167,6 +185,12 @@ export function useLeftRow(): LeftRows {
   const owed = useRef(false);
   /* Where the pressed row sat as it left, read once by the sentence that replaces it. */
   const measured = useRef<Measured | null>(null);
+  /* The pressed row left and no read has landed since, so the next re-read answers its press. */
+  const led = useRef(false);
+  /* Another control was pressed since. */
+  const pressedOn = useRef(false);
+  /* The re-read that failed was not the press's: it is not given focus back for it. */
+  const stale = useRef(false);
   /* The re-read failed. */
   const failedRead = useRef(false);
   /* The press was given back to its control. Both set, the press has nothing left to scroll for. */
@@ -195,6 +219,7 @@ export function useLeftRow(): LeftRows {
   useEffect(() => {
     const onClick = (event: MouseEvent) => {
       click.current = event;
+      if (besidePressed(event.target, press.current.focusAt)) pressedOn.current = true;
     };
     document.addEventListener("click", onClick, { capture: true, passive: true });
     return () => {
@@ -217,9 +242,10 @@ export function useLeftRow(): LeftRows {
   const giveBack = useCallback<typeof giveBackPress>(
     (...args) => {
       gaveBack.current = true;
+      if (stale.current) forget();
       giveBackPress(...args);
     },
-    [giveBackPress],
+    [giveBackPress, forget],
   );
 
   const notePress = useCallback(() => {
@@ -228,6 +254,9 @@ export function useLeftRow(): LeftRows {
     notePressed();
     anchorAgain();
     pressed.current = true;
+    led.current = false;
+    pressedOn.current = false;
+    stale.current = false;
     opensAtPress.current = modalsOpened();
     opened.current = false;
     if (latch.current !== null) clearTimeout(latch.current);
@@ -264,6 +293,9 @@ export function useLeftRow(): LeftRows {
       gaveBack.current = false;
       const found = replaced === undefined ? leftRowElement(row.list, row.id) : null;
       const element = wasPressed ? found : null;
+      // By row, not by order: a second press may have been made while this change was saving.
+      // Kept once true: an earlier press's change may save after this one's.
+      led.current ||= found?.contains(press.current.focusAt) === true;
       if (element === null) {
         measured.current = null;
       } else {
@@ -337,10 +369,12 @@ export function useLeftRow(): LeftRows {
       anchorAgain();
       measured.current = null;
       if (read !== "poll") setSaved(readFailed);
+      stale.current = read === "reload" && (!led.current || pressedOn.current);
     },
     [anchorAgain],
   );
   const fresh = useCallback(() => {
+    led.current = false;
     setSaved(readWhole);
   }, []);
   const said = useCallback((list: string, id: string) => sayAt(saved, `${list}:${id}`), [saved]);

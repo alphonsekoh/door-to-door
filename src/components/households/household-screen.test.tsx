@@ -872,3 +872,172 @@ describe("the sentence of a note whose neighbour above left in the same read (#3
     expect(item?.nextElementSibling).toHaveTextContent("Note 5");
   });
 });
+
+/* A failed re-read answers the control that led to it, not one whose sheet was cancelled or whose save failed (#355). */
+describe("whose press a failed re-read gives focus back to (#355)", () => {
+  const suggestion: FollowUp = { ...owed, status: "suggested" };
+
+  beforeEach(() => {
+    useRole.mockReturnValue({ userId: "admin", isAdmin: true });
+    useActiveSession.mockReturnValue(null);
+  });
+
+  /* The first `refused` changes fail to save; the re-read after one that saves fails when told to. */
+  function server(followUps: FollowUp[], refused = 0) {
+    const control = { reading: false, fail: (): void => undefined };
+    let changes = 0;
+    apiFetch.mockImplementation((_path: string, init?: { method?: string }) => {
+      if (init?.method !== undefined) {
+        changes += 1;
+        return changes > refused
+          ? Promise.resolve({})
+          : Promise.reject(new TypeError("Failed to fetch"));
+      }
+      if (changes <= refused) return Promise.resolve({ ...history, followUps });
+      control.reading = true;
+      return new Promise((_resolve, reject) => {
+        control.fail = () => {
+          reject(new TypeError("offline"));
+        };
+      });
+    });
+    return control;
+  }
+
+  const closed = () =>
+    waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+  async function failsOnBlankPage(
+    user: ReturnType<typeof userEvent.setup>,
+    control: ReturnType<typeof server>,
+  ) {
+    await closed();
+    await waitFor(() => {
+      expect(control.reading).toBe(true);
+    });
+    await user.click(document.body);
+    expect(document.body).toHaveFocus();
+    await act(async () => {
+      control.fail();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(screen.getByText(/^Could not load this unit\./)).toBeInTheDocument();
+    expect(document.body).toHaveFocus();
+  }
+
+  it("is not a cancelled Dismiss after the header's Add to follow-up list", async () => {
+    const user = userEvent.setup();
+    const control = server([suggestion]);
+    render(<HouseholdScreen householdId="h1" />);
+    await user.click(await screen.findByRole("button", { name: "Dismiss" }));
+    await user.click(await screen.findByRole("button", { name: "Keep it" }));
+    await closed();
+
+    await user.click(screen.getByRole("button", { name: "Add to follow-up list" }));
+    const add = within(await screen.findByRole("dialog")).getByRole("button", {
+      name: "Add to list",
+    });
+    await waitFor(() => {
+      expect(add).toBeEnabled();
+    });
+    await user.click(add);
+    await failsOnBlankPage(user, control);
+  });
+
+  it("is not a Mark done that failed to save after an Edit that did", async () => {
+    const user = userEvent.setup();
+    const control = server([owed], 1);
+    render(<HouseholdScreen householdId="h1" />);
+    await user.click(await screen.findByRole("button", { name: "Mark done" }));
+    await screen.findByRole("alert");
+
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+    await user.type(screen.getByLabelText("What should the next visit do?"), " twice");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await failsOnBlankPage(user, control);
+  });
+
+  /* Two notes pressed in turn, each change and re-read answered by the test. */
+  async function pressBoth() {
+    const saves = new Map<string, { land: () => void; refuse: () => void }>();
+    const reads: { land: () => void; fail: () => void }[] = [];
+    const unit = { ...history, followUps: [owed, { ...owed, id: "f2", note: "Second note." }] };
+    let opened = false;
+    apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
+      if (init?.method === undefined && !opened) {
+        opened = true;
+        return Promise.resolve(unit);
+      }
+      return new Promise((resolve, reject) => {
+        if (init?.method === undefined) {
+          reads.push({
+            land: () => {
+              resolve(unit);
+            },
+            fail: () => {
+              reject(new TypeError("offline"));
+            },
+          });
+          return;
+        }
+        saves.set(path, {
+          land: () => {
+            resolve({});
+          },
+          refuse: () => {
+            reject(new ApiRequestError(409, { error: { code: "conflict", message: "Changed" } }));
+          },
+        });
+      });
+    });
+    const user = userEvent.setup();
+    render(<HouseholdScreen householdId="h1" />);
+    const [first, second] = await screen.findAllByRole("button", { name: "Mark done" });
+    if (first === undefined || second === undefined) throw new Error("two notes expected");
+    await user.click(first);
+    await focusDropped();
+    await user.click(second);
+    await focusDropped();
+    const answer = async (step: (() => void) | undefined) => {
+      if (step === undefined) throw new Error("nothing to answer");
+      await act(async () => {
+        step();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    };
+    return {
+      user,
+      second,
+      answer,
+      reads,
+      one: saves.get("/follow-ups/f1"),
+      two: saves.get("/follow-ups/f2"),
+    };
+  }
+
+  it.each(["the second note's", "the first note's"])(
+    "is the second of two notes pressed, when %s change saves first",
+    async (which) => {
+      const { second, answer, reads, one, two } = await pressBoth();
+      for (const save of which === "the second note's" ? [two, one] : [one, two]) {
+        await answer(save?.land);
+      }
+      expect(document.body).toHaveFocus();
+      await answer(reads.at(-1)?.fail);
+      expect(second).toHaveFocus();
+    },
+  );
+
+  it("is not a refused Mark done whose own re-read landed, after the first note's saves", async () => {
+    const { user, answer, reads, one, two } = await pressBoth();
+    await answer(two?.refuse);
+    await answer(reads.at(-1)?.land);
+    await user.click(document.body);
+    expect(document.body).toHaveFocus();
+    await answer(one?.land);
+    await answer(reads.at(-1)?.fail);
+    expect(document.body).toHaveFocus();
+  });
+});

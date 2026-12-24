@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { type RefObject, useState } from "react";
+import { type ReactNode, type RefObject, useState } from "react";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { LeftLine, withLeftLine } from "@/components/ui/left-line";
 import { heldForRow } from "@/lib/anchoring";
@@ -2594,5 +2594,203 @@ describe("useLeftRow with rows inside rows (D-328-6)", () => {
       expect.stringContaining("d1"),
       expect.stringContaining("d3"),
     ]);
+  });
+});
+
+/* A failed re-read gives focus back only to the press whose change it answers (#355). */
+describe("useLeftRow after a re-read that failed, and whose press it was", () => {
+  /* Two rows, on the page or in a panel; their steps are in a sheet of their own, as a confirm is. */
+  function Presses({ inPanel, beside }: { inPanel: boolean; beside?: ReactNode }) {
+    const rows = useLeftRow();
+    const [ids, setIds] = useState(["a", "b"]);
+    return (
+      <>
+        <div {...(inPanel ? { role: "dialog", "aria-label": "Panel" } : {})}>
+          <p>Blank</p>
+          <button type="button">Edit</button>
+          {beside}
+          {withLeftLine(
+            ids,
+            rows.placed("list", ids),
+            (id) => id,
+            (id) => (
+              <div {...leftRowAttr("list", id)}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    rows.notePress();
+                  }}
+                >
+                  {`Done ${id}`}
+                </button>
+              </div>
+            ),
+            (left) => (
+              <LeftLine rows={rows} left={left} as="div" />
+            ),
+          )}
+        </div>
+        <div role="dialog" aria-label="Sheet">
+          <button
+            type="button"
+            onClick={() => {
+              rows.leave({ list: "list", id: "a", at: 0 }, "Done a.");
+            }}
+          >
+            Save a
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              rows.leave({ list: "list", id: "b", at: 1 }, "Done b.");
+            }}
+          >
+            Save b
+          </button>
+          <button type="button">Keep it</button>
+          <button
+            type="button"
+            onClick={() => {
+              rows.giveBack();
+            }}
+          >
+            Refuse
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              rows.failed("poll");
+            }}
+          >
+            Fail a poll
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              rows.fresh();
+            }}
+          >
+            Land a read
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setIds(["b"]);
+            }}
+          >
+            Drop a
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              rows.failed("reload");
+              rows.giveBack();
+            }}
+          >
+            Fail
+          </button>
+        </div>
+      </>
+    );
+  }
+
+  /* Each step a click on a control by name, or on blank page; the page holds focus as the read fails. */
+  function run(steps: string[], last: string | null = "Fail") {
+    for (const step of last === null ? steps : [...steps, last]) {
+      const target = screen.getByText(step);
+      if (target instanceof HTMLButtonElement) target.focus();
+      if (step === last) target.blur();
+      fireEvent.click(target);
+    }
+  }
+
+  describe.each([
+    ["on the page", false],
+    ["in a panel", true],
+  ])("%s", (_where, inPanel) => {
+    it.each([
+      ["its change saved", ["Done a", "Save a"]],
+      ["blank page was clicked since", ["Done a", "Save a", "Blank"]],
+      ["an earlier failure was not its own", ["Done a", "Fail", "Done a", "Save a"]],
+      ["an earlier press's change saved first", ["Done b", "Done a", "Save b", "Save a"]],
+      ["an earlier press's change saved after it", ["Done b", "Done a", "Save a", "Save b"]],
+    ])("goes to the pressed control when %s", (_when, steps) => {
+      render(<Presses inPanel={inPanel} />);
+      run(steps);
+      expect(screen.getByRole("button", { name: "Done a" })).toHaveFocus();
+    });
+
+    it.each([
+      ["its sheet was cancelled", ["Done a", "Keep it"]],
+      ["another control was pressed after its change saved", ["Done a", "Save a", "Edit"]],
+      ["another control was pressed while its change saved", ["Done a", "Edit", "Save a"]],
+      ["the change was an earlier press's", ["Done a", "Done b", "Keep it", "Save a"]],
+      ["an earlier press had saved", ["Done a", "Save a", "Done b", "Keep it"]],
+      [
+        "it was cancelled after an earlier one on its row saved",
+        ["Done b", "Done a", "Save a", "Done a", "Keep it", "Save b"],
+      ],
+      [
+        "a read since showed its change, and the failed one is an earlier press's",
+        ["Done b", "Done a", "Save a", "Land a read", "Save b"],
+      ],
+    ])("stays on the page when %s", (_when, steps) => {
+      render(<Presses inPanel={inPanel} />);
+      run(steps);
+      expect(document.body).toHaveFocus();
+    });
+  });
+
+  it("goes to the pressed control on a refusal after a failure that was not its own", () => {
+    render(<Presses inPanel={false} />);
+    run(["Done a", "Fail", "Done a"], "Refuse");
+    expect(screen.getByRole("button", { name: "Done a" })).toHaveFocus();
+  });
+
+  it("stays on the page when a later read drops the row of a press it was not given back to", () => {
+    render(<Presses inPanel={false} />);
+    run(["Done a", "Save a", "Edit", "Fail"], "Drop a");
+    expect(screen.getByText("Done a.")).toBeInTheDocument();
+    expect(document.body).toHaveFocus();
+  });
+
+  it("goes to the pressed control on a refusal after a poll failed", () => {
+    render(<Presses inPanel={false} />);
+    run(["Done a", "Fail a poll"], "Refuse");
+    expect(screen.getByRole("button", { name: "Done a" })).toHaveFocus();
+  });
+
+  it.each([
+    ["a link", <a key="other" href="#other" data-testid="other" />],
+    ["a text field", <input key="other" data-testid="other" />],
+    ["a select", <select key="other" data-testid="other" />],
+    ["a note's field", <textarea key="other" data-testid="other" />],
+    [
+      "the label of a button",
+      <button key="other" type="button">
+        <span data-testid="other">Show more</span>
+      </button>,
+    ],
+  ])("stays on the page when %s was pressed after its change saved", (_what, beside) => {
+    render(<Presses inPanel={false} beside={beside} />);
+    run(["Done a", "Save a"]);
+    expect(screen.getByRole("button", { name: "Done a" })).toHaveFocus();
+
+    run(["Done a", "Save a"], null);
+    fireEvent.click(screen.getByTestId("other"));
+    run([]);
+    expect(document.body).toHaveFocus();
+  });
+
+  it("takes a click on the document itself for no control", () => {
+    render(<Presses inPanel={false} />);
+    const button = screen.getByRole("button", { name: "Done a" });
+    button.focus();
+    fireEvent.click(button);
+    fireEvent.click(screen.getByRole("button", { name: "Save a" }));
+    fireEvent.click(document);
+    button.blur();
+    fireEvent.click(screen.getByRole("button", { name: "Fail" }));
+    expect(button).toHaveFocus();
   });
 });

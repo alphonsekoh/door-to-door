@@ -22,7 +22,8 @@ its form or is replaced. UI and tests only: no contract, schema or server change
 - **D-233-2 · Giving focus back is the rule on success too.** A press on a busy-disabled
   button that leaves it on screen gives focus back to it once enabled, if the browser
   dropped it to the page, with no scroll. Supersedes D-214-8. Extends D-214-2. _Why:_ the
-  cause is the browser (R-213), not the answer.
+  cause is the browser (R-213), not the answer. _Narrowed by D-355-1 for a list's failed re-read
+  after another control was pressed._
 - **D-233-3 · One hook, renamed `usePressFocus` (`src/lib/hooks/use-press-focus.ts`),
   with `giveBack()`, called on every outcome beside the update that re-enables the
   button.** Was `useRefusalFocus` with `refused()` (D-214-3); every caller renamed. The

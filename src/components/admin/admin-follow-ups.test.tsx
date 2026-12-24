@@ -2134,3 +2134,119 @@ describe("The empty line while a read is out (#371)", () => {
     await backTo("dismissed", "review", "Nothing has been dismissed.", WHOLE, WHOLE);
   });
 });
+
+describe("a press that led to no read, or a sheet opened during one (#355)", () => {
+  const closed = () =>
+    waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+  const settle = async (step: () => void) => {
+    await act(async () => {
+      step();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  };
+
+  it("keeps focus off a cancelled Dismiss when a later Edit's re-read fails", async () => {
+    const user = userEvent.setup();
+    let fail: ((reason: unknown) => void) | null = null;
+    let saved = false;
+    apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
+      if (init?.method !== undefined) {
+        saved = true;
+        return Promise.resolve({});
+      }
+      if (!saved || !path.startsWith("/follow-ups?status=suggested&limit=20")) {
+        return read(path, { review: [note("1")] });
+      }
+      return new Promise((_resolve, reject) => {
+        fail = reject;
+      });
+    });
+    render(<AdminFollowUps />);
+    await user.click(await screen.findByRole("button", { name: "Dismiss" }));
+    await user.click(await screen.findByRole("button", { name: "Keep it" }));
+    await closed();
+
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+    await user.type(screen.getByLabelText("Why should we go back?"), " more");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await closed();
+    await waitFor(() => {
+      expect(fail).not.toBeNull();
+    });
+    await user.click(document.body);
+    await settle(() => fail?.(new TypeError("offline")));
+    expect(screen.getByText(/may be out of date/)).toBeInTheDocument();
+    expect(document.body).toHaveFocus();
+  });
+
+  /* Opened and cancelled on the second row while the first row's change saves. */
+  it.each([
+    ["Edit", "Cancel"],
+    ["Remove from list", "Keep it"],
+  ])(
+    "does not pull back a member who scrolled on after %s was cancelled",
+    async (opener, cancel) => {
+      const listed = (id: string) => note(id, { status: "listed" });
+      search.value = "tab=list";
+      let saved = false;
+      let land: (value: unknown) => void = () => undefined;
+      apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
+        if (init?.method === undefined) {
+          return read(path, { list: saved ? [listed("2")] : [listed("1"), listed("2")] });
+        }
+        return new Promise((resolve) => {
+          land = resolve;
+        });
+      });
+      render(<AdminFollowUps />);
+      const marks = await screen.findAllByRole("button", { name: "Mark done" });
+      fireEvent.click(at(marks, 0), { detail: 1 });
+      fireEvent.click(at(screen.getAllByRole("button", { name: opener }), 1), { detail: 1 });
+      fireEvent.click(await screen.findByRole("button", { name: cancel }));
+      await closed();
+      expect(document.body).toHaveFocus();
+
+      const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+      onTestFinished(() => {
+        scrolled.mockRestore();
+      });
+      fireEvent.wheel(document.body);
+      saved = true;
+      await settle(() => {
+        land({});
+      });
+      expect(await screen.findByText("Marked done.")).toBeInTheDocument();
+      expect(scrolled).not.toHaveBeenCalled();
+    },
+  );
+
+  it("gives the sentence focus when the sheet was closed while its Dismiss was saving", async () => {
+    const user = userEvent.setup();
+    let saved = false;
+    let land: (value: unknown) => void = () => undefined;
+    apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
+      if (init?.method === undefined) {
+        return read(path, { review: saved ? [note("2")] : [note("1"), note("2")] });
+      }
+      return new Promise((resolve) => {
+        land = resolve;
+      });
+    });
+    render(<AdminFollowUps />);
+    await pressByKey(user, at(await screen.findAllByRole("button", { name: "Dismiss" }), 0));
+    await user.type(await screen.findByLabelText("Why not add it?"), "Moved");
+    await pressByKey(user, screen.getByRole("button", { name: "Dismiss suggestion" }));
+    await user.keyboard("{Escape}");
+    await closed();
+
+    saved = true;
+    await settle(() => {
+      land({});
+    });
+    await waitFor(() => {
+      expect(screen.getByRole("status")).toHaveFocus();
+    });
+  });
+});

@@ -49,7 +49,7 @@ owner**.
   focus in a closing sheet (D-315-13), which blocked the give-back.
 - **D-350-7 · `owed` lives with the press.** Set at `leave` only when the row was pressed; cleared
   by `clear()`, `landed()`, `failed()`, the next press and the arrival. A cancelled sheet owes
-  nothing. The stale cancelled press stays #355's.
+  nothing. The stale cancelled press stays #355's _(answered by D-355-1)_.
 - **D-350-8 · Logic and tests only; no E2E** (D-37-6, D-90-11, D-300-15). _Why:_ Playwright's
   WebKit is not iOS for mouse focus.
 
