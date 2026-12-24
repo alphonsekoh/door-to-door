@@ -43,7 +43,7 @@ owner**.
   wins over the 12px margin (C1); the top is never above the view's top (C2). The table head
   was added from review; an orchestrator default.
 - **D-348-6 · Page only; panel bodies get no margin and no pinned bound (C4).** The panel passes
-  `-Infinity`, so it is byte-identical. _Why:_ #353 owns D-339-7.
+  `-Infinity`, so it is byte-identical. _Why:_ #353 owns D-339-7. _(#353 keeps the no margin and no pinned bound, D-353-5, but the panel is no longer unchanged: it skips the nearest scroll after a kept tap, D-353-1.)_
 - **D-348-7 · `SYNC_PINNED` is exported from `hold-still.ts` and used by the sync bar.** Precedent:
   SCROLL_TOGETHER and `holdAnchoring`'s inline `overflow-anchor`: runtime geometry, not a token
   (D-111-5 does not apply).
@@ -132,3 +132,7 @@ D-340-6, D-340-9.
 ## Open questions
 
 None.
+
+## Notes from later issues
+
+- _#353, D-353-1:_ D-348-10's rejection stands for the page only. In a sheet's body the scroll is skipped after a kept tap, and the arms lift a held sentence's foot themselves (D-353-2).

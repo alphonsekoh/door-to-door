@@ -202,3 +202,4 @@ D-300-20 are the orchestrator's choices and stand until the owner overrides them
 ## Notes from later issues
 
 - _#338, D-338-10:_ D-300-21's stops no longer include `failed()`; the member-scroll watch ends at the give-back, the arrival, `landed()`, the next press or unmount. D-300-17 and D-301-22 are refined: a member who scrolled after a failed re-read keeps their place, by key or by tap.
+- _#353, D-353-1, D-353-3:_ after a kept tap in a sheet's body D-300-18's nearest scroll does not run, and D-300-17's "foot at the row's old foot" gives way where it would lift the sentence's top above the floor.

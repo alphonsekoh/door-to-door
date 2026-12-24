@@ -119,7 +119,9 @@ type Measured = {
  * when that holds the tap, and otherwise puts its middle on the tap point, its foot above the
  * nav (#340). A noted key press needs none: its focus scrolls the
  * sentence into view, and Chromium anchors the rest. A tap that focused its button, as
- * Chromium's does, is kept still too, and then focus goes to the sentence (#339).
+ * Chromium's does, is kept still too, and then focus goes to the sentence (#339). In a
+ * sheet's body that placing is the last word on both engines: no nearest scroll follows a
+ * kept tap still in the body's view, and the body's own edges bound the sentence (#353).
  *
  * WebKit anchors some of the time (a row's going held the page for a row
  * among a household's notes and not for the last), so anchoring is off for
@@ -363,6 +365,10 @@ export function useLeftRow(): LeftRows {
       // The floor a kept tap on the page set above the clearance, in view px: the sentence's
       // scroll margin, so a later nearest scroll stops there too (D-300-18, a sheet's return focus).
       let band: number | null = null;
+      // A kept tap in a sheet's body is placed by the arms alone. A Chromium click focused its
+      // button, so D-300-18's nearest scroll would follow and move the sentence by its margins;
+      // a WebKit tap left focus on the panel, and none does (#353).
+      let alone = false;
       if (held !== null && sentence !== null && before?.still === true) {
         const { scroller } = before;
         // Under a banner or the sync row, a row is as hidden as above the screen.
@@ -387,6 +393,9 @@ export function useLeftRow(): LeftRows {
           scrolledOn || movedToField(before.focusAt) || before.tap === null
             ? null
             : before.tap + kept;
+        // The list can move under the tap while the request is out: no arm brings back a row now
+        // wholly below the body, and a tap point above it would hold the sentence up there.
+        alone = scroller !== null && tap !== null && tap >= view && !below;
         const top = box.top + toContent;
         const bottom = box.bottom + toContent;
         // A click that reached the row's button was under no banner at the press: the sentence
@@ -418,7 +427,7 @@ export function useLeftRow(): LeftRows {
         const shift = below
           ? 0
           : above
-            ? aboveShift({ top, bottom, rowBottom: before.bottom, tap, floor, ceiling })
+            ? aboveShift({ top, bottom, rowBottom: before.bottom, tap, floor, ceiling, alone })
             : inViewShift({
                 top,
                 bottom,
@@ -426,6 +435,7 @@ export function useLeftRow(): LeftRows {
                 tap,
                 floor,
                 ceiling,
+                alone,
               });
         // Never past the end: WebKit has honoured a scroll past a page that just got shorter,
         // leaving a blank band below the content until the next scroll.
@@ -450,7 +460,7 @@ export function useLeftRow(): LeftRows {
       gaveBack.current = false;
       const owe = owed.current;
       owed.current = false;
-      giveBackPress(line, { scroll: !scrolledOn && !spent, owed: owe });
+      giveBackPress(line, { scroll: !scrolledOn && !spent && !alone, owed: owe });
     },
     [giveBackPress, anchorAgain, moved],
   );

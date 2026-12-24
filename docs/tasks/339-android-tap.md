@@ -44,7 +44,7 @@ Choices C1 to C3 below were taken as defaults by the orchestrator and are **open
   scroll-margin (about 64px at the top, about 20px at the foot). A desktop Chrome or Galaxy Fold
   click focuses the button, so the nearest scroll runs. D-340-6's "in a sheet body focus stays on
   the panel, so the ceiling is the only bound" no longer holds for Chromium clicks. Accepted: no
-  worse than dev.
+  worse than dev. _(Superseded in part by D-353-1: after a kept tap in a sheet's body the nearest scroll no longer runs; it still does for key presses.)_
 - **D-339-8 · Bite proofs.** The plan's seven (some in a changed form), plus N1's row and N3's
   focused opener-tap, which fail with the gate back to `!noted`. _Why:_ the gate is the fix.
 
@@ -123,3 +123,4 @@ None beyond C1 to C3.
 
 - _#338, D-338-10:_ C3 (D-301-22 unchanged for a Chromium tap that kept its button after a failed re-read) is refined: if the member scrolled after the failure, no nearest scroll; an unseen scroll still gets it.
 - _#348, D-348-12:_ D-339-5's nearest scroll is a no-op in the top band now: the sentence carries the floor as its scroll margin (D-348-1).
+- _#353, D-353-1:_ D-339-7's nearest scroll, and D-339-3's "nearest scroll follows", no longer apply after a kept tap in a sheet's body. The follow-up above (deriving the panel's bounds from the margins) was tried and rejected (D-353-6).
