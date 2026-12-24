@@ -48,12 +48,16 @@ All are the builder's, not put to the owner, except the admin list's part of D-3
   are the team's under Me; after a failed pick it follows the scope chosen.** _Why:_ the note
   describes the rows; after a failed pick none are drawn.
 - **D-377-8 · Vitest only, no new E2E spec.** _Why:_ D-371-6.
+- **D-377-9 · On both follow-up screens, a change that saves once another tab or view is chosen
+  records no sentence for its row.** Refines D-300-2. _Why:_ the sentence is never drawn there,
+  but under D-377-1 the held row is still found, so its keep-still (D-300-20) switched scroll
+  anchoring off and nothing switched it back on. No wording a user sees changes.
 
 ## Relies on
 
-D-246-8, D-301-2 (refined), D-301-15 (refined), D-304-3, D-304-8, D-363-11, D-363-13,
-D-371-2, D-371-4 (applied), D-371-6, D-376-1 (refined), D-376-2 (extended), D-376-4
-(superseded in part).
+D-246-8, D-300-2 (refined), D-300-20, D-301-2 (refined), D-301-15 (refined), D-304-3, D-304-8,
+D-363-11, D-363-13, D-371-2, D-371-4 (applied), D-371-6, D-376-1 (refined), D-376-2 (extended),
+D-376-4 (superseded in part).
 
 ## Known tradeoffs
 
@@ -73,8 +77,12 @@ Read from the code, not measured:
 
 ## Verification
 
-From the PR: Vitest, lint, typecheck and format pass. Not run: E2E, coverage thresholds, and a
-real browser; the blank list and the picker are tested in jsdom only.
+From the PR: Vitest, lint, typecheck and format pass. Not run: the E2E suite, coverage thresholds,
+and a real browser except for D-377-9 below; the blank list and the picker are tested in jsdom only.
+
+D-377-9, in the production build on Playwright's Chromium (Pixel 5) and WebKit (iPhone 13), with
+a throwaway spec: before the fix `overflow-anchor` stayed `none` on both screens after the
+reached list loaded; after it, it is unset throughout.
 
 ## Open questions
 

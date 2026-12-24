@@ -293,8 +293,10 @@ export function AdminFollowUps() {
   /* A save still out when the tab or a filter changed calls back into the render it began in, so
      the re-read is the newest one's: what was left is never read over what is chosen. */
   const newestReload = useRef(reloadShown);
+  const newestTab = useRef(tab);
   useLayoutEffect(() => {
     newestReload.current = reloadShown;
+    newestTab.current = tab;
   });
   const reload = (read: Read = "reload") => newestReload.current(read);
 
@@ -323,7 +325,11 @@ export function AdminFollowUps() {
     rows.notePress();
     rows.clear();
   };
-  const leave = rows.leave;
+  /* A tab left draws no sentence, so nothing would end the wait its row's going starts: scroll
+     anchoring would stay off in the tab reached (D-377-9). */
+  const leave: typeof rows.leave = (row, words, tone) => {
+    if (newestTab.current === held) rows.leave(row, words, tone);
+  };
   const leaves = (note: FollowUp, at: number) => (words: string, tone?: "info") => {
     leave({ list: held, id: note.id, at }, words, tone);
   };

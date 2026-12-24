@@ -175,9 +175,11 @@ export function FollowUpsScreen() {
   /* A save still out when the view changed calls back into the render it began in, so the read
      it asks for is taken from the newest one: the view left is never read over the one chosen. */
   const newestLoad = useRef(load);
+  const newestView = useRef(view);
   useLayoutEffect(() => {
     newestLoad.current = load;
-  }, [load]);
+    newestView.current = view;
+  }, [load, view]);
   /* Re-read from the top after a change: a resolved note leaves this list. */
   const reload = () => {
     void newestLoad.current(0, "reload");
@@ -196,8 +198,10 @@ export function FollowUpsScreen() {
     list,
     notes.map((note) => note.id),
   );
+  /* A view left draws no sentence, so nothing would end the wait its row's going starts: scroll
+     anchoring would stay off in the view reached (D-377-9). */
   const leaves = (note: FollowUp, at: number) => (words: string, tone?: "info") => {
-    rows.leave({ list, id: note.id, at }, words, tone);
+    if (newestView.current === held) rows.leave({ list, id: note.id, at }, words, tone);
   };
 
   return (
