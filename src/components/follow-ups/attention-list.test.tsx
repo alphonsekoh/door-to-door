@@ -1675,6 +1675,79 @@ describe("a saved Add to list whose re-read fails (#315)", () => {
   });
 });
 
+/* Focus is on the page as the read fails, as a tap on blank page leaves it. */
+describe("whose press a failed re-read gives focus back to (#355)", () => {
+  /* The list once, then a read held for the test after each change. */
+  function serveOnce() {
+    const reread = held();
+    let reads = 0;
+    apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
+      if (init?.method === "POST") return Promise.resolve({});
+      if (path === "/blocks?limit=100") return Promise.resolve(BLOCKS);
+      if (path.startsWith("/sessions?")) return Promise.resolve({ data: [] });
+      reads += 1;
+      return reads === 1 ? Promise.resolve(page([row("#05-12")])) : reread.promise;
+    });
+    return reread;
+  }
+
+  async function failsOnBlankPage(
+    user: ReturnType<typeof userEvent.setup>,
+    reread: ReturnType<typeof held>,
+  ) {
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(listRequests()).toHaveLength(2);
+    });
+    await user.click(document.body);
+    expect(document.body).toHaveFocus();
+    await reread.refuse(new TypeError("offline"));
+    expect(screen.getByText(/^Could not load the list\./)).toBeInTheDocument();
+  }
+
+  it("is Add to list when its save was first refused for a blank note", async () => {
+    const user = userEvent.setup();
+    const reread = serveOnce();
+    render(<AttentionList />);
+    const opener = await screen.findByRole("button", { name: "Add to list" });
+    await user.click(opener);
+    const sheet = within(screen.getByRole("dialog"));
+    const add = sheet.getByRole("button", { name: "Add to list" });
+    await waitFor(() => {
+      expect(add).toBeEnabled();
+    });
+    await user.click(add);
+    await user.click(
+      within(await screen.findByRole("alertdialog", { name: "Not saved" })).getByRole("button", {
+        name: "OK",
+      }),
+    );
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
+    await user.type(sheet.getByLabelText("What should the next visit do?"), "Bring the booklet");
+    await user.click(add);
+    await failsOnBlankPage(user, reread);
+    expect(opener).toHaveFocus();
+  });
+
+  it("is not an Add to list that was cancelled before a change in the panel", async () => {
+    const user = userEvent.setup();
+    const reread = serveOnce();
+    render(<AttentionList />);
+    await user.click(await screen.findByRole("button", { name: "Add to list" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    await user.click(screen.getByRole("button", { name: "History for Blk 123 · #05-12" }));
+    await user.click(screen.getByRole("button", { name: "Change something" }));
+    await user.click(screen.getByRole("button", { name: "Close the panel" }));
+    await failsOnBlankPage(user, reread);
+    expect(document.body).toHaveFocus();
+  });
+});
+
 /* A sort is read from the server, so the rows change in the answer's commit, not at the press
    (#351). Rows are 100 tall from `listTop`, read from the DOM; `scrollBy` takes the page with it. */
 describe("a sort change (#351)", () => {

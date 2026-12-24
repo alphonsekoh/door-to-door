@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { type RefObject, useState } from "react";
+import { type ReactNode, type RefObject, useState } from "react";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { LeftLine, withLeftLine } from "@/components/ui/left-line";
 import { heldForRow } from "@/lib/anchoring";
@@ -2600,25 +2600,35 @@ describe("useLeftRow with rows inside rows (D-328-6)", () => {
 /* A failed re-read gives focus back only to the press whose change it answers (#355). */
 describe("useLeftRow after a re-read that failed, and whose press it was", () => {
   /* Two rows, on the page or in a panel; their steps are in a sheet of their own, as a confirm is. */
-  function Presses({ inPanel }: { inPanel: boolean }) {
+  function Presses({ inPanel, beside }: { inPanel: boolean; beside?: ReactNode }) {
     const rows = useLeftRow();
+    const [ids, setIds] = useState(["a", "b"]);
     return (
       <>
         <div {...(inPanel ? { role: "dialog", "aria-label": "Panel" } : {})}>
           <p>Blank</p>
           <button type="button">Edit</button>
-          {["a", "b"].map((id) => (
-            <div key={id} {...leftRowAttr("list", id)}>
-              <button
-                type="button"
-                onClick={() => {
-                  rows.notePress();
-                }}
-              >
-                {`Done ${id}`}
-              </button>
-            </div>
-          ))}
+          {beside}
+          {withLeftLine(
+            ids,
+            rows.placed("list", ids),
+            (id) => id,
+            (id) => (
+              <div {...leftRowAttr("list", id)}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    rows.notePress();
+                  }}
+                >
+                  {`Done ${id}`}
+                </button>
+              </div>
+            ),
+            (left) => (
+              <LeftLine rows={rows} left={left} as="div" />
+            ),
+          )}
         </div>
         <div role="dialog" aria-label="Sheet">
           <button
@@ -2629,6 +2639,14 @@ describe("useLeftRow after a re-read that failed, and whose press it was", () =>
           >
             Save a
           </button>
+          <button
+            type="button"
+            onClick={() => {
+              rows.leave({ list: "list", id: "b", at: 1 }, "Done b.");
+            }}
+          >
+            Save b
+          </button>
           <button type="button">Keep it</button>
           <button
             type="button"
@@ -2637,6 +2655,22 @@ describe("useLeftRow after a re-read that failed, and whose press it was", () =>
             }}
           >
             Refuse
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              rows.failed("poll");
+            }}
+          >
+            Fail a poll
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setIds(["b"]);
+            }}
+          >
+            Drop a
           </button>
           <button
             type="button"
@@ -2653,8 +2687,8 @@ describe("useLeftRow after a re-read that failed, and whose press it was", () =>
   }
 
   /* Each step a click on a control by name, or on blank page; the page holds focus as the read fails. */
-  function run(steps: string[], last = "Fail") {
-    for (const step of [...steps, last]) {
+  function run(steps: string[], last: string | null = "Fail") {
+    for (const step of last === null ? steps : [...steps, last]) {
       const target = screen.getByText(step);
       if (target instanceof HTMLButtonElement) target.focus();
       if (step === last) target.blur();
@@ -2670,6 +2704,7 @@ describe("useLeftRow after a re-read that failed, and whose press it was", () =>
       ["its change saved", ["Done a", "Save a"]],
       ["blank page was clicked since", ["Done a", "Save a", "Blank"]],
       ["an earlier failure was not its own", ["Done a", "Fail", "Done a", "Save a"]],
+      ["an earlier press's change saved first", ["Done b", "Done a", "Save b", "Save a"]],
     ])("goes to the pressed control when %s", (_when, steps) => {
       render(<Presses inPanel={inPanel} />);
       run(steps);
@@ -2693,6 +2728,41 @@ describe("useLeftRow after a re-read that failed, and whose press it was", () =>
     render(<Presses inPanel={false} />);
     run(["Done a", "Fail", "Done a"], "Refuse");
     expect(screen.getByRole("button", { name: "Done a" })).toHaveFocus();
+  });
+
+  it("stays on the page when a later read drops the row of a press it was not given back to", () => {
+    render(<Presses inPanel={false} />);
+    run(["Done a", "Save a", "Edit", "Fail"], "Drop a");
+    expect(screen.getByText("Done a.")).toBeInTheDocument();
+    expect(document.body).toHaveFocus();
+  });
+
+  it("goes to the pressed control on a refusal after a poll failed", () => {
+    render(<Presses inPanel={false} />);
+    run(["Done a", "Fail a poll"], "Refuse");
+    expect(screen.getByRole("button", { name: "Done a" })).toHaveFocus();
+  });
+
+  it.each([
+    ["a link", <a key="other" href="#other" data-testid="other" />],
+    ["a text field", <input key="other" data-testid="other" />],
+    ["a select", <select key="other" data-testid="other" />],
+    ["a note's field", <textarea key="other" data-testid="other" />],
+    [
+      "the label of a button",
+      <button key="other" type="button">
+        <span data-testid="other">Show more</span>
+      </button>,
+    ],
+  ])("stays on the page when %s was pressed after its change saved", (_what, beside) => {
+    render(<Presses inPanel={false} beside={beside} />);
+    run(["Done a", "Save a"]);
+    expect(screen.getByRole("button", { name: "Done a" })).toHaveFocus();
+
+    run(["Done a", "Save a"], null);
+    fireEvent.click(screen.getByTestId("other"));
+    run([]);
+    expect(document.body).toHaveFocus();
   });
 
   it("takes a click on the document itself for no control", () => {
