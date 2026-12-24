@@ -22,8 +22,11 @@ contract, schema, server or screen change.
   or textarea on the same page or in the same dialog as the pressed one.** A click on blank page
   does not count, nor one in the sheet the press opened. _Why:_ a sheet's own confirm is part of
   the press.
-- **D-355-3 · The press is matched to the change by its row, not by order.** _Why:_ a second
-  press may be made while the first change is saving.
+- **D-355-3 · The press is matched to the change by its row, not by order.** Once its row has
+  left, an earlier press's row leaving later does not undo the match. It ends at the next press,
+  or when a whole read lands: that read answered the press, so a later one's failure is not its
+  own. _Why:_ a second press may be made while the first change is saving, and either may save
+  first.
 - **D-355-4 · The press is judged as the read fails and dropped at the give-back, not cleared
   when its sheet is cancelled.** Differs from the issue's "clear the recorded press". _Why:_ the
   first version cleared it from the admin screen: that left the other screens broken, and stopped
