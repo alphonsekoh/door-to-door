@@ -46,8 +46,8 @@ server change.
   the left tab's line (e.g. "Nothing has been dismissed." under To review), found in the device
   check.
   - _Applied to a member's session records by D-376-2, which keeps the hidden line's room
-    (`invisible`, `aria-hidden`) instead of removing the box._
-  - _Narrowed by D-377-2:_ this list now keeps the hidden line's room too (owner not yet asked).
+    (`invisible`, `aria-hidden`) instead of removing the box; this list still removes it
+    (confirmed by the owner, 2026-12-24, D-377-2)._
 - **D-371-5 - Unchanged:** the `ClearFilters` button's `filtered` (current filters),
   "Filters cleared." (D-365-10), what each screen clears (D-365-8), the rows-held behaviour
   (D-246-8, D-301), and the `pickFailed` path, which still hides the list's place.

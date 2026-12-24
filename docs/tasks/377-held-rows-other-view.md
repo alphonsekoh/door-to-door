@@ -14,7 +14,7 @@ contract, schema or server change. One file for both issues; the IDs take #377.
 
 ## Decisions
 
-All are the builder's; none has been put to the owner.
+All are the builder's, not put to the owner, except the admin list's part of D-377-2.
 
 - **D-377-1 · While the held rows were read for another tab, view or scope, they are drawn as
   that one's but `invisible` and `aria-hidden`, until the chosen one's read lands.** So are the
@@ -23,10 +23,12 @@ All are the builder's; none has been put to the owner.
   reach. A filter change still shows the old rows (D-246-8, D-363-12). _Why:_ they are not the
   chosen list's rows, and their buttons must not be pressed as if they were; keeping their room
   stops the page jumping (D-376-2).
-- **D-377-2 · The empty line follows the same rule on all three screens: hidden, with its room
-  kept.** Extends D-376-2 to the Follow-ups screen and the admin Follow-up list. **Narrows
-  D-371-4 and D-363-11:** the line is still neither seen nor read, but its box is no longer
-  removed. This is the choice D-376-2 left to the owner; see Open questions.
+- **D-377-2 · While another tab's, view's or scope's read is out, the old empty line is never
+  seen or read. The admin Follow-up list removes its box and keeps no blank space** _(owner,
+  2026-12-24)_**; the member's Follow-ups screen and session records hide it with its room kept.**
+  The admin list follows D-371-4 unchanged, which answers the question D-376-2 left to the owner.
+  The Follow-ups screen extends D-376-2. This PR first kept the admin box's room too; the owner
+  ruled against it. Rows held on the admin list still keep their room (D-377-1).
 - **D-377-3 · The Follow-ups screen stores the `view` its rows were read for in the same
   `answered()` update as the rows.** _Why:_ D-371-2.
 - **D-377-4 · On both follow-up screens, a change that saves after the tab, view or filter
@@ -49,8 +51,8 @@ All are the builder's; none has been put to the owner.
 
 ## Relies on
 
-D-246-8, D-301-2 (refined), D-301-15 (refined), D-304-3, D-304-8, D-363-11 (narrowed), D-363-13,
-D-371-2, D-371-4 (narrowed), D-371-6, D-376-1 (refined), D-376-2 (extended), D-376-4
+D-246-8, D-301-2 (refined), D-301-15 (refined), D-304-3, D-304-8, D-363-11, D-363-13,
+D-371-2, D-371-4 (applied), D-371-6, D-376-1 (refined), D-376-2 (extended), D-376-4
 (superseded in part).
 
 ## Known tradeoffs
@@ -76,5 +78,5 @@ real browser; the blank list and the picker are tested in jsdom only.
 
 ## Open questions
 
-- Should the admin Follow-up list keep its empty box's room on Back or Forward (asked in
-  D-376-2)? The PR does (D-377-2), ahead of an answer.
+None. Whether the admin Follow-up list keeps its empty box's room on Back or Forward (asked in
+D-376-2) was answered by the owner on 2026-12-24: it does not (D-377-2).

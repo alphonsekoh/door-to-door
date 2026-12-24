@@ -78,8 +78,7 @@ reviews and two device checks added (D-301-13 on).
 - **D-301-14 · A failed poll while still loading gives the error.** `failed()` on a state
   that is not ready is the whole-screen block whatever the read. Builder's decision.
 - **D-301-15 · A view or tab reached by Back or Forward is a pick.** Builder's decision.
-  _Empty line refined by D-371-4 and D-377-2; the rows held are hidden until its read lands
-  (D-377-1)._
+  _Empty line refined by D-371-4; the rows held are hidden until its read lands (D-377-1)._
 - **D-301-16 · Try again on Admin follow-ups also re-reads the counts.** Builder's decision.
 - **D-301-17 · One note slot.** A failed page replaces a reload's line; a retry's answer
   leaves "Loaded."; a poll or page keeps "Loaded." and a page also keeps a reload's failure

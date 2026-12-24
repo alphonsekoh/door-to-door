@@ -31,8 +31,8 @@ Extends #371 to this screen. UI and tests only; no contract, schema or server ch
   once).
   - **Refines D-371-4 for this screen.** The admin Follow-up list still removes its line on Back
     or Forward, so the two differ. **Flagged for the owner:** should the Follow-up list keep its
-    room too? Not changed here. _D-377-2 (#377) now keeps it there; the owner has not
-    answered._
+    room too? Not changed here. _Answered by the owner, 2026-12-24: no, it removes
+    the box (D-377-2)._
 - **D-376-3 - What the rows were read for (`scope`, `filtered`) is stored in the same
   `answered()` update as the rows.** An amendment's patch spreads the data, so both survive. A
   re-send stores the re-sent read's own values. _Why:_ D-371-2; the two cannot disagree.
@@ -71,5 +71,5 @@ Same on dev, not in this PR. **All addressed by #377** (D-377-1, D-377-2, D-377-
 
 ## Open questions
 
-- Should the admin Follow-up list keep its box's room on Back or Forward, as this screen does
-  (D-376-2)? Carried to #377, whose PR keeps it.
+None. Whether the admin Follow-up list keeps its box's room on Back or Forward, as this screen
+does (D-376-2), was answered by the owner on 2026-12-24: it does not (D-377-2).
