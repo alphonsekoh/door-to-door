@@ -1583,6 +1583,26 @@ describe("a change still saving as the view changes (#377)", () => {
     expect(screen.queryByText("Note 1")).toBeNull();
   });
 
+  /* Off while a sentence is awaited (D-300-20), and none is coming for a view left. */
+  it("leaves the browser's scroll anchoring on in the view reached", async () => {
+    const user = userEvent.setup();
+    const save = holdSave();
+    const { rerender } = render(<FollowUpsScreen />);
+    await user.click(await screen.findByRole("button", { name: "Mark done" }));
+
+    save.back = "hold";
+    search.value = "view=review";
+    rerender(<FollowUpsScreen />);
+    await waitFor(() => {
+      expect(save.back).toBe("fail");
+    });
+    save.back = "no";
+    await landSave(save);
+
+    expect(await screen.findByText("Note 9")).toBeVisible();
+    expect(document.documentElement.style.getPropertyValue("overflow-anchor")).toBe("");
+  });
+
   it("does not say in the view reached what a sheet left open over Back did", async () => {
     const user = userEvent.setup();
     search.value = "view=mine";

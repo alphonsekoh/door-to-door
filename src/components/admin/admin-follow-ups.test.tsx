@@ -2374,6 +2374,17 @@ describe("a change still saving as the tab changes (#377)", () => {
     expect(screen.queryByText("Marked done.")).toBeNull();
   });
 
+  /* Off while a sentence is awaited (D-300-20), and none is coming for a tab left. */
+  it("leaves the browser's scroll anchoring on in the tab reached", async () => {
+    const { server, save, rerender } = await markDone();
+    const open = await traverse(server, rerender, "review");
+
+    await landSave(save);
+    await open();
+    expect(await screen.findByText("Note 9")).toBeVisible();
+    expect(document.documentElement.style.getPropertyValue("overflow-anchor")).toBe("");
+  });
+
   it("says it only with the tab's own rows, once back on the tab it was made in", async () => {
     const { server, save, rerender } = await markDone();
     server.rows = [note("9")];
