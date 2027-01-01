@@ -2,7 +2,7 @@
 
 # Alpine keeps the image small. @node-rs/argon2 ships musl prebuilds, so no
 # native toolchain is needed for the password hashing in #9.
-FROM node:24-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS base
+FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS base
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
 
@@ -33,9 +33,9 @@ CMD ["node_modules/.bin/next", "dev", "-H", "0.0.0.0"]
 # browsers with `playwright install --with-deps`; this stage does the same, so
 # its WebKit is Linux WebKit and draws in DejaVu Sans as CI's does (R-182),
 # which macOS never shows. ubuntu moves with CI's ubuntu-latest, never ahead.
-FROM node:24-bookworm-slim@sha256:dc26ae92c9fb15cf6b1d63e20f0944b2efe0f115b20e00be48fb23fceb061c54 AS e2e-node
+FROM node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS e2e-node
 
-FROM ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db AS e2e
+FROM ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd AS e2e
 COPY --from=e2e-node /usr/local/ /usr/local/
 # As on a GitHub runner. PLAYWRIGHT_HTML_OPEN stops the report from starting a
 # server in a container nobody can browse.
